@@ -10,11 +10,44 @@ nonisolated enum AccessibilityID {
     enum Plate {
         static let screen = "plate.screen"
         static let emptyState = "plate.emptyState"
+        static let canvas = "plate.canvas"
+        static let open = "plate.open"
+        static let openFirst = "plate.openFirst"
+        static let models = "plate.models"
+        static let presets = "plate.presets"
+        static let slice = "plate.slice"
+        static let progress = "plate.progress"
+        static let cancel = "plate.cancel"
+        static let sliceFailure = "plate.sliceFailure"
     }
 
     enum Preview {
         static let screen = "preview.screen"
         static let emptyState = "preview.emptyState"
+        static let canvas = "preview.canvas"
+        static let layer = "preview.layer"
+        static let time = "preview.time"
+        static let filament = "preview.filament"
+        static let share = "preview.share"
+        static let outdated = "preview.outdated"
+    }
+
+    enum Models {
+        static let edit = "models.edit"
+        static let done = "models.done"
+        static func model(_ name: String) -> String { "models.\(name)" }
+    }
+
+    enum Presets {
+        static let printer = "presets.printer"
+        static let plateType = "presets.plateType"
+        static let process = "presets.process"
+        static let addFilament = "presets.addFilament"
+        static let vendors = "presets.vendors"
+        static let done = "presets.done"
+        static func filament(_ slot: Int) -> String { "presets.filament.\(slot)" }
+        static func preset(_ name: String) -> String { "presets.preset.\(name)" }
+        static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 
     enum Benchmark {
@@ -46,10 +79,4 @@ nonisolated enum AccessibilityID {
     }
 
     /// Debug builds only
-    enum EngineCheck {
-        static let open = "engineCheck.open"
-        static let sample = "engineCheck.sample"
-        static let slice = "engineCheck.slice"
-        static let layers = "engineCheck.layers"
-    }
 }

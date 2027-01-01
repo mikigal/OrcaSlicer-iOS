@@ -1,16 +1,16 @@
 import XCTest
 
 final class AppShellUITests: AppUITestCase {
-    private let screens: [(tab: String, screen: String, content: String)] = [
-        ("plate", AccessibilityID.Tab.plate, AccessibilityID.Plate.emptyState),
-        ("preview", AccessibilityID.Tab.preview, AccessibilityID.Preview.emptyState),
-        ("settings", AccessibilityID.Tab.settings, AccessibilityID.Settings.list),
+    private let screens: [(tab: String, title: String, content: String)] = [
+        ("plate", "Plate", AccessibilityID.Plate.emptyState),
+        ("preview", "Preview", AccessibilityID.Preview.emptyState),
+        ("settings", "Settings", AccessibilityID.Settings.list),
     ]
 
     func testTabsSwitchScreens() {
         launch()
         for screen in screens {
-            element(screen.screen).tap()
+            tab(screen.title).tap()
             assertVisible(screen.content)
         }
     }

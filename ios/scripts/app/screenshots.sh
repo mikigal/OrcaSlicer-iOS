@@ -27,7 +27,7 @@ for kind in default small; do
     # What a failed test leaves behind: videos, element trees, details.
     mkdir -p "$out/failures"
     find "$out" -maxdepth 1 -type f ! -name '*-*.png' -exec mv {} "$out/failures/" \;
-    find "$out" -maxdepth 1 -type f -name '*-*-*-*-*' -exec mv {} "$out/failures/" \;
+    find "$out" -maxdepth 1 -type f -name '????????-????-????-????-????????????*' -exec mv {} "$out/failures/" \;
     rmdir "$out/failures" 2>/dev/null || true
     note "Screenshots: $out"
 done

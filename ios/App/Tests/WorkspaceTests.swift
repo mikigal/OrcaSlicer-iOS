@@ -1,0 +1,118 @@
+import Foundation
+import SlicerEngine
+import Testing
+@testable import SlicerApp
+
+@MainActor
+struct WorkspaceTests {
+    private func workspace(_ behavior: MockBehavior = .instant, store: SelectionStore? = nil) async throws -> Workspace {
+        try await Workspace(engine: try MockEngine(behavior: behavior), store: store)
+    }
+
+    private func model(_ name: String) throws -> URL { try #require(MockFixtures.modelURL(name)) }
+
+    @Test func aModelBecomesGCode() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        #expect(w.models.map(\.object.name) == ["cube-20mm.stl"])
+        #expect(w.models.first?.geometry?.bounds.max.z == 20)
+        var isFinished = false
+        w.slice { isFinished = true }
+        #expect(w.isSlicing)
+        await w.finishSlicing()
+        #expect(isFinished && !w.isSlicing && !w.isOutdated)
+        let output = try #require(w.output)
+        #expect(output.summary.layers == 100 && output.scene?.layerCount == 100)
+        #expect(output.file.lastPathComponent == output.summary.filename)
+        #expect(try String(contentsOf: output.file, encoding: .utf8).contains(";LAYER_CHANGE"))
+    }
+
+    @Test func changesMakeTheSliceOutdated() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        func slice() async { w.slice(); await w.finishSlicing(); #expect(!w.isOutdated) }
+        await slice()
+        await w.settings.change(.init(kind: .process, key: "layer_height", index: 0), to: "0.1")
+        #expect(w.isOutdated)
+        await slice()
+        #expect(w.output?.summary.layers == 200)
+        await w.select(.process, "0.28mm Extra Draft @BBL X1C")
+        #expect(w.isOutdated)
+        await slice()
+        await w.open([try model("cylinder-ascii.stl")])
+        #expect(w.isOutdated)
+        await slice()
+        await w.remove(try #require(w.models.first).id)
+        #expect(w.isOutdated && w.models.count == 1)
+    }
+
+    /// A value the engine refuses changes nothing.
+    @Test func aRefusedSettingKeepsTheSlice() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        w.slice()
+        await w.finishSlicing()
+        await w.settings.change(.init(kind: .process, key: "layer_height", index: 0), to: "thick")
+        #expect(!w.isOutdated)
+    }
+
+    @Test func aFailedSliceSaysWhy() async throws {
+        let w = try await workspace()
+        // PETG does not fit the plate an X1 Carbon starts with.
+        await w.select(.filament, "Bambu PETG HF @BBL X1C")
+        await w.open([try model("cube-20mm.stl")])
+        w.slice { Issue.record("must not finish") }
+        await w.finishSlicing()
+        guard case .failed(let error) = w.slicing else { Issue.record("\(w.slicing)"); return }
+        #expect(error.kind == .validationError && !error.message.isEmpty)
+        let other = try #require(w.plate.types.first { $0.label.contains("PEI") })
+        await w.selectPlateType(other.id)
+        #expect(w.plate.type == other.id)
+        w.slice()
+        await w.finishSlicing()
+        #expect(w.output != nil)
+    }
+
+    @Test func slicingCanBeCanceled() async throws {
+        let w = try await workspace(MockBehavior(stepDelay: .milliseconds(200)))
+        await w.open([try model("cube-20mm.stl")])
+        w.slice { Issue.record("must not finish") }
+        try await Task.sleep(for: .milliseconds(100))
+        w.cancelSlicing()
+        await w.finishSlicing()
+        #expect(w.output == nil && w.isOutdated)
+        if case .idle = w.slicing {} else { Issue.record("\(w.slicing)") }
+    }
+
+    @Test func filesThatCannotBeOpenedAreReported() async throws {
+        let w = try await workspace()
+        await w.open([try model("damaged.stl"), try model("cube-20mm.stl")])
+        #expect(w.failure?.contains("damaged.stl") == true)
+        #expect(w.models.count == 1)
+    }
+
+    @Test func filamentSlotsCanBeAddedAndRemoved() async throws {
+        let w = try await workspace()
+        await w.addFilament()
+        #expect(w.selection.filaments == ["Bambu PLA Basic @BBL X1C", "Bambu PLA Basic @BBL X1C"])
+        await w.select(.filament, slot: 1, "Bambu PETG HF @BBL X1C")
+        await w.removeFilament(slot: 0)
+        #expect(w.selection.filaments == ["Bambu PETG HF @BBL X1C"])
+    }
+
+    @Test func theSelectionIsRemembered() async throws {
+        let suite = "test-\(UUID().uuidString)"
+        let store = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let first = try await workspace(store: store)
+        await first.select(.printer, "Bambu Lab A1 mini 0.4 nozzle")
+        await first.select(.process, "0.12mm Fine @BBL A1M")
+        let second = try await workspace(store: store)
+        #expect(second.selection == first.selection)
+        #expect(second.plate.height == 180)
+
+        // A printer that is gone falls back to the default.
+        store.save(.init(printer: "Gone", process: "Gone", filaments: ["Gone"]))
+        #expect(try await workspace(store: store).selection.printer == "Bambu Lab X1 Carbon 0.4 nozzle")
+    }
+}

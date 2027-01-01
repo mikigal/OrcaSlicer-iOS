@@ -8,8 +8,10 @@ import SwiftUI
 ///     -appearance light|dark
 ///     -settings-page ID         a page of layout.json, for example process.quality; use with -screen settings
 ///     -settings-mode simple|advanced|expert|develop
+///     -open NAME,NAME           sample models to put on the plate, for example cube-20mm.stl
 ///     -engine mock              MockEngine, also when the real core is linked
-///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app (spike A0.3)
+///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app
+///     -benchmark slicing        measures loading and slicing with the engine of this build
 struct LaunchOptions {
     var tab: AppTab = .plate
     /// nil follows the system.
@@ -17,7 +19,8 @@ struct LaunchOptions {
     var settingsPage: String?
     var settingsMode: SettingDefinition.Mode?
     var usesMockEngine = false
-    var showsToolpathBenchmark = false
+    var models: [URL] = []
+    var benchmark: String?
 
     static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
 
@@ -35,8 +38,12 @@ struct LaunchOptions {
             guard let mode = SettingDefinition.Mode(rawValue: mode) else { fatalError("Unknown settings mode: \(mode)") }
             settingsMode = mode
         }
+        models = (Self.value(of: "-open", in: arguments) ?? "").split(separator: ",").map { name in
+            guard let url = MockFixtures.modelURL(String(name)) else { fatalError("Unknown sample model: \(name)") }
+            return url
+        }
         usesMockEngine = Self.value(of: "-engine", in: arguments) == "mock"
-        showsToolpathBenchmark = Self.value(of: "-benchmark", in: arguments) == "toolpaths"
+        benchmark = Self.value(of: "-benchmark", in: arguments)
         switch Self.value(of: "-appearance", in: arguments) {
         case nil: break
         case "light": colorScheme = .light

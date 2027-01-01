@@ -4,6 +4,9 @@ extension Color {
     /// For units, hints and other secondary text. The system's secondary colour is too faint for the accessibility
     /// audit at normal text sizes.
     static let subdued = Color.primary.opacity(0.7)
+
+    /// Behind white text on the main buttons. The system's blue is a little too light for that.
+    static let action = Color(red: 0, green: 0.40, blue: 0.84)
 }
 
 /// A screen with nothing to show yet.

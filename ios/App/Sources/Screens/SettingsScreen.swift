@@ -17,7 +17,7 @@ struct SettingsScreen: View {
     var body: some View {
         NavigationStack(path: $path) {
             switch (session.state, SettingsLayout.bundled) {
-            case (.ready(_, let model), .success(let layout)): pages(layout, model)
+            case (.ready(let workspace), .success(let layout)): pages(layout, workspace.settings)
             case (.failed(let message), _): failure(message)
             case (_, .failure(let error)): failure(error.localizedDescription)
             case (.starting, _): ProgressView("Loading Presets").navigationTitle("Settings")
@@ -82,5 +82,5 @@ struct SettingsScreen: View {
 }
 
 #Preview {
-    SettingsScreen(session: EngineSession { try MockEngine() })
+    SettingsScreen(session: EngineSession(make: { try MockEngine() }))
 }

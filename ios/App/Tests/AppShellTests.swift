@@ -18,7 +18,7 @@ struct AppShellTests {
     @Test func accessibilityIdentifiersAreUnique() {
         let ids = [
             AccessibilityID.Tab.plate, AccessibilityID.Tab.preview, AccessibilityID.Tab.settings,
-            AccessibilityID.Plate.screen, AccessibilityID.Plate.emptyState,
+            AccessibilityID.Plate.screen, AccessibilityID.Plate.emptyState, AccessibilityID.Plate.slice,
             AccessibilityID.Preview.screen, AccessibilityID.Preview.emptyState,
             AccessibilityID.Settings.screen, AccessibilityID.Settings.list,
         ]

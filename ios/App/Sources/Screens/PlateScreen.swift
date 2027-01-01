@@ -1,21 +1,191 @@
+import simd
+import SlicerEngine
+import SlicerRenderer
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PlateScreen: View {
+    let session: EngineSession
+    /// Called when a slice is ready to look at.
+    let showPreview: () -> Void
+
     var body: some View {
         NavigationStack {
-            EmptyStateView(
-                title: "No Model on the Plate",
-                systemImage: "cube.transparent",
-                message: "Models you open will appear here."
-            )
-            .accessibilityIdentifier(AccessibilityID.Plate.emptyState)
+            Group {
+                switch session.state {
+                case .starting: ProgressView("Loading Presets")
+                case .failed(let message):
+                    EmptyStateView(title: "The Slicer Cannot Start", systemImage: "exclamationmark.triangle", message: "\(message)")
+                case .ready(let workspace): PlateView(workspace: workspace, showPreview: showPreview)
+                }
+            }
             .navigationTitle("Plate")
-            .engineCheckButton()
+            .navigationBarTitleDisplayMode(.inline)
         }
         .accessibilityIdentifier(AccessibilityID.Plate.screen)
+        .task { await session.start() }
     }
 }
 
-#Preview {
-    PlateScreen()
+private struct PlateView: View {
+    let workspace: Workspace
+    let showPreview: () -> Void
+    @State private var isImporting = false
+    @State private var showsModels = false
+    @State private var showsPresets = false
+
+    private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                canvas
+                if workspace.models.isEmpty { empty }
+                if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
+            }
+            panel
+        }
+        .toolbar {
+            if !workspace.models.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("\(workspace.models.count)", systemImage: "cube") { showsModels = true }
+                        .labelStyle(.titleAndIcon)
+                        .accessibilityLabel(workspace.models.count == 1 ? "1 model" : "\(workspace.models.count) models")
+                        .accessibilityIdentifier(AccessibilityID.Plate.models)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Open File", systemImage: "plus") { isImporting = true }
+                    .accessibilityIdentifier(AccessibilityID.Plate.open)
+            }
+        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: Self.types, allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): Task { await workspace.open(urls) }
+            case .failure(let error): workspace.failure = error.localizedDescription
+            }
+        }
+        .sheet(isPresented: $showsModels) { ModelsSheet(workspace: workspace) }
+        .sheet(isPresented: $showsPresets) { PresetsSheet(workspace: workspace) }
+        .failureAlert(workspace)
+    }
+
+    @ViewBuilder private var canvas: some View {
+        if let graphics = Graphics.shared {
+            SceneCanvas(graphics: graphics, content: content, focus: focus, label: "Plate",
+                        value: workspace.models.isEmpty ? "Empty" : workspace.models.map(\.object.name).joined(separator: ", "))
+                .accessibilityIdentifier(AccessibilityID.Plate.canvas)
+        } else {
+            Color(.systemGroupedBackground)
+        }
+    }
+
+    private var content: SceneContent {
+        var content = SceneContent()
+        content.plate = workspace.plateGeometry
+        content.meshes = workspace.models.compactMap(\.geometry)
+        return content
+    }
+
+    private var focus: SceneCanvas.Focus { .init(workspace) }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Text("No Model on the Plate").font(.headline)
+            Button("Open File") { isImporting = true }
+                .buttonStyle(.borderedProminent)
+                .tint(.action)
+                .accessibilityIdentifier(AccessibilityID.Plate.openFirst)
+            Text("STL, OBJ, 3MF or STEP").font(.footnote).foregroundStyle(Color.subdued)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(20)
+        .background(Color(.systemBackground), in: .rect(cornerRadius: 16))
+        .padding()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Plate.emptyState)
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { showsPresets = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(workspace.selection.printer).font(.subheadline.weight(.semibold))
+                        Text(details).font(.footnote).foregroundStyle(Color.subdued)
+                    }
+                    .multilineTextAlignment(.leading)
+                    // The 3D view gives way when the text grows.
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Color.subdued).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(workspace.isSlicing)
+            .accessibilityHint("Changes printer, filament and process")
+            .accessibilityIdentifier(AccessibilityID.Plate.presets)
+
+            switch workspace.slicing {
+            case .running(let progress):
+                HStack(spacing: 12) {
+                    ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage).font(.footnote) }
+                        .accessibilityIdentifier(AccessibilityID.Plate.progress)
+                    Button("Cancel") { workspace.cancelSlicing() }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier(AccessibilityID.Plate.cancel)
+                }
+                .frame(minHeight: 50)
+            case .failed(let error):
+                Label(error.message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityID.Plate.sliceFailure)
+                sliceButton
+            case .idle: sliceButton
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(Color(.systemBackground))
+    }
+
+    private var details: String {
+        let filaments = workspace.selection.filaments
+        let filament = filaments.count == 1 ? filaments[0] : "\(filaments.count) filaments"
+        let changes = PresetKind.allCases.reduce(0) { $0 + (workspace.settings.presets[$1]?.changed.count ?? 0) }
+        var parts = [filament, workspace.selection.process]
+        if changes > 0 { parts.append(changes == 1 ? "1 change" : "\(changes) changes") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var sliceButton: some View {
+        Button {
+            if workspace.output != nil && !workspace.isOutdated { showPreview() } else { workspace.slice(finished: showPreview) }
+        } label: {
+            Text(workspace.output != nil && !workspace.isOutdated ? "Show Preview" : "Slice").frame(maxWidth: .infinity, minHeight: 34)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.action)
+        .disabled(workspace.models.isEmpty)
+        .accessibilityIdentifier(AccessibilityID.Plate.slice)
+    }
+}
+
+extension SceneCanvas.Focus {
+    /// The models with some space around them, or the whole plate.
+    init(_ workspace: Workspace) {
+        let boxes = workspace.models.compactMap(\.geometry).map(\.bounds)
+        if let first = boxes.first {
+            let all = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
+            self.init(min: all.min - SIMD3(15, 15, 0), max: all.max + SIMD3(15, 15, 0))
+        } else {
+            let (lo, hi) = workspace.plate.bounds
+            self.init(min: SIMD3(Float(lo.x), Float(lo.y), 0), max: SIMD3(Float(hi.x), Float(hi.y), 0))
+        }
+    }
 }

@@ -4,7 +4,7 @@ import Metal
 import SlicerEngine
 
 /// The GPU side of one sliced plate. Uses the engine's moves without a copy and adds 4 bytes for each drawn line.
-public final class ToolpathScene {
+public final class ToolpathScene: @unchecked Sendable { // nothing changes after init
     /// Lines to draw, as indices of moves in printing order.
     struct Lines {
         let indices: any MTLBuffer

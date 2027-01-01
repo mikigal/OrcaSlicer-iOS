@@ -12,12 +12,12 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $selection) {
             Tab("Plate", systemImage: "square.grid.3x3.square", value: AppTab.plate) {
-                PlateScreen()
+                PlateScreen(session: .shared) { selection = .preview }
             }
             .accessibilityIdentifier(AccessibilityID.Tab.plate)
 
             Tab("Preview", systemImage: "square.3.layers.3d", value: AppTab.preview) {
-                PreviewScreen()
+                PreviewScreen(session: .shared)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.preview)
 

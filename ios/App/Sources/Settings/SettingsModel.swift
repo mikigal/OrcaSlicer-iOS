@@ -23,6 +23,8 @@ final class SettingsModel {
     private(set) var refusals: [Field: Refusal] = [:]
     /// Shown until the engine has answered, so that switches do not jump back.
     private var pending: [Field: String] = [:]
+    /// Called after the engine has taken a change.
+    var changed: () -> Void = {}
     private let engine: any SlicerEngine
     private var queue: Task<Void, Never>?
 
@@ -124,6 +126,7 @@ final class SettingsModel {
         await enqueue { [self] in
             try? await engine.resetSetting(definition?.key, in: kind, slot: 0)
             await reload(kind)
+            changed()
         }
     }
 
@@ -132,6 +135,7 @@ final class SettingsModel {
             try await engine.changeSetting(field.key, to: definition.isList ? .list(items) : .text(items.first ?? ""), in: field.kind, slot: 0)
             // The engine may write the value differently: "20" becomes "20%".
             await reload(field.kind)
+            changed()
         } catch {
             let text = items.indices.contains(field.index) ? items[field.index] : ""
             refusals[field] = Refusal(text: text, message: error.message)

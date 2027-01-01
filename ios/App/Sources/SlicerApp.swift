@@ -10,10 +10,10 @@ struct SlicerApp: App {
 
     @ViewBuilder private var content: some View {
         #if DEBUG
-        if LaunchOptions.current.showsToolpathBenchmark {
-            ToolpathBenchmarkScreen()
-        } else {
-            RootView()
+        switch LaunchOptions.current.benchmark {
+        case "toolpaths": ToolpathBenchmarkScreen()
+        case "slicing": SliceBenchmarkScreen()
+        default: RootView()
         }
         #else
         RootView()

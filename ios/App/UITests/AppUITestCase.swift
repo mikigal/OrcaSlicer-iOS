@@ -33,6 +33,9 @@ class AppUITestCase: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    /// A tab by its title. SwiftUI drops the identifiers of tabs when the app changes the tab itself.
+    func tab(_ title: String) -> XCUIElement { app.tabBars.buttons[title] }
+
     func assertVisible(_ identifier: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element(identifier).waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
     }
@@ -55,6 +58,8 @@ class AppUITestCase: XCTestCase {
                 let identifier = element?.identifier ?? "", frame = element?.frame ?? .zero
                 // Content scrolls below the translucent tab bar; text there is meant to be covered.
                 if !tabBar.isEmpty, frame.maxY > tabBar.minY, element?.elementType != .tab { return true }
+                // Controls that cannot be used are pale on purpose.
+                if issue.auditType == .contrast && element?.isEnabled == false { return true }
                 if issue.auditType == .dynamicType {
                     // The icon and title of the system's ContentUnavailableView are reported on a small iPhone. They
                     // do grow: compare the *-large-text screenshots.

@@ -126,25 +126,25 @@ struct SettingsTests {
 struct EngineSessionTests {
     @Test func startsOnceAndSelectsAPrinter() async throws {
         var made = 0
-        let session = EngineSession { made += 1; return try MockEngine(behavior: .instant) }
+        let session = EngineSession(make: { made += 1; return try MockEngine(behavior: .instant) })
         async let first: Void = session.start()
         async let second: Void = session.start()
         _ = await (first, second)
         #expect(made == 1)
-        #expect(try await session.engine?.selection().printer == "Bambu Lab X1 Carbon 0.4 nozzle")
+        #expect(session.workspace?.selection.printer == "Bambu Lab X1 Carbon 0.4 nozzle")
     }
 
     @Test func aFailureIsShownAndCanBeRetried() async {
         var works = false
-        let session = EngineSession {
+        let session = EngineSession(make: {
             guard works else { throw EngineError(.fileError, "No resources") }
             return try MockEngine(behavior: .instant)
-        }
+        })
         await session.start()
         guard case .failed("No resources") = session.state else { Issue.record("\(session.state)"); return }
         works = true
         await session.start()
-        #expect(session.engine != nil)
+        #expect(session.workspace != nil)
     }
 }
 

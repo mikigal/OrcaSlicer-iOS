@@ -1,29 +1,32 @@
+import Foundation
 import Observation
 import SlicerEngine
 
-/// The app's one engine and what is selected in it. The core refuses a second engine, so every screen uses this one.
+/// Opens the app's one engine. The core refuses a second one, so every screen uses this session.
 @Observable
 final class EngineSession {
-    static let shared = EngineSession(make: {
-        LaunchOptions.current.usesMockEngine ? try MockEngine() : try Engines.make()
-    })
+    static let shared = EngineSession(
+        store: LaunchOptions.current.usesMockEngine ? nil : SelectionStore(),
+        make: { LaunchOptions.current.usesMockEngine ? try MockEngine() : try Engines.make() })
 
     enum State {
         case starting
-        case ready(any SlicerEngine, SettingsModel)
+        case ready(Workspace)
         case failed(String)
     }
 
     private(set) var state = State.starting
+    private let store: SelectionStore?
     private let make: () throws -> any SlicerEngine
     private var startup: Task<Void, Never>?
 
-    init(make: @escaping () throws -> any SlicerEngine) {
+    init(store: SelectionStore? = nil, make: @escaping () throws -> any SlicerEngine) {
+        self.store = store
         self.make = make
     }
 
-    var engine: (any SlicerEngine)? {
-        if case .ready(let engine, _) = state { engine } else { nil }
+    var workspace: Workspace? {
+        if case .ready(let workspace) = state { workspace } else { nil }
     }
 
     /// Opens the engine once. Later calls wait for the same start, and try again only after a failure.
@@ -33,24 +36,14 @@ final class EngineSession {
             state = .starting
             startup = Task {
                 do {
-                    let engine = try make()
-                    try await Self.choosePrinter(engine)
-                    let settings = SettingsModel(engine: engine)
-                    try await settings.load()
-                    state = .ready(engine, settings)
+                    let workspace = try await Workspace(engine: try make(), store: store)
+                    await workspace.open(LaunchOptions.current.models)
+                    state = .ready(workspace)
                 } catch {
                     state = .failed((error as? EngineError)?.message ?? error.localizedDescription)
                 }
             }
         }
         await startup?.value
-    }
-
-    /// Until there is a screen to choose a printer (M1): the engine starts without any, and nothing works without one.
-    private static func choosePrinter(_ engine: any SlicerEngine) async throws {
-        if try await !engine.vendors().contains(where: { $0.id == "BBL" && $0.installed }) {
-            try await engine.installVendor(id: "BBL")
-        }
-        try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab X1 Carbon 0.4 nozzle")
     }
 }

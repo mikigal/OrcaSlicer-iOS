@@ -1,8 +1,10 @@
 #!/bin/bash
-# Measures the toolpath renderer on a real iPhone: builds an optimised app, installs it, runs `-benchmark toolpaths`
-# and prints the results. Takes about 3 minutes; keep the phone unlocked and do not touch it.
+# Measures on a real iPhone: builds an optimised app, installs it, runs a benchmark and prints the results. Takes a few
+# minutes; keep the phone unlocked and do not touch it.
 #
-#   benchmark-device.sh --device UDID --team TEAM_ID --bundle-id ID
+#   benchmark-device.sh --device UDID --team TEAM_ID --bundle-id ID [--benchmark toolpaths|slicing]
+#
+# toolpaths (the default) measures the preview; slicing measures the engine, which has to be built (ios/scripts/core).
 #
 # UDID: xcrun devicectl list devices. TEAM_ID: Xcode > Settings > Accounts; a free account works. Xcode registers the
 # phone and the bundle ID with Apple for that account, so use a throwaway ID and get the phone owner's approval first.
@@ -10,12 +12,13 @@
 # General > VPN & Device Management.
 source "$(dirname "$0")/common.sh"
 
-device="" team="" bundle_id=""
+device="" team="" bundle_id="" benchmark="toolpaths"
 while (($#)); do
     case "$1" in
         --device) device="$2" ;;
         --team) team="$2" ;;
         --bundle-id) bundle_id="$2" ;;
+        --benchmark) benchmark="$2" ;;
         *) die "unknown option: $1" ;;
     esac
     shift 2
@@ -35,10 +38,10 @@ xcrun devicectl device install app --device "$device" \
 log="$BUILD_DIR/benchmark-device.log"
 note "Measuring; the log is $log"
 xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle_id" \
-    -benchmark toolpaths >"$log" 2>&1 &
+    -benchmark "$benchmark" >"$log" 2>&1 &
 launcher=$!
 # The app stays open when it is done, so stop watching at its last line.
-while kill -0 "$launcher" 2>/dev/null && ! grep -q "BENCHMARK finished" "$log"; do sleep 2; done
+while kill -0 "$launcher" 2>/dev/null && ! grep -qE "BENCHMARK (finished|failed)" "$log"; do sleep 2; done
 kill "$launcher" 2>/dev/null || true
 grep BENCHMARK "$log" || { cat "$log" >&2; die "The benchmark did not run"; }
 grep -q "BENCHMARK finished" "$log" || die "The benchmark stopped early"

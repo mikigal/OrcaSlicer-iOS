@@ -4,7 +4,7 @@ import simd
 import SlicerEngine
 
 /// The build plate with a grid, and the areas the nozzle cannot use.
-public final class PlateGeometry {
+public final class PlateGeometry: @unchecked Sendable { // nothing changes after init
     let surface: any MTLBuffer
     let surfaceCount: Int
     let excluded: (any MTLBuffer)?
@@ -74,7 +74,7 @@ public final class PlateGeometry {
 }
 
 /// A model on the plate.
-public final class MeshGeometry {
+public final class MeshGeometry: @unchecked Sendable { // nothing changes after init
     let positions: any MTLBuffer
     let indices: any MTLBuffer
     let indexCount: Int
