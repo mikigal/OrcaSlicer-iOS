@@ -7,7 +7,6 @@ Developer: Maciej Kwiatkowski
 ## In progress
 
 - M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. The exit check passes here too: `compare-app.sh` says identical. Left: pictures in the G-code and 3MF files, which need the contract, and a run on a real iPhone.
-- C0.4 on an iPhone 15 Pro, for the core lane: `benchmark-device.sh --benchmark slicing` is ready and runs in the simulator. Waits for the phone.
 
 - M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
 
@@ -30,6 +29,20 @@ Developer: Maciej Kwiatkowski
 - M2 so far: search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane
+
+- **C0.4 is measured: the real core slices on an iPhone 15 Pro** (iOS 27.3, 2027-01-02, optimised app, `benchmark-device.sh --benchmark slicing`). A bumpy sphere of 120 mm, X1 Carbon 0.4, PLA Basic:
+
+  | Triangles | Process | Load | Slice | Moves | Peak memory | iOS still allowed |
+  |---|---|---|---|---|---|---|
+  | 20,000 | 0.20 mm | 0.0 s | 3.4 s | 1.4 million | 664 MB | 3.0 GB |
+  | 20,000 | 0.12 mm | 0.0 s | 4.4 s | 2.0 million | 760 MB | 3.0 GB |
+  | 200,000 | 0.20 mm | 0.1 s | 6.4 s | 2.0 million | 928 MB | 2.4 GB |
+  | 200,000 | 0.12 mm | 0.1 s | 8.7 s | 3.0 million | 1420 MB | 2.2 GB |
+  | 1,000,000 | 0.20 mm | 0.3 s | 7.3 s | 1.6 million | 1225 MB | 2.6 GB |
+  | 1,000,000 | 0.12 mm | 0.4 s | 10.3 s | 2.4 million | 1311 MB | 2.3 GB |
+
+  The phone stayed cool. Not tested: several models, supports, slicing in the background, and phones with less memory; the oldest ones with iOS 26 have 4 GB.
+- **The plate tools of the desktop are what the developer misses most** after trying the app on the phone. The app can do laying a model on a face by itself. From the engine we need, in this order: orienting automatically (`Orient`), arranging (`Arrange`), splitting into objects and parts, cutting, painting supports and seams. Please say which of these fit into the next contract version.
 
 - **Printers (M3): a proposal for the connection.** `ios/Engine/Sources/Printers/Printer.swift` has the protocols `PrinterService` and `PrinterConnection`, and `MockPrinterService` follows them. Whatever you build in `ios/Printers`, in C++ or Swift, has to fit behind them; tell me what does not. Points that matter to the screens:
   - `identify()` checks address, access code and certificate. An unknown or changed certificate is `.untrustedCertificate` with its fingerprint; the person confirms it, and `Printer.certificate` holds it from then on.
