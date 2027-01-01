@@ -23,7 +23,7 @@ struct ToolpathRendererTests {
         var coverage: Double { Double(pixels.count { $0.x > 0 || $0.y > 0 || $0.z > 0 }) / Double(pixels.count) }
     }
 
-    private func image(_ scene: ToolpathScene, _ style: ToolpathStyle, _ camera: ToolpathCamera, layers: Range<Int>? = nil, size: Int = 256) throws -> Image {
+    private func image(_ scene: ToolpathScene, _ camera: ToolpathCamera, layers: Range<Int>? = nil, size: Int = 256) throws -> Image {
         func texture(_ format: MTLPixelFormat, _ mode: MTLStorageMode) throws -> any MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size, height: size, mipmapped: false)
             d.usage = [.renderTarget, .shaderRead]
@@ -34,7 +34,7 @@ struct ToolpathRendererTests {
         let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
         let pass = ToolpathRenderer.passDescriptor(color: color, depth: depth, background: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1))
         let encoder = try #require(commands.makeRenderCommandEncoder(descriptor: pass))
-        renderer.draw(scene, style: style, camera: camera, aspect: 1, layers: layers, into: encoder)
+        renderer.draw(scene, camera: camera, aspect: 1, layers: layers, into: encoder)
         encoder.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()
@@ -66,10 +66,9 @@ struct ToolpathRendererTests {
         #expect(shell.drawnCount > 0 && shell.drawnCount < scene.drawnCount)
     }
 
-    @Test(arguments: ToolpathStyle.allCases)
-    func drawsACube(style: ToolpathStyle) async throws {
+    @Test func drawsACube() async throws {
         let scene = try #require(ToolpathScene(preview: try await cubeResult().preview(), device: device))
-        let picture = try image(scene, style, cubeCamera)
+        let picture = try image(scene, cubeCamera)
         // Solid in the middle, in the orange of outer walls or the red of the top; nothing in the corners.
         let middle = picture[128, 128]
         #expect(middle.z > 100 && middle.z > middle.x)
@@ -77,26 +76,18 @@ struct ToolpathRendererTests {
         #expect(picture.coverage > 0.2 && picture.coverage < 0.6)
     }
 
-    @Test func stylesAgreeOnTheShape() async throws {
-        let scene = try #require(ToolpathScene(preview: try await cubeResult().preview(), device: device))
-        let coverage = try ToolpathStyle.allCases.map { try image(scene, $0, cubeCamera).coverage }
-        #expect(coverage.max()! - coverage.min()! < 0.01, "\(coverage)")
-        // The two strips are the same geometry.
-        #expect(try image(scene, .ribbon, cubeCamera).pixels == image(scene, .ribbonPulled, cubeCamera).pixels)
-    }
-
     @Test func layerRangeCutsThePrint() async throws {
         let scene = try #require(ToolpathScene(preview: try await cubeResult().preview(), device: device))
-        let full = try image(scene, .ribbon, cubeCamera).coverage
-        let half = try image(scene, .ribbon, cubeCamera, layers: 0..<50).coverage
-        let none = try image(scene, .ribbon, cubeCamera, layers: 0..<0).coverage
+        let full = try image(scene, cubeCamera).coverage
+        let half = try image(scene, cubeCamera, layers: 0..<50).coverage
+        let none = try image(scene, cubeCamera, layers: 0..<0).coverage
         #expect(none == 0 && half > 0.05 && half < full * 0.9)
     }
 
     @Test func seenFromAboveTheCubeIsWhereItShouldBe() async throws {
         let scene = try #require(ToolpathScene(preview: try await cubeResult().preview(), content: .shell, device: device))
         let camera = ToolpathCamera(target: [128, 128, 20], distance: 100, yaw: -.pi / 2, pitch: 1.5)
-        let picture = try image(scene, .ribbon, camera, layers: 99..<100)
+        let picture = try image(scene, camera, layers: 99..<100)
         // 20 mm at 100 mm distance with a field of view of 45 degrees cover about 24% of the height.
         let lit = (0..<256).filter { picture[$0, 128].z > 0 }
         #expect(abs(lit.count - 61) <= 4, "\(lit.count)")

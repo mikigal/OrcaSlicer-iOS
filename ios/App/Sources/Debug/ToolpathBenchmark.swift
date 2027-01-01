@@ -32,7 +32,6 @@ struct ToolpathBenchmarkScreen: View {
 struct BenchmarkResult: Codable, Identifiable {
     let moves: Int
     let content: String
-    let style: String
     let view: String
     let drawn: Int
     /// Milliseconds the GPU worked on a frame.
@@ -46,9 +45,9 @@ struct BenchmarkResult: Codable, Identifiable {
     let thermalState: Int
     let preparation: Double
 
-    var id: String { "\(moves)-\(content)-\(style)-\(view)" }
+    var id: String { "\(moves)-\(content)-\(view)" }
     var summary: String {
-        "\(moves / 1_000_000)M \(content) \(style) \(view): GPU \(String(format: "%.1f", gpuMedian)) ms, \(String(format: "%.0f", framesPerSecond)) fps, \(Int(footprint)) MB"
+        "\(moves / 1_000_000)M \(content) \(view): GPU \(String(format: "%.1f", gpuMedian)) ms, \(String(format: "%.0f", framesPerSecond)) fps, \(Int(footprint)) MB"
     }
 }
 
@@ -60,19 +59,17 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
     private struct Step {
         let moves: Int
         let content: ToolpathContent
-        let style: ToolpathStyle
         let close: Bool
     }
 
-    private struct Sample { var gpu: Double; var presented: Double }
+    /// `step` tells late frames of the previous step apart.
+    private struct Sample { var step: Int; var gpu: Double; var presented: Double }
 
     @ObservationIgnored let device = MTLCreateSystemDefaultDevice()!
     @ObservationIgnored private lazy var renderer = try! ToolpathRenderer(device: device)
     @ObservationIgnored private lazy var queue = device.makeCommandQueue()!
     @ObservationIgnored private var steps: [Step] = [1_000_000, 5_000_000, 10_000_000].flatMap { moves in
-        ToolpathContent.allCases.flatMap { content in
-            ToolpathStyle.allCases.flatMap { style in [false, true].map { Step(moves: moves, content: content, style: style, close: $0) } }
-        }
+        ToolpathContent.allCases.flatMap { content in [false, true].map { Step(moves: moves, content: content, close: $0) } }
     }
     @ObservationIgnored private var scene: ToolpathScene?
     @ObservationIgnored private var sceneStep: Step?
@@ -102,18 +99,18 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
             camera.target = SIMD3(128 + 75 * cos(camera.yaw), 128 + 75 * sin(camera.yaw), top * 0.8)
             camera.distance = 25
         }
-        renderer.draw(scene, style: step.style, camera: camera, aspect: aspect, into: encoder)
+        renderer.draw(scene, camera: camera, aspect: aspect, into: encoder)
         encoder.endEncoding()
-        let isMeasured = frame >= Self.warmUp
+        let isMeasured = frame >= Self.warmUp, number = results.count
         #if !targetEnvironment(simulator) // not available there
         drawable.addPresentedHandler { [samples] drawable in
             let time = drawable.presentedTime
-            if isMeasured && time > 0 { samples.withLock { $0.append(Sample(gpu: 0, presented: time)) } }
+            if isMeasured && time > 0 { samples.withLock { $0.append(Sample(step: number, gpu: 0, presented: time)) } }
         }
         #endif
         commands.addCompletedHandler { [samples, inFlight] buffer in
             let gpu = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
-            if isMeasured { samples.withLock { $0.append(Sample(gpu: gpu, presented: 0)) } }
+            if isMeasured { samples.withLock { $0.append(Sample(step: number, gpu: gpu, presented: 0)) } }
             inFlight.signal()
         }
         commands.present(drawable)
@@ -140,11 +137,12 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
     }
 
     private func record(_ step: Step, _ scene: ToolpathScene) {
-        let all = samples.withLock { $0 }
+        let number = results.count
+        let all = samples.withLock { $0 }.filter { $0.step == number }
         let gpu = all.map(\.gpu).filter { $0 > 0 }.sorted(), shown = all.map(\.presented).filter { $0 > 0 }.sorted()
         let span = (shown.last ?? 0) - (shown.first ?? 0)
         let result = BenchmarkResult(
-            moves: step.moves, content: step.content.rawValue, style: step.style.rawValue, view: step.close ? "close" : "whole",
+            moves: step.moves, content: step.content.rawValue, view: step.close ? "close" : "whole",
             drawn: scene.drawnCount, gpuMedian: gpu.isEmpty ? 0 : gpu[gpu.count / 2], gpuWorst: gpu.last ?? 0,
             framesPerSecond: span > 0 ? Double(shown.count - 1) / span : 0, footprint: Self.footprint(),
             available: Double(os_proc_available_memory()) / 1_048_576, thermalState: ProcessInfo.processInfo.thermalState.rawValue,

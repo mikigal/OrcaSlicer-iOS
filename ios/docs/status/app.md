@@ -6,7 +6,7 @@ Developer: Maciej Kwiatkowski
 
 ## In progress
 
-- A0.3 Metal toolpath test. Built and checked in the simulator: `ios/Renderer` draws the engine's moves without extra vertex data, in three variants to compare, and `-benchmark toolpaths` measures 1, 5 and 10 million moves. **Not measured on an iPhone yet**: needs a signing certificate on this Mac, which is the developer's decision. Simulator numbers mean nothing. Known: a moiré pattern when lines are thinner than a pixel; fix it with the preview in M1.
+Nothing.
 
 ## Next
 
@@ -18,6 +18,7 @@ Developer: Maciej Kwiatkowski
 - A0.2 `ios/Engine`: `SlicerEngine` protocol, `MockEngine`, test models and presets, written for contract version 1. The fixtures are made by hand from upstream profiles, not recorded; record real ones when the runner (C0.3) works.
 - A0.5 UI test harness: launch arguments (Debug only), accessibility audit, and `screenshots.sh` for light, dark and large text on both simulators. Switching the system appearance while the app runs is untested: the iOS 27.3 simulator applies it only after a reboot.
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind, 725 settings. Coverage report: `ios/build/Generated/settings-report.md`. The app shows all pages with search left for M2. Values start from upstream's defaults and are not saved, because the contract cannot read presets yet.
+- A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
 ## Messages for the core lane
 

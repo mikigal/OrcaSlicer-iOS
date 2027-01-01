@@ -11,16 +11,6 @@ struct ToolpathUniforms {
     var lightDirection: SIMD4<Float>
 }
 
-/// How a segment is turned into triangles. Spike A0.3 compares them; one will stay.
-public enum ToolpathStyle: String, CaseIterable, Sendable {
-    /// Prism with 8 vertices, like upstream's libvgcode.
-    case tube
-    /// Strip facing the camera with 4 vertices, instanced.
-    case ribbon
-    /// The same strip with 6 vertices and no instancing.
-    case ribbonPulled
-}
-
 /// What to draw.
 public enum ToolpathContent: String, CaseIterable, Sendable {
     /// Every extrusion.
@@ -144,9 +134,8 @@ public final class ToolpathRenderer {
     public static let depthFormat = MTLPixelFormat.depth32Float
 
     public let device: any MTLDevice
-    private let pipelines: [ToolpathStyle: any MTLRenderPipelineState]
+    private let pipeline: any MTLRenderPipelineState
     private let depthState: any MTLDepthStencilState
-    private let tubeIndices: any MTLBuffer
     private let palette: any MTLBuffer
 
     public init(device: any MTLDevice) throws {
@@ -156,31 +145,21 @@ public final class ToolpathRenderer {
             throw EngineError(.internalError, "The preview's shaders are missing from the app.")
         }
         let library = try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
-        func pipeline(_ vertex: String) throws -> any MTLRenderPipelineState {
-            let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = library.makeFunction(name: vertex)
-            d.fragmentFunction = library.makeFunction(name: "toolpath_fragment")
-            d.colorAttachments[0].pixelFormat = Self.colorFormat
-            d.depthAttachmentPixelFormat = Self.depthFormat
-            return try device.makeRenderPipelineState(descriptor: d)
-        }
-        pipelines = [.tube: try pipeline("tube_vertex"), .ribbon: try pipeline("ribbon_vertex"), .ribbonPulled: try pipeline("ribbon_pulled_vertex")]
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = library.makeFunction(name: "toolpath_vertex")
+        d.fragmentFunction = library.makeFunction(name: "toolpath_fragment")
+        d.colorAttachments[0].pixelFormat = Self.colorFormat
+        d.depthAttachmentPixelFormat = Self.depthFormat
+        pipeline = try device.makeRenderPipelineState(descriptor: d)
 
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .greater
         depth.isDepthWriteEnabled = true
-        // Four sides, two triangles each, counter-clockwise from outside.
-        let indices: [UInt16] = (0..<4).flatMap { (c: UInt16) -> [UInt16] in
-            let n = (c + 1) % 4
-            return [c, n, c + 4, n, n + 4, c + 4]
-        }
         let colors = Self.roleColors
         guard let depthState = device.makeDepthStencilState(descriptor: depth),
-              let tubeIndices = device.makeBuffer(bytes: indices, length: indices.count * 2, options: .storageModeShared),
               let palette = device.makeBuffer(bytes: colors, length: colors.count * MemoryLayout<SIMD4<Float16>>.stride, options: .storageModeShared)
         else { throw EngineError(.outOfMemory, "The preview cannot be prepared.") }
         self.depthState = depthState
-        self.tubeIndices = tubeIndices
         self.palette = palette
     }
 
@@ -198,32 +177,22 @@ public final class ToolpathRenderer {
     }
 
     /// `layers` limits what is drawn, for the layer slider; nil draws everything.
-    public func draw(_ scene: ToolpathScene, style: ToolpathStyle, camera: ToolpathCamera, aspect: Float, layers: Range<Int>? = nil,
+    public func draw(_ scene: ToolpathScene, camera: ToolpathCamera, aspect: Float, layers: Range<Int>? = nil,
                      into encoder: any MTLRenderCommandEncoder) {
         let range = scene.range(of: layers)
-        guard !range.isEmpty, let pipeline = pipelines[style] else { return }
+        guard !range.isEmpty else { return }
         let toCamera = simd_normalize(camera.position - camera.target)
         let light = simd_normalize(toCamera + SIMD3(0, 0, 0.8))
         var uniforms = ToolpathUniforms(viewProjection: camera.viewProjection(aspect: aspect),
                                         cameraPosition: SIMD4(camera.position, 1), lightDirection: SIMD4(light, 0))
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(depthState)
-        encoder.setFrontFacing(.counterClockwise)
-        encoder.setCullMode(style == .tube ? .back : .none)
         encoder.setVertexBuffer(scene.moves, offset: 0, index: 0)
         encoder.setVertexBuffer(scene.visible, offset: range.lowerBound * 4, index: 1)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<ToolpathUniforms>.stride, index: 2)
         encoder.setVertexBuffer(palette, offset: 0, index: 3)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ToolpathUniforms>.stride, index: 0)
-        switch style {
-        case .tube:
-            encoder.drawIndexedPrimitives(type: .triangle, indexCount: 24, indexType: .uint16, indexBuffer: tubeIndices,
-                                          indexBufferOffset: 0, instanceCount: range.count)
-        case .ribbon:
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: range.count)
-        case .ribbonPulled:
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: range.count * 6)
-        }
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: range.count)
     }
 
     /// Linear colours by `PreviewRole`, filled up to 32.

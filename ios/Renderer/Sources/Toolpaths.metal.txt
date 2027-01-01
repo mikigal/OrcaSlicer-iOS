@@ -57,22 +57,12 @@ static Segment read_segment(uint index, const device Move *moves, constant half4
     return s;
 }
 
-// A prism with a diamond cross-section: 8 vertices, 8 triangles, half of them facing away.
-vertex VertexOut tube_vertex(uint vid [[vertex_id]], uint instance [[instance_id]],
-                             const device Move *moves [[buffer(0)]], const device uint *visible [[buffer(1)]],
-                             constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]]) {
-    Segment s = read_segment(visible[instance], moves, palette);
-    uint corner = vid & 3;
-    float3 normal = (corner & 1) ? float3(0, 0, corner == 1 ? 1 : -1) : s.side * (corner == 0 ? 1 : -1);
-    float3 offset = normal * ((corner & 1) ? s.halfHeight : s.halfWidth);
-    // Reach into the joint, so that corners have no gaps.
-    float3 base = vid < 4 ? s.start - s.along * (0.5 * s.halfWidth) : s.end + s.along * (0.5 * s.halfWidth);
-    return { u.viewProjection * float4(base + offset, 1), normal, s.color };
-}
-
 // A strip that always faces the camera, as wide as the line looks from there: 4 vertices, 2 triangles.
-static VertexOut ribbon_corner(Segment s, bool atEnd, bool left, constant Uniforms &u) {
-    float3 base = atEnd ? s.end + s.along * (0.5 * s.halfWidth) : s.start - s.along * (0.5 * s.halfWidth);
+vertex VertexOut toolpath_vertex(uint vid [[vertex_id]], uint instance [[instance_id]],
+                                 const device Move *moves [[buffer(0)]], const device uint *visible [[buffer(1)]],
+                                 constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]]) {
+    Segment s = read_segment(visible[instance], moves, palette);
+    float3 base = vid >= 2 ? s.end + s.along * (0.5 * s.halfWidth) : s.start - s.along * (0.5 * s.halfWidth);
     float3 toCamera = normalize(u.cameraPosition.xyz - base);
     float3 across = cross(s.along, toCamera);
     float len = length(across);
@@ -80,24 +70,9 @@ static VertexOut ribbon_corner(Segment s, bool atEnd, bool left, constant Unifor
     // Half the width of the elliptic cross-section seen along this direction.
     float2 e = float2(s.halfWidth * dot(across, s.side), s.halfHeight * across.z);
     float reach = max(length(e), 1e-5);
-    float side = left ? 1 : -1;
+    float side = (vid & 1) ? 1 : -1;
     // The fragment shader rounds the strip: the normal turns from the camera to the edge.
     return { u.viewProjection * float4(base + across * (side * reach), 1), normalize(across * (side * 1.2) + toCamera), s.color };
-}
-
-vertex VertexOut ribbon_vertex(uint vid [[vertex_id]], uint instance [[instance_id]],
-                               const device Move *moves [[buffer(0)]], const device uint *visible [[buffer(1)]],
-                               constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]]) {
-    return ribbon_corner(read_segment(visible[instance], moves, palette), vid >= 2, vid & 1, u);
-}
-
-// The same strip without instancing: six vertices for each segment.
-vertex VertexOut ribbon_pulled_vertex(uint vid [[vertex_id]],
-                                      const device Move *moves [[buffer(0)]], const device uint *visible [[buffer(1)]],
-                                      constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]]) {
-    constexpr uchar corners[6] = {0, 1, 2, 2, 1, 3};
-    uchar corner = corners[vid % 6];
-    return ribbon_corner(read_segment(visible[vid / 6], moves, palette), corner >= 2, corner & 1, u);
 }
 
 fragment half4 toolpath_fragment(VertexOut in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
