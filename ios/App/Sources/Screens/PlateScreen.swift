@@ -33,6 +33,13 @@ private struct PlateView: View {
     @State private var isImporting = false
     @State private var showsModels = false
     @State private var showsPresets = false
+    @State private var drag: Drag?
+
+    /// A finger on the selected model: where it was, and the point of the model that stays below the finger.
+    private struct Drag {
+        let placement: ObjectPlacement
+        let start: SIMD3<Float>
+    }
 
     private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) }
 
@@ -54,6 +61,13 @@ private struct PlateView: View {
                         .accessibilityIdentifier(AccessibilityID.Plate.models)
                 }
             }
+            if !workspace.models.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: PlateProject(workspace: workspace), preview: SharePreview(workspace.projectName))
+                        .accessibilityLabel("Share Project")
+                        .accessibilityIdentifier(AccessibilityID.Plate.shareProject)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Open File", systemImage: "plus") { isImporting = true }
                     .accessibilityIdentifier(AccessibilityID.Plate.open)
@@ -72,8 +86,9 @@ private struct PlateView: View {
 
     @ViewBuilder private var canvas: some View {
         if let graphics = Graphics.shared {
-            SceneCanvas(graphics: graphics, content: content, focus: focus, label: "Plate",
-                        value: workspace.models.isEmpty ? "Empty" : workspace.models.map(\.object.name).joined(separator: ", "))
+            SceneCanvas(graphics: graphics, content: content, focus: workspace.focus, label: "Plate",
+                        value: workspace.models.isEmpty ? "Empty" : workspace.models.map(\.object.name).joined(separator: ", "),
+                        touches: .init(tapped: { workspace.selected = model(at: $0)?.id }, began: beginDrag, moved: moveDrag))
                 .accessibilityIdentifier(AccessibilityID.Plate.canvas)
         } else {
             Color(.systemGroupedBackground)
@@ -83,11 +98,34 @@ private struct PlateView: View {
     private var content: SceneContent {
         var content = SceneContent()
         content.plate = workspace.plateGeometry
-        content.meshes = workspace.models.compactMap(\.geometry)
+        content.meshes = workspace.models.compactMap { model in
+            model.geometry.map { PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected) }
+        }
         return content
     }
 
-    private var focus: SceneCanvas.Focus { .init(workspace) }
+    // MARK: Touches
+
+    private func model(at ray: Ray) -> Workspace.Model? {
+        workspace.models.compactMap { model in model.geometry?.hit(ray, model.transform).map { (model, $0) } }.min { $0.1 < $1.1 }?.0
+    }
+
+    /// Only the selected model moves, so that turning the view never moves one by mistake.
+    private func beginDrag(_ ray: Ray) -> Bool {
+        guard !workspace.isSlicing, let model = model(at: ray), model.id == workspace.selected, let distance = model.geometry?.hit(ray, model.transform) else { return false }
+        drag = Drag(placement: model.object.placement, start: ray.origin + distance * ray.direction)
+        return true
+    }
+
+    private func moveDrag(_ ray: Ray) {
+        guard let drag, let id = workspace.selected, let point = ray.point(atHeight: drag.start.z) else { return }
+        var placement = drag.placement
+        placement.position.x += Double(point.x - drag.start.x)
+        placement.position.y += Double(point.y - drag.start.y)
+        workspace.place(id, at: placement)
+    }
+
+    // MARK: Parts
 
     private var empty: some View {
         VStack(spacing: 12) {
@@ -108,6 +146,19 @@ private struct PlateView: View {
     }
 
     private var panel: some View {
+        Group {
+            if let model = workspace.models.first(where: { $0.id == workspace.selected }), !workspace.isSlicing {
+                PlacementPanel(workspace: workspace, model: model)
+            } else {
+                slicePanel
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(Color(.systemBackground))
+    }
+
+    private var slicePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { showsPresets = true } label: {
                 HStack {
@@ -149,9 +200,6 @@ private struct PlateView: View {
             case .idle: sliceButton
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
-        .background(Color(.systemBackground))
     }
 
     private var details: String {
@@ -176,16 +224,18 @@ private struct PlateView: View {
     }
 }
 
-extension SceneCanvas.Focus {
-    /// The models with some space around them, or the whole plate.
-    init(_ workspace: Workspace) {
-        let boxes = workspace.models.compactMap(\.geometry).map(\.bounds)
-        if let first = boxes.first {
-            let all = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
-            self.init(min: all.min - SIMD3(15, 15, 0), max: all.max + SIMD3(15, 15, 0))
-        } else {
-            let (lo, hi) = workspace.plate.bounds
-            self.init(min: SIMD3(Float(lo.x), Float(lo.y), 0), max: SIMD3(Float(hi.x), Float(hi.y), 0))
-        }
+/// The plate as a 3MF file, written only when somebody shares it.
+nonisolated private struct PlateProject: Transferable {
+    let name: String
+    let write: @Sendable () async throws -> URL
+
+    @MainActor init(workspace: Workspace) {
+        name = workspace.projectName
+        write = { try await workspace.exportProject() }
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: UTType(filenameExtension: "3mf") ?? .data) { SentTransferredFile(try await $0.write()) }
+            .suggestedFileName { $0.name }
     }
 }

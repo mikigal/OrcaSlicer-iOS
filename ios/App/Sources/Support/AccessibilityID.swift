@@ -12,6 +12,7 @@ nonisolated enum AccessibilityID {
         static let emptyState = "plate.emptyState"
         static let canvas = "plate.canvas"
         static let open = "plate.open"
+        static let shareProject = "plate.shareProject"
         static let openFirst = "plate.openFirst"
         static let models = "plate.models"
         static let presets = "plate.presets"
@@ -36,6 +37,21 @@ nonisolated enum AccessibilityID {
         static let scale = "preview.legend.scale"
         /// `role` is a case of PreviewRole, for example "outerWall".
         static func role(_ role: String) -> String { "preview.legend.\(role)" }
+    }
+
+    enum Placement {
+        static let tool = "placement.tool"
+        static let remove = "placement.remove"
+        static let done = "placement.done"
+        static let outside = "placement.outside"
+        static let x = "placement.x"
+        static let y = "placement.y"
+        static let center = "placement.center"
+        static let angle = "placement.angle"
+        static let percent = "placement.percent"
+        static let proportions = "placement.proportions"
+        static func turn(_ axis: String) -> String { "placement.turn.\(axis)" }
+        static func size(_ axis: String) -> String { "placement.size.\(axis)" }
     }
 
     enum FirstRun {

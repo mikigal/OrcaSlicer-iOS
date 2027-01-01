@@ -7,6 +7,9 @@ extension Color {
 
     /// Behind white text on the main buttons. The system's blue is a little too light for that.
     static let action = Color(red: 0, green: 0.40, blue: 0.84)
+
+    /// For text buttons on a plain or tinted background: the same blue in light mode, a brighter one in dark mode.
+    static let actionText = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.45, green: 0.72, blue: 1, alpha: 1) : UIColor(red: 0, green: 0.36, blue: 0.78, alpha: 1) })
 }
 
 /// A screen with nothing to show yet.

@@ -56,6 +56,16 @@ public struct Camera: Sendable, Equatable {
         distance = min(max(distance / factor, 5), 4000)
     }
 
+    // MARK: Touches
+
+    /// The line of sight through a point of the view. Sizes are in points.
+    public func ray(at point: SIMD2<Float>, width: Float, height: Float) -> Ray {
+        let (right, up, back) = axes
+        let scale = tan(Self.fieldOfView / 2) / (height / 2)
+        let direction = -back + right * ((point.x - width / 2) * scale) + up * ((height / 2 - point.y) * scale)
+        return Ray(origin: position, direction: simd_normalize(direction))
+    }
+
     // MARK: Matrices
 
     public var position: SIMD3<Float> {

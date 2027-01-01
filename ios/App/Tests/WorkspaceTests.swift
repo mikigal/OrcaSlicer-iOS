@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import SlicerEngine
 import Testing
 @testable import SlicerApp
@@ -15,7 +16,7 @@ struct WorkspaceTests {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])
         #expect(w.models.map(\.object.name) == ["cube-20mm.stl"])
-        #expect(w.models.first?.geometry?.bounds.max.z == 20)
+        #expect(w.models.first?.object.size == [20, 20, 20])
         var isFinished = false
         w.slice { isFinished = true }
         #expect(w.isSlicing)
@@ -26,6 +27,98 @@ struct WorkspaceTests {
         #expect(output.file.lastPathComponent == output.summary.filename)
         #expect(try String(contentsOf: output.file, encoding: .utf8).contains(";LAYER_CHANGE"))
     }
+
+    // MARK: Placement
+
+    @Test func newModelsFindAFreeSpot() async throws {
+        let w = try await workspace()
+        for _ in 0..<4 { await w.open([try model("cube-20mm.stl")]) }
+        let boxes = try w.models.map { try #require($0.footprint) }
+        #expect(boxes.count == 4)
+        for (i, a) in boxes.enumerated() {
+            #expect(w.isInsidePlate(w.models[i]))
+            for b in boxes[(i + 1)...] { #expect(!a.overlaps(b, gap: 4.9), "\(a) \(b)") }
+        }
+        // The first one stays in the middle.
+        #expect(simd_distance(boxes[0].center, [128, 128]) < 0.01)
+    }
+
+    @Test func aModelCanBeMovedTurnedAndScaled() async throws {
+        let w = try await workspace()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        let id = try #require(w.models.first).id
+        func placement() throws -> ObjectPlacement { try #require(w.models.first).object.placement }
+        let focus = w.focus
+
+        var p = try placement()
+        p.position = [60, 70, 0]
+        w.place(id, at: p)
+        await w.finishPlacing()
+        #expect(simd_distance(try #require(w.models.first?.footprint).center, [60, 70]) < 0.01)
+
+        w.place(id, at: try placement().rotated(by: 90, around: [0, 0, 1]))
+        await w.finishPlacing()
+        var box = try #require(w.models.first?.footprint)
+        #expect(simd_distance(box.max - box.min, [30, 40]) < 0.01)
+
+        p = try placement()
+        p.scale = [2, 2, 2]
+        w.place(id, at: p)
+        await w.finishPlacing()
+        box = try #require(w.models.first?.footprint)
+        #expect(simd_distance(box.max - box.min, [60, 80]) < 0.01)
+        // The view stays where it is while a model moves.
+        #expect(w.focus == focus)
+
+        w.center(try #require(w.models.first))
+        await w.finishPlacing()
+        #expect(simd_distance(try #require(w.models.first?.footprint).center, [128, 128]) < 0.01)
+    }
+
+    @Test func manyStepsOfAGestureEndAtTheLastOne() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        let model = try #require(w.models.first)
+        for x in stride(from: 100.0, through: 150, by: 0.5) {
+            var p = model.object.placement
+            p.position.x = x
+            w.place(model.id, at: p)
+        }
+        await w.finishPlacing()
+        #expect(w.models.first?.object.placement.position.x == 150)
+    }
+
+    @Test func aModelOutsideThePlateIsNoticed() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        let model = try #require(w.models.first)
+        #expect(w.isInsidePlate(model))
+        var p = model.object.placement
+        p.position.x = 250
+        w.place(model.id, at: p)
+        w.slice { Issue.record("must not finish") } // waits for the placement
+        await w.finishSlicing()
+        #expect(!w.isInsidePlate(try #require(w.models.first)))
+        guard case .failed(let error) = w.slicing else { Issue.record("\(w.slicing)"); return }
+        #expect(error.kind == .validationError)
+    }
+
+    @Test func aFullPlateHasNoFreeSpot() {
+        let plate = PlateLayout.Box(min: [0, 0], max: [100, 100])
+        #expect(PlateLayout.freeSpot(size: [20, 20], occupied: [], plate: plate) == [50, 50])
+        #expect(PlateLayout.freeSpot(size: [120, 20], occupied: [], plate: plate) == nil)
+        #expect(PlateLayout.freeSpot(size: [60, 60], occupied: [.init(center: [50, 50], size: [20, 20])], plate: plate) == nil)
+    }
+
+    @Test func theProjectIsSavedUnderTheModelsName() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        let file = try await w.exportProject()
+        #expect(file.lastPathComponent == "cube-20mm.3mf")
+        #expect(try Data(contentsOf: file).count > 0)
+    }
+
+    // MARK: Slicing
 
     @Test func changesMakeTheSliceOutdated() async throws {
         let w = try await workspace()

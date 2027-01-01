@@ -55,10 +55,12 @@ struct SettingsScreen: View {
             }
         }
         .onAppear {
-            if search == nil { search = SettingsSearch(layout: layout, definitions: model.definitions) }
+            // Only the first time: this also runs when a page closes.
+            guard search == nil else { return }
+            search = SettingsSearch(layout: layout, definitions: model.definitions)
             let options = LaunchOptions.current
             if let mode = options.settingsMode { self.mode = mode }
-            if path.isEmpty, let id = options.settingsPage,
+            if let id = options.settingsPage,
                let section = layout.presets.first(where: { $0.pages.contains { $0.id == id } }) {
                 path = [Destination(page: id, kind: section.preset)]
             }

@@ -197,13 +197,40 @@ struct SceneRendererTests {
         var content = SceneContent()
         content.plate = PlateGeometry(plate: plate, device: device)
         let empty = try image(content, cubeCamera)
-        content.meshes = [try #require(MeshGeometry(mesh: mesh, device: device))]
+        content.meshes = [PlacedMesh(try #require(MeshGeometry(mesh: mesh, device: device)))]
         let picture = try image(content, cubeCamera)
         // The model is green, the plate grey.
         #expect(picture[128, 128].y > picture[128, 128].z + 30)
         #expect(abs(Int(empty[128, 128].y) - Int(empty[128, 128].z)) < 20 && empty.coverage > 0.9)
         let bounds = try #require(content.bounds)
         #expect(bounds.min == [0, 0, 0] && bounds.max == [256, 256, 20])
+    }
+
+    @Test func aModelIsDrawnAndTouchedWhereItWasMoved() async throws {
+        let geometry = try #require(MeshGeometry(mesh: try await cube().mesh, device: device))
+        var transform = matrix_identity_float4x4
+        transform.columns.3 = SIMD4(50, 0, 0, 1)
+        var content = SceneContent()
+        content.meshes = [PlacedMesh(geometry, transform: transform)]
+        // From above, 256 points wide: the cube is right of the middle now.
+        let camera = Camera(target: [128, 128, 0], distance: 300, yaw: -.pi / 2, pitch: 1.55)
+        let picture = try image(content, camera)
+        let lit = (0..<256).filter { picture[$0, 128].y > 0 }
+        let middle = (try #require(lit.first) + lit.last!) / 2
+        #expect(picture[128, 128].y == 0 && middle > 150)
+        func touch(_ x: Int, _ y: Int = 128) -> Float? { geometry.hit(camera.ray(at: [Float(x), Float(y)], width: 256, height: 256), transform) }
+        #expect(touch(128) == nil && touch(middle, 20) == nil)
+        // The top is 20 mm above the plate.
+        #expect(abs(try #require(touch(middle)) - 280) < 8)
+        let bounds = content.meshes[0].bounds
+        #expect(simd_distance(bounds.min, [168, 118, 0]) < 0.01 && simd_distance(bounds.max, [188, 138, 20]) < 0.01)
+    }
+
+    @Test func aRayMeetsThePlate() throws {
+        let camera = Camera(target: [100, 120, 0], distance: 200)
+        let point = try #require(camera.ray(at: [150, 200], width: 300, height: 400).point(atHeight: 0))
+        #expect(simd_distance(point, [100, 120, 0]) < 0.01)
+        #expect(Ray(origin: [0, 0, 5], direction: [0, 0, 1]).point(atHeight: 0) == nil)
     }
 
     @Test func gridStaysInsideThePlate() {

@@ -28,6 +28,15 @@ struct SceneCanvas: UIViewRepresentable {
     let focus: Focus
     let label: String
     let value: String
+    var touches: Touches?
+
+    /// What a view does with touches on its models. Without it one finger always turns the view.
+    struct Touches {
+        let tapped: (Ray) -> Void
+        /// Whether a finger that starts here moves something instead of turning the view.
+        let began: (Ray) -> Bool
+        let moved: (Ray) -> Void
+    }
 
     struct Focus: Equatable {
         var min: SIMD3<Float>
@@ -57,6 +66,7 @@ struct SceneCanvas: UIViewRepresentable {
         view.clearColor = SceneRenderer.background(isDark: content.isDark)
         view.accessibilityLabel = label
         view.accessibilityValue = value
+        context.coordinator.touches = touches
         context.coordinator.show(content, focus: focus)
     }
 
@@ -68,6 +78,8 @@ struct SceneCanvas: UIViewRepresentable {
         private var camera: Camera?
         private var settle: Task<Void, Never>?
         private var isMoving = false
+        private var isDragging = false
+        var touches: Touches?
 
         init(_ graphics: Graphics) { self.graphics = graphics }
 
@@ -81,7 +93,9 @@ struct SceneCanvas: UIViewRepresentable {
             let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
             let reset = UITapGestureRecognizer(target: self, action: #selector(reset(_:)))
             reset.numberOfTapsRequired = 2
-            for gesture in [orbit, pan, pinch, reset] {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
+            tap.require(toFail: reset)
+            for gesture in [orbit, pan, pinch, reset, tap] {
                 gesture.delegate = self
                 view.addGestureRecognizer(gesture)
             }
@@ -138,7 +152,26 @@ struct SceneCanvas: UIViewRepresentable {
             }
         }
 
+        private func ray(_ gesture: UIGestureRecognizer) -> Ray? {
+            guard let view, let camera else { return nil }
+            let p = gesture.location(in: view)
+            return camera.ray(at: SIMD2(Float(p.x), Float(p.y)), width: Float(view.bounds.width), height: Float(view.bounds.height))
+        }
+
+        @objc private func tap(_ gesture: UITapGestureRecognizer) {
+            if let ray = ray(gesture) { touches?.tapped(ray) }
+        }
+
         @objc private func orbit(_ gesture: UIPanGestureRecognizer) {
+            if gesture.state == .began, let view, let camera {
+                // The gesture starts a few points after the finger. Look where the finger came down.
+                let p = gesture.location(in: view), t = gesture.translation(in: view)
+                isDragging = touches?.began(camera.ray(at: SIMD2(Float(p.x - t.x), Float(p.y - t.y)), width: Float(view.bounds.width), height: Float(view.bounds.height))) ?? false
+            }
+            if isDragging {
+                if let ray = ray(gesture) { touches?.moved(ray) }
+                return
+            }
             let t = gesture.translation(in: view)
             gesture.setTranslation(.zero, in: view)
             camera?.orbit(by: SIMD2(Float(t.x), Float(t.y)))

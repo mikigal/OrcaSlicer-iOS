@@ -1,0 +1,46 @@
+import SwiftUI
+
+/// A field for one number with its unit. Typing replaces the old value, a decimal comma is fine, and the number is
+/// handed over when editing ends. Text that is no number is dropped.
+struct NumberField: View {
+    let title: String
+    let value: Double
+    let unit: String
+    var digits = 1
+    let commit: (Double) -> Void
+    @ScaledMetric private var width = 50.0
+    @State private var typed = ""
+    @State private var selection: TextSelection?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            TextField(title, text: $typed, selection: $selection)
+                .focused($isFocused)
+                .multilineTextAlignment(.trailing)
+                .keyboardType(.numbersAndPunctuation) // the number pad has no minus
+                .submitLabel(.done)
+                .frame(width: width)
+                .frame(minHeight: 36)
+                .padding(.horizontal, 6)
+                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
+                .onChange(of: isFocused) {
+                    if !isFocused {
+                        if let number = Double(typed.replacing(",", with: ".").trimmingCharacters(in: .whitespaces)), typed != text { commit(number) }
+                        typed = text
+                    } else if !typed.isEmpty {
+                        selection = TextSelection(range: typed.startIndex..<typed.endIndex)
+                    }
+                }
+                .onChange(of: value, initial: true) { if !isFocused { typed = text } }
+            if !unit.isEmpty { Text(unit).foregroundStyle(Color.subdued).fixedSize().accessibilityHidden(true) }
+        }
+    }
+
+    private var text: String {
+        let text = String(format: "%.\(digits)f", value)
+        // "-0.0" and "20.0" read better without the rest.
+        let short = text.contains(".") ? String(text.reversed().drop { $0 == "0" }.reversed()).replacing(/\.$/, with: "") : text
+        return short == "-0" ? "0" : short
+    }
+}

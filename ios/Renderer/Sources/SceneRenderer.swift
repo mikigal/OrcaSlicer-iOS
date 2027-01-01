@@ -3,10 +3,25 @@ import Metal
 import simd
 import SlicerEngine
 
+/// A model where it stands now.
+public struct PlacedMesh: Sendable {
+    public var geometry: MeshGeometry
+    public var transform: simd_float4x4
+    public var isSelected: Bool
+
+    public init(_ geometry: MeshGeometry, transform: simd_float4x4 = matrix_identity_float4x4, isSelected: Bool = false) {
+        self.geometry = geometry
+        self.transform = transform
+        self.isSelected = isSelected
+    }
+
+    public var bounds: (min: SIMD3<Float>, max: SIMD3<Float>) { geometry.bounds(transform) }
+}
+
 /// What one picture shows.
 public struct SceneContent {
     public var plate: PlateGeometry?
-    public var meshes: [MeshGeometry] = []
+    public var meshes: [PlacedMesh] = []
     public var toolpaths: ToolpathScene?
     /// Layers of the toolpaths to show; nil shows all.
     public var layers: Range<Int>?
@@ -97,11 +112,14 @@ public final class SceneRenderer {
         }
         if !content.meshes.isEmpty {
             encoder.setRenderPipelineState(mesh)
-            var color = SIMD4<Float16>(0.10, 0.62, 0.52, 1)
-            encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float16>>.stride, index: 1)
-            for m in content.meshes {
-                encoder.setVertexBuffer(m.positions, offset: 0, index: 0)
-                encoder.drawIndexedPrimitives(type: .triangle, indexCount: m.indexCount, indexType: .uint32, indexBuffer: m.indices, indexBufferOffset: 0)
+            for mesh in content.meshes {
+                var color: SIMD4<Float16> = mesh.isSelected ? [1.0, 0.45, 0.08, 1] : [0.10, 0.62, 0.52, 1]
+                var transform = mesh.transform
+                encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float16>>.stride, index: 1)
+                encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+                encoder.setVertexBuffer(mesh.geometry.positions, offset: 0, index: 0)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.geometry.indexCount, indexType: .uint32,
+                                              indexBuffer: mesh.geometry.indices, indexBufferOffset: 0)
             }
         }
         if let scene = content.toolpaths {

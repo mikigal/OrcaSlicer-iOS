@@ -38,7 +38,7 @@ private struct PreviewView: View {
         self.workspace = workspace
         self.output = output
         _topLayer = State(initialValue: Double(output.preview.layers.count))
-        focus = .init(workspace)
+        focus = workspace.focus
     }
 
     var body: some View {

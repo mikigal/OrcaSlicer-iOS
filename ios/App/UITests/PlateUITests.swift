@@ -31,6 +31,82 @@ final class PlateUITests: AppUITestCase {
         capture("preview-share")
     }
 
+    func testMovingAModel() {
+        openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
+        // Selected in the list, moved by a finger: the selected model is in the picture's middle or right of it.
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        let x = element(AccessibilityID.Placement.x)
+        XCTAssertTrue(x.waitForExistence(timeout: 5))
+        capture("plate-selected")
+
+        x.tap()
+        x.typeText("60,5\n")
+        assertValue(x, "60.5")
+        element(AccessibilityID.Placement.center).tap()
+        assertValue(x, "128")
+
+        app.buttons["Rotate"].tap()
+        element(AccessibilityID.Placement.angle).tap()
+        element(AccessibilityID.Placement.angle).typeText("30\n")
+        assertValue(element(AccessibilityID.Placement.angle), "30")
+        capture("plate-rotate")
+        element(AccessibilityID.Placement.angle).tap()
+        element(AccessibilityID.Placement.angle).typeText("0\n")
+        app.buttons["Scale"].tap()
+        let width = element(AccessibilityID.Placement.size("X"))
+        XCTAssertTrue(width.waitForExistence(timeout: 5))
+        width.tap()
+        width.typeText("40\n")
+        assertValue(element(AccessibilityID.Placement.size("Z")), "40")
+        assertValue(element(AccessibilityID.Placement.percent), "200")
+        capture("plate-scale")
+        element(AccessibilityID.Placement.done).tap()
+        assertVisible(AccessibilityID.Plate.slice)
+    }
+
+    func testPlacementIsReadable() throws {
+        for textSize in [TextSize.standard, .accessibility] {
+            openPlate("cube-20mm.stl", textSize: textSize)
+            element(AccessibilityID.Plate.models).tap()
+            element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+            assertVisible(AccessibilityID.Placement.x)
+            for tool in ["Move", "Rotate", "Scale"] {
+                app.buttons[tool].tap()
+                capture("placement-\(tool)\(textSize == .standard ? "" : "-large-text")")
+                if textSize == .standard { try auditAccessibility() }
+            }
+        }
+    }
+
+    func testDraggingAModel() {
+        openPlate("cube-20mm.stl")
+        let canvas = element(AccessibilityID.Plate.canvas)
+        // The only model stands in the middle of the picture.
+        let middle = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.tap()
+        let x = element(AccessibilityID.Placement.x)
+        XCTAssertTrue(x.waitForExistence(timeout: 5))
+        assertValue(x, "128")
+        middle.press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertNotEqual(x.value as? String, "128")
+        capture("plate-dragged")
+        // Beside the model the same gesture turns the view, and a tap ends the selection.
+        let moved = x.value as? String
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.9))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9)))
+        XCTAssertEqual(x.value as? String, moved)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        XCTAssertTrue(x.waitForNonExistence(timeout: 5))
+    }
+
+    func testSharingTheProject() {
+        openPlate("cube-20mm.stl")
+        element(AccessibilityID.Plate.shareProject).tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15))
+        capture("plate-share-project")
+    }
+
     func testLegend() {
         openPlate("cube-20mm.stl")
         slice()

@@ -78,7 +78,9 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
     let positions: any MTLBuffer
     let indices: any MTLBuffer
     let indexCount: Int
-    public let bounds: (min: SIMD3<Float>, max: SIMD3<Float>)
+    private let vertexCount: Int
+    /// Without a transform.
+    private let box: (min: SIMD3<Float>, max: SIMD3<Float>)
 
     public init?(mesh: ObjectMesh, device: any MTLDevice) {
         guard !mesh.indices.isEmpty,
@@ -88,12 +90,74 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
         self.positions = positions
         self.indices = indices
         indexCount = mesh.indices.count
+        vertexCount = mesh.vertexCount
+        box = mesh.positions.withUnsafeBufferPointer { Self.bounds($0, mesh.vertexCount, matrix_identity_float4x4) }
+    }
+
+    private static func bounds(_ values: UnsafeBufferPointer<Float>, _ count: Int, _ transform: simd_float4x4) -> (min: SIMD3<Float>, max: SIMD3<Float>) {
         var lo = SIMD3(repeating: Float.infinity), hi = -lo
-        for i in stride(from: 0, to: mesh.positions.count - 2, by: 3) {
-            let p = SIMD3(mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2])
-            lo = simd_min(lo, p)
-            hi = simd_max(hi, p)
+        for i in 0..<count {
+            let p = transform * SIMD4(values[3 * i], values[3 * i + 1], values[3 * i + 2], 1)
+            lo = simd_min(lo, SIMD3(p.x, p.y, p.z))
+            hi = simd_max(hi, SIMD3(p.x, p.y, p.z))
         }
-        bounds = (lo, hi)
+        return (lo, hi)
+    }
+
+    private var values: UnsafeBufferPointer<Float> {
+        UnsafeBufferPointer(start: positions.contents().assumingMemoryBound(to: Float.self), count: vertexCount * 3)
+    }
+
+    /// The exact box around the transformed model.
+    public func bounds(_ transform: simd_float4x4) -> (min: SIMD3<Float>, max: SIMD3<Float>) {
+        Self.bounds(values, vertexCount, transform)
+    }
+
+    /// Where a line of sight meets the transformed model first, as the distance along the ray.
+    public func hit(_ ray: Ray, _ transform: simd_float4x4) -> Float? {
+        // In the model's own coordinates. The direction keeps its length there, so distances stay comparable.
+        let inverse = transform.inverse
+        let o = inverse * SIMD4(ray.origin, 1), d = inverse * SIMD4(ray.direction, 0)
+        let origin = SIMD3(o.x, o.y, o.z), direction = SIMD3(d.x, d.y, d.z)
+        let t1 = (box.min - origin) / direction, t2 = (box.max - origin) / direction
+        guard simd_reduce_min(simd_max(t1, t2)) >= max(0, simd_reduce_max(simd_min(t1, t2))) else { return nil }
+
+        let values = values
+        let index = indices.contents().assumingMemoryBound(to: UInt32.self)
+        func corner(_ i: Int) -> SIMD3<Float> {
+            let v = Int(index[i]) * 3
+            return SIMD3(values[v], values[v + 1], values[v + 2])
+        }
+        var nearest: Float?
+        for i in stride(from: 0, to: indexCount, by: 3) {
+            let a = corner(i), e1 = corner(i + 1) - a, e2 = corner(i + 2) - a
+            let p = simd_cross(direction, e2), determinant = simd_dot(e1, p)
+            guard abs(determinant) > 1e-12 else { continue }
+            let s = (origin - a) / determinant, u = simd_dot(s, p)
+            guard u >= 0, u <= 1 else { continue }
+            let q = simd_cross(s, e1), v = simd_dot(direction, q)
+            guard v >= 0, u + v <= 1 else { continue }
+            let t = simd_dot(e2, q)
+            if t > 0, t < nearest ?? .infinity { nearest = t }
+        }
+        return nearest
+    }
+}
+
+/// A line of sight.
+public struct Ray: Sendable {
+    public let origin: SIMD3<Float>
+    public let direction: SIMD3<Float>
+
+    public init(origin: SIMD3<Float>, direction: SIMD3<Float>) {
+        self.origin = origin
+        self.direction = direction
+    }
+
+    /// Where it meets the horizontal plane at this height, if it does.
+    public func point(atHeight z: Float) -> SIMD3<Float>? {
+        guard abs(direction.z) > 1e-5 else { return nil }
+        let t = (z - origin.z) / direction.z
+        return t > 0 ? origin + t * direction : nil
     }
 }

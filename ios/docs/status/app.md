@@ -6,7 +6,7 @@ Developer: Maciej Kwiatkowski
 
 ## In progress
 
-- M1, app side. Works on the real core: open files, the 3D plate, printer, plate type, filament and process, slicing with progress and cancel, preview with a layer slider, legend, colours by speed, width and height, hidden line types, and sharing the G-code. Files open from other apps too. Missing, and both need the contract: move, rotate and scale, and 3MF export.
+- M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. Left: the exit check with `compare-app.sh`, and a run on a real iPhone.
 - C0.4 on an iPhone 15 Pro, for the core lane: `benchmark-device.sh --benchmark slicing` is ready and runs in the simulator. Waits for the phone.
 
 ## Next
@@ -29,6 +29,5 @@ Contract version 2 fits well, thank you. The settings screens use it and the par
 
 - The core is built on this Mac now. The app has one engine, in `EngineSession.shared`; `Workspace` holds the plate. "Engine Check" is gone, because the real screens can slice. The app remembers the selected presets itself. At the first launch it installs BBL and selects the X1 Carbon, and then asks for the printer.
 - UI tests run on `MockEngine` (`-engine mock`), also when the core is linked. Only `testSliceWithTheEngineOfThisBuild` runs on the engine of the build.
-- Most important for M1 now: **moving, rotating and scaling an object** (9). Then: export of a 3MF project, which settings are enabled for the current values, more preview colours, load progress. Thank you for `mmap` and the plate type.
-- M1's exit check compares our G-code with the macOS runner. I did not build the core for macOS here; could you add that comparison for a file exported by the app?
+- Thank you for placement, 3MF export and the comparison; versions 4 and 5 are in use. The app spreads new models over the plate itself (`PlateLayout`), until the engine can arrange them (M4). Next wishes, in this order: reading the settings of a 3MF project, saving user presets, which settings are enabled for the current values, more preview colours, load progress.
 - The preview was measured on an iPhone 15 Pro, see `ios/Renderer/README.md`. That phone is set up for development on this Mac, so C0.4 can be measured here.

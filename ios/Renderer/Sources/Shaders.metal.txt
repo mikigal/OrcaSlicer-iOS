@@ -126,8 +126,8 @@ struct MeshOut {
 };
 
 vertex MeshOut mesh_vertex(uint vid [[vertex_id]], const device packed_float3 *points [[buffer(0)]],
-                           constant Uniforms &u [[buffer(2)]]) {
-    float3 world = points[vid];
+                           constant float4x4 &transform [[buffer(1)]], constant Uniforms &u [[buffer(2)]]) {
+    float3 world = (transform * float4(float3(points[vid]), 1)).xyz;
     return { u.viewProjection * float4(world, 1), world };
 }
 

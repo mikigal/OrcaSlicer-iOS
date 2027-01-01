@@ -14,7 +14,15 @@ struct ModelsSheet: View {
                         Text(model.object.name)
                         Text(Self.size(model.object)).font(.footnote).foregroundStyle(Color.subdued)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        workspace.selected = model.id
+                        dismiss()
+                    }
                     .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Selects the model to move, rotate or scale it")
                     .accessibilityIdentifier(AccessibilityID.Models.model(model.object.name))
                 }
                 .onDelete { offsets in

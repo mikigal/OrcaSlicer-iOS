@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import Observation
+import simd
 import SlicerEngine
 import SlicerRenderer
 
@@ -27,10 +28,22 @@ final class Workspace {
     }
 
     struct Model: Identifiable {
-        let object: ModelObject
-        let mesh: ObjectMesh
+        var object: ModelObject
         let geometry: MeshGeometry?
+        /// Where the object stood when its mesh was read.
+        let meshMatrix: simd_double4x4
         var id: ObjectID { object.id }
+
+        /// Moves the mesh to where the object stands now.
+        var transform: simd_float4x4 {
+            let m = object.matrix * meshMatrix.inverse
+            return simd_float4x4(columns: (SIMD4<Float>(m[0]), SIMD4<Float>(m[1]), SIMD4<Float>(m[2]), SIMD4<Float>(m[3])))
+        }
+
+        /// The exact box around it, seen from above.
+        var footprint: PlateLayout.Box? {
+            geometry.map { let b = $0.bounds(transform); return .init(min: SIMD2(Double(b.min.x), Double(b.min.y)), max: SIMD2(Double(b.max.x), Double(b.max.y))) }
+        }
     }
 
     let settings: SettingsModel
@@ -40,6 +53,10 @@ final class Workspace {
     private(set) var plate: BuildPlate
     private(set) var plateGeometry: PlateGeometry?
     private(set) var models: [Model] = []
+    /// The model that can be moved.
+    var selected: ObjectID?
+    /// What the 3D views show at first. Changes with the models, not while one is moved.
+    private(set) var focus = SceneCanvas.Focus(min: .zero, max: .one)
     private(set) var slicing = Slicing.idle
     private(set) var output: Output?
     /// The plate or a setting has changed since the last slice.
@@ -54,6 +71,9 @@ final class Workspace {
     private let store: SelectionStore?
     private let project: ProjectID
     private var job: Task<Void, Never>?
+    /// The latest wish for each object, while the engine is busy with an earlier one.
+    private var wanted: [ObjectID: ObjectPlacement] = [:]
+    private var placing: Task<Void, Never>?
 
     /// - Parameters:
     ///   - store: remembers the selection between launches; nil forgets it.
@@ -96,6 +116,7 @@ final class Workspace {
         for kind in PresetKind.allCases { presets[kind] = try await engine.presets(kind) }
         plate = try await engine.plate()
         plateGeometry = Graphics.shared.flatMap { PlateGeometry(plate: plate, device: $0.device) }
+        updateFocus()
         try await settings.load()
         try await reloadModels()
         // An unfinished first run asks again at the next launch.
@@ -174,9 +195,11 @@ final class Workspace {
             let isScoped = url.startAccessingSecurityScopedResource()
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
             do {
+                let known = Set(models.map(\.id))
                 try await engine.addFile(url, to: project)
                 isOutdated = true
                 try await reloadModels()
+                try await spread(models.filter { !known.contains($0.id) })
             } catch {
                 report(error)
             }
@@ -194,12 +217,106 @@ final class Workspace {
     }
 
     private func reloadModels() async throws {
+        let known = Dictionary(uniqueKeysWithValues: models.map { ($0.id, $0) })
         var list: [Model] = []
         for object in try await engine.objects(in: project) {
-            let mesh = try await engine.mesh(of: object.id, in: project)
-            list.append(Model(object: object, mesh: mesh, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }))
+            if var model = known[object.id] {
+                model.object = object
+                list.append(model)
+            } else {
+                let mesh = try await engine.mesh(of: object.id, in: project)
+                list.append(Model(object: object, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }, meshMatrix: object.matrix))
+            }
         }
         models = list
+        if !list.contains(where: { $0.id == selected }) { selected = nil }
+        updateFocus()
+    }
+
+    private func updateFocus() {
+        let boxes = models.compactMap { m in m.geometry.map { $0.bounds(m.transform) } }
+        if let first = boxes.first {
+            let all = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
+            focus = .init(min: all.min - SIMD3(15, 15, 0), max: all.max + SIMD3(15, 15, 0))
+        } else {
+            let area = plateBox
+            focus = .init(min: SIMD3(Float(area.min.x), Float(area.min.y), 0), max: SIMD3(Float(area.max.x), Float(area.max.y), 0))
+        }
+    }
+
+    // MARK: Placement
+
+    private var plateBox: PlateLayout.Box {
+        let (lo, hi) = plate.bounds
+        return .init(min: SIMD2(lo.x, lo.y), max: SIMD2(hi.x, hi.y))
+    }
+
+    /// Whether the plate holds the model, seen from above. The engine checks the exact shape when it slices.
+    func isInsidePlate(_ model: Model) -> Bool { model.footprint.map { plateBox.contains($0) } ?? true }
+
+    /// The engine puts new models in the middle, on top of the ones that are there. Moves them to free spots.
+    private func spread(_ added: [Model]) async throws {
+        let others = models.filter { m in !added.contains { $0.id == m.id } }
+        guard !others.isEmpty, let first = added.first?.footprint else { return }
+        // The objects of one file stay together.
+        let group = added.dropFirst().compactMap(\.footprint).reduce(first) { .init(min: simd_min($0.min, $1.min), max: simd_max($0.max, $1.max)) }
+        guard let spot = PlateLayout.freeSpot(size: group.max - group.min, occupied: others.compactMap(\.footprint), plate: plateBox) else { return }
+        let shift = spot - group.center
+        for model in added {
+            var placement = model.object.placement
+            placement.position += SIMD3(shift, 0)
+            try await engine.placeObject(model.id, at: placement, in: project)
+        }
+        try await reloadModels()
+    }
+
+    func center(_ model: Model) {
+        guard let footprint = model.footprint else { return }
+        var placement = model.object.placement
+        placement.position += SIMD3(plateBox.center - footprint.center, 0)
+        place(model.id, at: placement)
+    }
+
+    /// Moves, rotates or scales a model. Can be called for every step of a gesture: steps the engine has no time for are
+    /// left out.
+    func place(_ id: ObjectID, at placement: ObjectPlacement) {
+        wanted[id] = placement
+        isOutdated = true
+        guard placing == nil else { return }
+        placing = Task {
+            while let (id, placement) = wanted.popFirst() {
+                do {
+                    try await engine.placeObject(id, at: placement, in: project)
+                    let objects = try await engine.objects(in: project)
+                    for object in objects {
+                        if let i = models.firstIndex(where: { $0.id == object.id }) { models[i].object = object }
+                    }
+                } catch {
+                    report(error)
+                }
+            }
+            placing = nil
+        }
+    }
+
+    /// Waits until the engine has all placements.
+    func finishPlacing() async { await placing?.value }
+
+    // MARK: Project
+
+    /// Writes the plate with its presets as a 3MF project.
+    func exportProject() async throws -> URL {
+        await finishPlacing()
+        let folder = URL.temporaryDirectory.appending(path: "Project")
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: projectName)
+        try await engine.exportProject(project, to: file)
+        return file
+    }
+
+    var projectName: String {
+        ((models.first?.object.name ?? "Plate") as NSString).deletingPathExtension + ".3mf"
     }
 
     // MARK: Slicing
@@ -213,6 +330,7 @@ final class Workspace {
         isOutdated = false
         job = Task {
             do {
+                await finishPlacing()
                 let result = try await engine.slice(project) { step in Task { @MainActor in self.show(step) } }
                 output = try await Self.prepare(result, device: Graphics.shared?.device)
                 slicing = .idle
