@@ -245,6 +245,19 @@ struct WorkspaceTests {
         #expect(try Data(contentsOf: file).count > 0)
     }
 
+    /// The mock names the pictures a real file would have.
+    @Test func filesHaveAPictureOfThePlate() async throws {
+        let w = try await workspace()
+        await w.installVendor("Prusa")
+        await w.select(.printer, "Prusa MK4 0.4 nozzle")
+        #expect(w.failure == nil)
+        await w.open([try model("cube-20mm.stl")])
+        w.slice()
+        await w.finishSlicing()
+        #expect(try String(contentsOf: try #require(w.output).file, encoding: .utf8).contains("; thumbnail begin "))
+        #expect(try String(contentsOf: try await w.exportProject(), encoding: .utf8).contains("Metadata/plate_1.png"))
+    }
+
     // MARK: Slicing
 
     @Test func changesMakeTheSliceOutdated() async throws {

@@ -480,10 +480,22 @@ final class Workspace {
     }
 
     private func updatePicture() async {
+        guard let draw = pictures else { return }
+        picture = await Task.detached { draw(256, 256)?.cgImage }.value
+    }
+
+    /// Draws the models as they stand now, on any thread. nil where Metal is missing.
+    private var pictures: (@Sendable (_ width: Int, _ height: Int) -> Picture?)? {
+        guard let graphics = Graphics.shared else { return nil }
         let meshes = models.compactMap { model in model.geometry.map { PlacedMesh($0, transform: model.transform) } }
-        guard let graphics = Graphics.shared else { return }
         let renderer = graphics.renderer, queue = graphics.queue
-        picture = await Task.detached { renderer.picture(of: meshes, width: 256, height: 256, queue: queue)?.cgImage }.value
+        return { renderer.picture(of: meshes, width: $0, height: $1, queue: queue) }
+    }
+
+    /// For G-code and 3MF files: printers and other apps show the plate from it.
+    private var pictureSource: PictureSource? {
+        guard let draw = pictures else { return nil }
+        return { draw($0, $1)?.rgba }
     }
 
     /// Waits until the engine has all placements.
@@ -501,7 +513,7 @@ final class Workspace {
                 let folder = Self.projectFolder.appending(path: UUID().uuidString)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let file = folder.appending(path: projectName)
-                try await engine.exportProject(project, to: file)
+                try await engine.exportProject(project, to: file, pictures: pictureSource)
                 result = .success(file)
             } catch {
                 result = .failure(error)
@@ -537,7 +549,7 @@ final class Workspace {
                 // The engine copies the plate when the call reaches it. A change that gets in between makes the result
                 // outdated, which is the safe side.
                 let sliced = revision
-                let result = try await engine.slice(project) { step in Task { @MainActor in self.show(step) } }
+                let result = try await engine.slice(project, pictures: pictureSource) { step in Task { @MainActor in self.show(step) } }
                 let folder = Self.exportFolder.appending(path: UUID().uuidString)
                 output = try await Self.prepare(result, revision: sliced, in: folder, device: Graphics.shared?.device)
                 keepExport(folder)
