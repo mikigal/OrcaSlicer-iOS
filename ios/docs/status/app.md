@@ -11,6 +11,8 @@ Developer: Maciej Kwiatkowski
 
 - M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
 
+- M5, early: the iPad layout and a Polish translation, at the same time in two local worktrees. They change most files in `ios/App/Sources`, so please leave that folder alone until they are merged.
+
 ## Next
 
 - M2, app side: saving presets (needs the contract), import and export of user presets, per-object settings
