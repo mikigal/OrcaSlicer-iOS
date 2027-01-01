@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <limits>
 
@@ -25,19 +26,13 @@ TEST_CASE("Models are put in the middle of the plate", "[project]")
     REQUIRE(sc_project_object_mesh(project.handle, object["id"], &mesh, engine.error.out()) == SC_OK);
     REQUIRE(mesh.index_count == 36);
     CHECK(*std::max_element(mesh.indices, mesh.indices + mesh.index_count) < mesh.vertex_count);
-    float min[3], max[3];
-    std::fill_n(min, 3, std::numeric_limits<float>::max());
-    std::fill_n(max, 3, std::numeric_limits<float>::lowest());
-    for (size_t i = 0; i < mesh.vertex_count * 3; ++i) {
-        min[i % 3] = std::min(min[i % 3], mesh.positions[i]);
-        max[i % 3] = std::max(max[i % 3], mesh.positions[i]);
-    }
-    CHECK(min[0] == Approx(118));
-    CHECK(max[0] == Approx(138));
-    CHECK(min[1] == Approx(118));
-    CHECK(max[1] == Approx(138));
-    CHECK(min[2] == Approx(0).margin(1e-5));
-    CHECK(max[2] == Approx(20));
+    const Box box = project.box();
+    CHECK(box.min[0] == Approx(118));
+    CHECK(box.max[0] == Approx(138));
+    CHECK(box.min[1] == Approx(118));
+    CHECK(box.max[1] == Approx(138));
+    CHECK(box.min[2] == Approx(0).margin(1e-5));
+    CHECK(box.max[2] == Approx(20));
     sc_mesh_clear(&mesh);
     CHECK(mesh.positions == nullptr);
 }
@@ -81,4 +76,166 @@ TEST_CASE("Removing objects", "[project]")
     REQUIRE(project.objects().size() == 1);
     CHECK(project.objects()[0]["id"] == objects[1]["id"]);
     CHECK(sc_project_remove_object(project.handle, first, engine.error.out()) == SC_INVALID_ARGUMENT);
+}
+
+static void check_box(const Box &box, std::array<double, 3> min, std::array<double, 3> max)
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        INFO("axis " << axis);
+        CHECK(box.min[axis] == Approx(min[axis]).margin(1e-4));
+        CHECK(box.max[axis] == Approx(max[axis]).margin(1e-4));
+    }
+}
+
+static void check_placement(const sc_placement &is, const sc_placement &expected)
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        INFO("axis " << axis);
+        CHECK(is.position[axis] == Approx(expected.position[axis]).margin(1e-6));
+        CHECK(is.rotation[axis] == Approx(expected.rotation[axis]).margin(1e-6));
+        CHECK(is.scale[axis] == Approx(expected.scale[axis]).margin(1e-9));
+    }
+}
+
+TEST_CASE("Placing an object", "[project][placement]")
+{
+    Engine             engine;
+    Project            project(engine, {std::string(FIXTURES_DIR) + "/Models/plate-40x30x4mm.obj"});
+    const sc_placement start = project.placement();
+    check_placement(start, {{128, 128, 0}, {0, 0, 0}, {1, 1, 1}});
+    sc_placement wanted = start;
+
+    SECTION("moving")
+    {
+        wanted.position[0] = 50;
+        wanted.position[1] = 200.5;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_placement(project.placement(), wanted);
+        check_box(project.box(), {30, 185.5, 0}, {70, 215.5, 4});
+    }
+    SECTION("an object does not float")
+    {
+        wanted.position[2] = 12;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_placement(project.placement(), start);
+    }
+    SECTION("but it can sink, and come back")
+    {
+        wanted.position[2] = -1.5;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_placement(project.placement(), wanted);
+        check_box(project.box(), {108, 113, -1.5}, {148, 143, 2.5});
+        REQUIRE(project.place(start) == SC_OK);
+        check_box(project.box(), {108, 113, 0}, {148, 143, 4});
+    }
+    SECTION("rotating puts it back on the plate")
+    {
+        wanted.rotation[0] = 90;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_placement(project.placement(), wanted);
+        check_box(project.box(), {108, 126, 0}, {148, 130, 30});
+        CHECK(project.objects()[0]["size"][2].get<double>() == Approx(30));
+    }
+    SECTION("rotates around x, then y, then z")
+    {
+        wanted.rotation[0] = wanted.rotation[2] = 90;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_box(project.box(), {126, 108, 0}, {130, 148, 30});
+    }
+    SECTION("angles above 180 degrees")
+    {
+        wanted.rotation[2] = 200;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_placement(project.placement(), {{128, 128, 0}, {0, 0, -160}, {1, 1, 1}});
+        wanted.rotation[1] = 120;
+        wanted.rotation[2] = 0;
+        REQUIRE(project.place(wanted) == SC_OK);
+        const sc_placement turned = project.placement(); // the same pose with y below 90 degrees
+        CHECK(std::abs(turned.rotation[0]) == Approx(180));
+        CHECK(turned.rotation[1] == Approx(60));
+        CHECK(std::abs(turned.rotation[2]) == Approx(180));
+        const Box box = project.box();
+        REQUIRE(project.place(turned) == SC_OK);
+        check_box(project.box(), box.min, box.max);
+    }
+    SECTION("scales along its own axes")
+    {
+        wanted.scale[0]    = 2; // the 40 mm side, which then points along y
+        wanted.rotation[2] = 90;
+        REQUIRE(project.place(wanted) == SC_OK);
+        check_placement(project.placement(), wanted);
+        check_box(project.box(), {113, 88, 0}, {143, 168, 4});
+    }
+    SECTION("everything at once, and back")
+    {
+        REQUIRE(project.place({{60, 70, -0.5}, {30, -40, 50}, {0.5, 2, 3}}) == SC_OK);
+        check_placement(project.placement(), {{60, 70, -0.5}, {30, -40, 50}, {0.5, 2, 3}});
+        CHECK(project.box().min[2] == Approx(-0.5));
+        REQUIRE(project.place(start) == SC_OK);
+        check_placement(project.placement(), start);
+        check_box(project.box(), {108, 113, 0}, {148, 143, 4});
+    }
+    SECTION("bad numbers are refused and change nothing")
+    {
+        for (const double scale : {0., -1., std::numeric_limits<double>::infinity()}) {
+            wanted          = start;
+            wanted.scale[1] = scale;
+            CHECK(project.place(wanted) == SC_INVALID_ARGUMENT);
+        }
+        wanted             = start;
+        wanted.position[0] = std::numeric_limits<double>::quiet_NaN();
+        CHECK(project.place(wanted) == SC_INVALID_ARGUMENT);
+        CHECK(sc_project_object_place(project.handle, 0, &start, engine.error.out()) == SC_INVALID_ARGUMENT);
+        CHECK(sc_project_object_place(project.handle, project.objects()[0]["id"], nullptr, engine.error.out()) == SC_INVALID_ARGUMENT);
+        check_placement(project.placement(), start);
+    }
+}
+
+TEST_CASE("The matrix moves a mesh that was read earlier", "[project][placement]")
+{
+    Engine     engine;
+    Project    project(engine, {model("extruder_idler.obj")});
+    const auto corner = [&project](size_t vertex) {
+        sc_mesh mesh = {};
+        REQUIRE(sc_project_object_mesh(project.handle, project.objects()[0]["id"], &mesh, nullptr) == SC_OK);
+        REQUIRE(vertex < mesh.vertex_count);
+        const std::array<double, 3> point = {mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1], mesh.positions[vertex * 3 + 2]};
+        sc_mesh_clear(&mesh);
+        return point;
+    };
+    const auto before = corner(7);
+    const json a      = project.objects()[0]["matrix"];
+    REQUIRE(project.place({{90, 100, 0}, {25, 35, 45}, {1, 1.5, 2}}) == SC_OK);
+    const json b = project.objects()[0]["matrix"];
+    REQUIRE(a.size() == 16);
+    // The matrix before only moves, so its inverse is easy.
+    for (int row = 0; row < 3; ++row) {
+        double value = b[12 + row];
+        for (int column = 0; column < 3; ++column)
+            value += b[column * 4 + row].get<double>() * (before[column] - a[12 + column].get<double>());
+        CHECK(value == Approx(corner(7)[row]).margin(1e-4));
+    }
+}
+
+TEST_CASE("Objects of a 3MF file keep what placing does not change", "[project][placement]")
+{
+    Engine engine;
+    for (const char *file : {"test_3mf/shared_mesh_components.3mf", "test_3mf/Geräte/Büchse.3mf"}) {
+        INFO(file);
+        Project project(engine, {model(file)});
+        for (size_t i = 0; i < project.objects().size(); ++i) {
+            const Box          box    = project.box(i);
+            const sc_placement start  = project.placement(i);
+            sc_placement       wanted = start;
+            wanted.position[0] += 10;
+            REQUIRE(project.place(wanted, i) == SC_OK);
+            check_box(project.box(i), {box.min[0] + 10, box.min[1], box.min[2]}, {box.max[0] + 10, box.max[1], box.max[2]});
+            // It turns around its own centre, also when that is not its origin in the file.
+            wanted.rotation[2] += 180;
+            REQUIRE(project.place(wanted, i) == SC_OK);
+            const Box turned = project.box(i);
+            CHECK(turned.min[0] + turned.max[0] == Approx(2 * wanted.position[0]).margin(1e-3));
+            CHECK(turned.min[1] + turned.max[1] == Approx(2 * wanted.position[1]).margin(1e-3));
+        }
+    }
 }

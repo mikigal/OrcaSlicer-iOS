@@ -4,7 +4,9 @@
 
 #include <boost/filesystem/operations.hpp>
 
+#include <algorithm>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace fs = boost::filesystem;
@@ -120,6 +122,39 @@ sc_status Project::add(const std::string &path)
 nlohmann::json Project::objects()
 {
     return engine.json([this](char **out, sc_error *e) { return sc_project_objects_json(handle, out, e); });
+}
+
+sc_placement Project::placement(size_t index)
+{
+    const nlohmann::json object = objects().at(index);
+    sc_placement         placement;
+    for (int axis = 0; axis < 3; ++axis) {
+        placement.position[axis] = object["position"][axis];
+        placement.rotation[axis] = object["rotation"][axis];
+        placement.scale[axis]    = object["scale"][axis];
+    }
+    return placement;
+}
+
+sc_status Project::place(const sc_placement &placement, size_t index)
+{
+    return sc_project_object_place(handle, objects().at(index)["id"], &placement, engine.error.out());
+}
+
+// Of the mesh the app draws.
+Box Project::box(size_t index)
+{
+    sc_mesh mesh = {};
+    REQUIRE(sc_project_object_mesh(handle, objects().at(index)["id"], &mesh, engine.error.out()) == SC_OK);
+    Box box;
+    box.min.fill(std::numeric_limits<double>::max());
+    box.max.fill(std::numeric_limits<double>::lowest());
+    for (size_t i = 0; i < mesh.vertex_count * 3; ++i) {
+        box.min[i % 3] = std::min(box.min[i % 3], double(mesh.positions[i]));
+        box.max[i % 3] = std::max(box.max[i % 3], double(mesh.positions[i]));
+    }
+    sc_mesh_clear(&mesh);
+    return box;
 }
 
 Slice::Slice(Project &project) : engine(project.engine)

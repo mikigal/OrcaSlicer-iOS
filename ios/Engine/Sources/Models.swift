@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 // Swift forms of the JSON documents in slicer_core.h. Decoding ignores keys it does not know, as the contract asks.
 
@@ -118,8 +119,31 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
     public let name: String
     public let instances: Int
     public let triangles: Int
-    /// Width, depth and height in millimetres.
+    /// Width, depth and height in millimetres of the box around the object as it stands on the plate.
     public let size: [Double]
+    public let placement: ObjectPlacement
+    /// From the object's own coordinates to the plate. A mesh read while this was `a` can be drawn with
+    /// `b * a.inverse` when it is `b`, without reading the mesh again.
+    public let matrix: simd_double4x4
+
+    enum CodingKeys: String, CodingKey { case id, name, instances, triangles, size, position, rotation, scale, matrix }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(ObjectID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        instances = try c.decode(Int.self, forKey: .instances)
+        triangles = try c.decode(Int.self, forKey: .triangles)
+        size = try c.decode([Double].self, forKey: .size)
+        placement = ObjectPlacement(position: try c.decode(SIMD3<Double>.self, forKey: .position),
+                                    rotation: try c.decode(SIMD3<Double>.self, forKey: .rotation),
+                                    scale: try c.decode(SIMD3<Double>.self, forKey: .scale))
+        let m = try c.decode([Double].self, forKey: .matrix)
+        guard m.count == 16 else {
+            throw DecodingError.dataCorruptedError(forKey: .matrix, in: c, debugDescription: "A matrix needs 16 numbers")
+        }
+        matrix = simd_double4x4(columns: (SIMD4(m[0...3]), SIMD4(m[4...7]), SIMD4(m[8...11]), SIMD4(m[12...15])))
+    }
 }
 
 /// `sc_mesh`: the object as it stands on the plate, ready for a vertex buffer.

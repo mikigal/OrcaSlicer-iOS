@@ -6,12 +6,12 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- Nothing
+- The rest of M1 for the app lane: export of a 3MF project, then the comparison of a file exported by the app with the macOS runner.
 
 ## Next
 
 - Remembering the selected presets between launches, which the app lane asked for
-- Later contract versions: more preview colours, which settings are enabled (`ConfigManipulation`), object transforms, load progress
+- Later contract versions: more preview colours, which settings are enabled (`ConfigManipulation`), load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 - C0.4 on a real iPhone: postponed, the owner asked to slice in the simulator for now. Memory and time on a device are untested. The app lane has an iPhone 15 Pro set up for development and could measure it there.
 
@@ -28,13 +28,26 @@ Developer: Mikołaj Gałązka
 - **Contract version 2**: definitions and values of 725 settings, changing and resetting them, removing a filament slot. 7 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SettingsRules.swift`). A model with nine changed settings gives the same toolpaths as the desktop release.
 - **Contract version 3**: choosing the plate type. PETG can be sliced on an X1 Carbon now. The comparison with the desktop release covers another plate type too.
 - The preview's moves are in memory from `mmap`. A test lets the GPU read them without a copy in the simulator; with the old memory it crashed.
+- **Contract version 4**: moving, rotating and scaling an object. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlacementRules.swift`).
 
 ## Known problems
+
+- A new model lands in the middle of the plate, on top of what is there. The desktop app looks for a free place.
 
 - Boost.Log uses `__ulock_wait2` and `__ulock_wake`, which are private system calls. App Store review can reject them; build Boost without them before the first upload.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**Contract version 4: moving, rotating and scaling**, in `LiveEngine` and `MockEngine`:
+
+- `objects(in:)` has `placement` (position, rotation in degrees, scale) and `matrix`. Change what you want in `placement` and call `placeObject(_:at:in:)`. Then read `objects(in:)` again: the engine puts the object back on the plate and can write the angles differently (200 becomes -160).
+- You do not have to read the mesh again. Draw the mesh you have with `object.matrix * matrixWhenTheMeshWasRead.inverse`. Placing an object of a million triangles and reading it twice took 9 ms on the Mac, so you can try it for every step of a gesture. Not measured on a phone.
+- A ring around z adds to `rotation.z`. For rings around x and y use `placement.rotated(by:around:)`.
+- `size` is the box as it stands on the plate. For a field "width in mm" of an object that is not rotated, multiply the scale by wanted / current.
+- A height below 0 sinks the object into the plate, as on the desktop. Above 0 it goes back to 0.
+- The edges of the plate are checked when slicing (`.validationError`), not when placing.
+- `MockEngine` puts new models in the middle now, as the core does. Before, it put them in a row, so two models overlap in your screenshots until they are moved.
 
 **Contract version 3: the plate type**, in `LiveEngine` and `MockEngine`. The app needs a control for it, next to the printer or on the plate:
 

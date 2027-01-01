@@ -1,5 +1,6 @@
 import CSlicerCore
 import Foundation
+import simd
 import Testing
 @testable import SlicerEngine
 
@@ -116,6 +117,21 @@ struct MockEngineTests {
         // The X1 Carbon plate is 256 x 256 mm.
         #expect(abs((lo.x + hi.x) / 2 - 128) < 0.01)
         #expect(abs((lo.y + hi.y) / 2 - 128) < 0.01)
+    }
+
+    @Test func placingFollowsTheContract() async throws {
+        try await checkPlacementRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func anglesDescribeTheSameRotation() {
+        for angles in [SIMD3<Double>(0, 0, 0), [10, 20, 30], [-170, 80, 100], [0, 90, 40], [0, -90, -40], [180, 0, 0]] {
+            let placement = ObjectPlacement(position: .zero, rotation: angles)
+            let read = ObjectPlacement(position: .zero, rotation: ObjectPlacement.angles(of: placement.rotationMatrix))
+            for column in 0..<3 {
+                #expect(simd_distance(read.rotationMatrix[column], placement.rotationMatrix[column]) < 1e-9, "\(angles): \(read.rotation)")
+            }
+            #expect(abs(read.rotation.y) <= 90)
+        }
     }
 
     @Test func objectsCanBeRemoved() async throws {

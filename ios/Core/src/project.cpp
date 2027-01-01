@@ -9,6 +9,8 @@
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/filesystem/operations.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 
@@ -44,6 +46,7 @@ static void keep_geometry_only(ModelObject &object)
 {
     object.config.reset();
     object.layer_config_ranges.clear();
+    object.auto_drop = true; // the desktop app can switch it off to let an object float
     for (ModelVolume *volume : object.volumes) {
         volume->config.reset();
         volume->supported_facets.reset();
@@ -75,6 +78,75 @@ static void place(Model &loaded, const Vec2d &center)
     loaded.center_instances_around_point(center);
     for (ModelObject *object : loaded.objects)
         object->ensure_on_bed();
+}
+
+// The point of an object that stays in place when it is rotated or scaled, on the plate. Objects of a 3MF file are not
+// always centred around their own origin.
+static Vec3d pivot(const ModelObject &object, const ModelInstance &instance)
+{
+    return instance.get_matrix() * object.raw_mesh_bounding_box().center();
+}
+
+static sc_placement placement_of(const ModelObject &object)
+{
+    const ModelInstance &instance = *object.instances.front();
+    const Vec3d          centre   = pivot(object, instance);
+    Vec3d                rotation = instance.get_rotation();
+    // Of the two ways to write a pose, the one with y between -90 and 90 degrees: 0, 0, -160 and not 180, 180, 20.
+    if (std::abs(rotation.y()) > M_PI / 2.)
+        rotation = {std::remainder(rotation.x() + M_PI, 2. * M_PI), std::copysign(M_PI, rotation.y()) - rotation.y(),
+                    std::remainder(rotation.z() + M_PI, 2. * M_PI)};
+    const Vec3d          scale    = instance.get_scaling_factor();
+    const double         height   = object.get_instance_min_z(0);
+    sc_placement         placement;
+    for (int axis = 0; axis < 3; ++axis) {
+        placement.position[axis] = axis < 2 ? centre[axis] : std::abs(height) < 1e-6 ? 0. : height; // without rounding errors
+        placement.rotation[axis] = Geometry::rad2deg(rotation[axis]) + 0.;                          // no "-0"
+        placement.scale[axis]    = scale[axis];
+    }
+    return placement;
+}
+
+static bool same(const double (&a)[3], const double (&b)[3])
+{
+    return std::equal(a, a + 3, b, [](double x, double y) { return std::abs(x - y) < 1e-9; });
+}
+
+// Like GLCanvas3D::do_move(), do_rotate() and do_scale() in the desktop app. Only touches what changes, so that moving
+// an object does not disturb its rotation with rounding errors.
+static void place_object(ModelObject &object, const sc_placement &wanted)
+{
+    const sc_placement current    = placement_of(object);
+    const Transform3d  old_matrix = object.instances.front()->get_matrix();
+    Transform3d        matrix     = old_matrix;
+    if (!same(wanted.rotation, current.rotation)) {
+        Geometry::Transformation turned(matrix); // keeps scale and mirror
+        turned.set_rotation(Vec3d(Geometry::deg2rad(wanted.rotation[0]), Geometry::deg2rad(wanted.rotation[1]),
+                                  Geometry::deg2rad(wanted.rotation[2])));
+        matrix = turned.get_matrix();
+    }
+    if (!same(wanted.scale, current.scale))
+        for (int axis = 0; axis < 3; ++axis)
+            matrix.linear().col(axis) *= wanted.scale[axis] / current.scale[axis];
+
+    const Matrix3d change  = old_matrix.linear().inverse() * matrix.linear();
+    const bool     reshape = matrix.linear() != old_matrix.linear();
+    const double   height  = std::min(wanted.position[2], 0.);
+    const Vec3d    shift(wanted.position[0] - current.position[0], wanted.position[1] - current.position[1], 0.);
+    for (size_t i = 0; i < object.instances.size(); ++i) {
+        ModelInstance &instance = *object.instances[i];
+        const Vec3d    centre   = pivot(object, instance) + shift;
+        if (reshape) {
+            Transform3d changed = instance.get_matrix();
+            changed.linear()    = i == 0 ? matrix.linear() : Matrix3d(changed.linear() * change);
+            instance.set_transformation(Geometry::Transformation(changed));
+            instance.set_offset(instance.get_offset() + centre - pivot(object, instance));
+        } else
+            instance.set_offset(instance.get_offset() + shift);
+        if (reshape || height != current.position[2])
+            instance.set_offset(instance.get_offset() + Vec3d(0., 0., height - object.get_instance_min_z(i)));
+    }
+    object.invalidate_bounding_box();
 }
 
 static ModelObject &find_object(sc_project &project, uint64_t id)
@@ -122,14 +194,36 @@ sc_status sc_project_objects_json(sc_project *project, char **out, sc_error *err
         require(__func__, project, out);
         json objects = json::array();
         for (const ModelObject *object : project->model.objects) {
-            const Vec3d size = object->instance_bounding_box(0).size();
+            const Vec3d        size      = object->instance_bounding_box(0).size();
+            const sc_placement placement = placement_of(*object);
+            const Transform3d  matrix    = object->instances.front()->get_matrix();
             objects.push_back({{"id", object->id().id},
                                {"name", object->name},
                                {"instances", object->instances.size()},
                                {"triangles", object->facets_count()},
-                               {"size", {size.x(), size.y(), size.z()}}});
+                               {"size", {size.x(), size.y(), size.z()}},
+                               {"position", placement.position},
+                               {"rotation", placement.rotation},
+                               {"scale", placement.scale},
+                               {"matrix", std::vector<double>(matrix.data(), matrix.data() + 16)}});
         }
         *out = core::to_c_json(objects);
+    });
+}
+
+sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const sc_placement *placement, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, project, placement);
+        ModelObject &object = find_object(*project, object_id);
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!std::isfinite(placement->position[axis]) || !std::isfinite(placement->rotation[axis]) ||
+                !std::isfinite(placement->scale[axis]))
+                throw Error(SC_INVALID_ARGUMENT, "Position, rotation and scale must be numbers.");
+            if (placement->scale[axis] <= 0.)
+                throw Error(SC_INVALID_ARGUMENT, "The scale must be more than 0.");
+        }
+        place_object(object, *placement);
     });
 }
 

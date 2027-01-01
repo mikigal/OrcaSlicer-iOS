@@ -1,5 +1,6 @@
 import CSlicerCore
 import Foundation
+import simd
 
 /// How MockEngine behaves, so tests and previews can exercise slow, failing or instant slices.
 public struct MockBehavior: Sendable {
@@ -195,7 +196,8 @@ public actor MockEngine: SlicerEngine {
     public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
         _ = try objectsOf(project)
         let mesh = try MeshFileReader.read(url)
-        let object = MockObject(id: nextObjectID, name: url.lastPathComponent, mesh: mesh)
+        let (lo, hi) = try plate().bounds
+        let object = MockObject(id: nextObjectID, name: url.lastPathComponent, mesh: mesh, center: [(lo.x + hi.x) / 2, (lo.y + hi.y) / 2])
         nextObjectID += 1
         projects[project, default: []].append(object)
     }
@@ -203,32 +205,43 @@ public actor MockEngine: SlicerEngine {
     public func objects(in project: ProjectID) throws(EngineError) -> [ModelObject] {
         let list: [[String: Any]] = try objectsOf(project).map {
             ["id": $0.id, "name": $0.name, "instances": 1, "triangles": $0.indices.count / 3,
-             "size": [Double($0.size.x), Double($0.size.y), Double($0.size.z)]]
+             "size": numbers($0.box.max - $0.box.min), "position": numbers($0.placement.position),
+             "rotation": numbers($0.placement.rotation), "scale": numbers($0.placement.scale),
+             "matrix": (0..<4).flatMap { [object = $0] column in (0..<4).map { object.matrix[column][$0] } }]
         }
         return try ContractJSON.decode([ModelObject].self, from: ContractJSON.encode(list), function: "sc_project_objects_json")
     }
 
-    public func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError) {
-        var list = try objectsOf(project)
-        guard let index = list.firstIndex(where: { $0.id == object }) else {
-            throw EngineError(.invalidArgument, "The project has no object with the ID \(object).")
+    public func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError) {
+        let index = try index(of: object, in: project)
+        for numbers in [placement.position, placement.rotation, placement.scale] where !(0..<3).allSatisfy({ numbers[$0].isFinite }) {
+            throw EngineError(.invalidArgument, "Position, rotation and scale must be numbers.")
         }
-        list.remove(at: index)
-        projects[project] = list
+        guard placement.scale.min() > 0 else { throw EngineError(.invalidArgument, "The scale must be more than 0.") }
+        projects[project]?[index].place(placement)
+    }
+
+    public func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError) {
+        let index = try index(of: object, in: project)
+        projects[project]?.remove(at: index)
     }
 
     public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
-        let list = try objectsOf(project)
-        guard let target = list.first(where: { $0.id == object }) else {
-            throw EngineError(.invalidArgument, "The project has no object with the ID \(object).")
-        }
-        let offset = try arrange(list)[object] ?? .zero
+        let target = try objectsOf(project)[index(of: object, in: project)]
         var positions: [Float] = []
         positions.reserveCapacity(target.positions.count * 3)
         for p in target.positions {
-            positions += [p.x + offset.x, p.y + offset.y, p.z]
+            let onPlate = target.onPlate(p)
+            positions += [Float(onPlate.x), Float(onPlate.y), Float(onPlate.z)]
         }
         return ObjectMesh(positions: positions, indices: target.indices)
+    }
+
+    private func index(of object: ObjectID, in project: ProjectID) throws(EngineError) -> Int {
+        guard let index = try objectsOf(project).firstIndex(where: { $0.id == object }) else {
+            throw EngineError(.invalidArgument, "The project has no object with the ID \(object).")
+        }
+        return index
     }
 
     // MARK: Slicing
@@ -246,10 +259,11 @@ public actor MockEngine: SlicerEngine {
         isSlicing = true
         defer { isSlicing = false }
 
-        let offsets = try arrange(objects)
-        let boxes = objects.map { object in
-            let o = offsets[object.id] ?? .zero
-            return MockToolpaths.Box(minX: o.x, minY: o.y, sizeX: object.size.x, sizeY: object.size.y, height: object.size.z)
+        // What is below the plate is not printed.
+        let boxes = objects.filter { $0.box.max.z > 0 }.map { object in
+            let (lo, hi) = object.box
+            return MockToolpaths.Box(minX: Float(lo.x), minY: Float(lo.y), sizeX: Float(hi.x - lo.x), sizeY: Float(hi.y - lo.y),
+                                     height: Float(hi.z))
         }
         try validate(boxes, on: plate)
         try checkFilament(on: plate)
@@ -379,20 +393,7 @@ public actor MockEngine: SlicerEngine {
         return list
     }
 
-    /// Lower-left corner of each object: all objects in a row, 10 mm apart, centred on the plate.
-    private func arrange(_ objects: [MockObject]) throws(EngineError) -> [ObjectID: SIMD2<Float>] {
-        let (lo, hi) = try plate().bounds
-        let center = SIMD2(Float(lo.x + hi.x) / 2, Float(lo.y + hi.y) / 2)
-        let gap: Float = 10
-        let total = objects.reduce(0) { $0 + $1.size.x } + gap * Float(max(0, objects.count - 1))
-        var x = center.x - total / 2
-        var offsets: [ObjectID: SIMD2<Float>] = [:]
-        for object in objects {
-            offsets[object.id] = SIMD2(x, center.y - object.size.y / 2)
-            x += object.size.x + gap
-        }
-        return offsets
-    }
+    private func numbers(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
 
     static func filamentType(_ preset: String) -> String {
         ["PETG", "PLA", "ABS", "ASA", "TPU", "PA", "PC"].first { preset.contains($0) } ?? "PLA"
@@ -406,22 +407,47 @@ public actor MockEngine: SlicerEngine {
     }
 }
 
-/// An object as read from its file, moved so its lowest corner is at the origin.
+/// An object as read from its file, around its own centre, and its place on the plate.
 private struct MockObject: Sendable {
     let id: ObjectID
     let name: String
-    let positions: [SIMD3<Float>]
+    let positions: [SIMD3<Double>]
     let indices: [UInt32]
-    let size: SIMD3<Float>
+    private(set) var placement: ObjectPlacement
+    private(set) var matrix = matrix_identity_double4x4
+    /// Around the object as it stands on the plate.
+    private(set) var box = (min: SIMD3<Double>.zero, max: SIMD3<Double>.zero)
 
-    init(id: ObjectID, name: String, mesh: MeshFileReader.Mesh) {
-        let lo = mesh.positions.reduce(SIMD3(repeating: Float.greatestFiniteMagnitude)) { pointwiseMin($0, $1) }
-        let hi = mesh.positions.reduce(SIMD3(repeating: -Float.greatestFiniteMagnitude)) { pointwiseMax($0, $1) }
+    init(id: ObjectID, name: String, mesh: MeshFileReader.Mesh, center: SIMD2<Double>) {
+        let (lo, hi) = Self.box(mesh.positions.lazy.map { SIMD3<Double>($0) })
         self.id = id
         self.name = name
-        positions = mesh.positions.map { $0 - lo }
+        positions = mesh.positions.map { SIMD3<Double>($0) - (lo + hi) / 2 }
         indices = mesh.indices
-        size = hi - lo
+        placement = ObjectPlacement(position: [center.x, center.y, 0])
+        place(placement)
+    }
+
+    mutating func place(_ wanted: ObjectPlacement) {
+        let shape = wanted.rotationMatrix * simd_double3x3(diagonal: wanted.scale)
+        let (lo, hi) = Self.box(positions.lazy.map { shape * $0 })
+        let height = min(wanted.position.z, 0) // nothing floats
+        let offset = SIMD3(wanted.position.x, wanted.position.y, height - lo.z)
+        matrix = simd_double4x4(columns: (SIMD4(shape[0], 0), SIMD4(shape[1], 0), SIMD4(shape[2], 0), SIMD4(offset, 1)))
+        box = (lo + offset, hi + offset)
+        placement = ObjectPlacement(position: [offset.x, offset.y, height], rotation: ObjectPlacement.angles(of: wanted.rotationMatrix),
+                                    scale: wanted.scale)
+    }
+
+    func onPlate(_ p: SIMD3<Double>) -> SIMD3<Double> {
+        let p = matrix * SIMD4(p, 1)
+        return [p.x, p.y, p.z]
+    }
+
+    private static func box(_ points: some Sequence<SIMD3<Double>>) -> (min: SIMD3<Double>, max: SIMD3<Double>) {
+        points.reduce((min: SIMD3(repeating: .infinity), max: SIMD3(repeating: -.infinity))) {
+            (pointwiseMin($0.min, $1), pointwiseMax($0.max, $1))
+        }
     }
 }
 

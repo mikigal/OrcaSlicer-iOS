@@ -48,6 +48,11 @@ public protocol SlicerEngine: Actor {
     /// Adds the objects of an STL, OBJ, 3MF or STEP file, together in the middle of the plate.
     func addFile(_ url: URL, to project: ProjectID) throws(EngineError)
     func objects(in project: ProjectID) throws(EngineError) -> [ModelObject]
+    /// Moves, rotates and scales an object. Change `ModelObject.placement` and keep the rest of it.
+    ///
+    /// An object does not float: a height above 0 becomes 0. The plate's edges are not checked before slicing. A number
+    /// that is not finite and a scale that is not above 0 fail with `.invalidArgument`, and the object stays as it is.
+    func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError)
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
 

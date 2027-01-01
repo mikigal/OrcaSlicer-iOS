@@ -149,6 +149,14 @@ public actor LiveEngine: SlicerEngine {
         }
     }
 
+    public func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        func numbers(_ v: SIMD3<Double>) -> (Double, Double, Double) { (v.x, v.y, v.z) }
+        var placement = sc_placement(position: numbers(placement.position), rotation: numbers(placement.rotation),
+                                     scale: numbers(placement.scale))
+        try check { sc_project_object_place(project.pointer, object, &placement, $0) }
+    }
+
     public func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError) {
         let project = try handle(project)
         try check { sc_project_remove_object(project.pointer, object, $0) }

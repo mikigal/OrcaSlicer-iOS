@@ -21,6 +21,8 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --set KIND.KEY=VALUE
                     change a setting of the printer, the process or the first filament, for example
                     process.layer_height=0.28 or, for a list, 'filament.nozzle_temperature=["210","210"]'
+  --position X,Y,Z  centre and height of the model on the plate; with --rotation X,Y,Z in degrees and
+                    --scale X,Y,Z, where 1 is the original size. Only for a single object.
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
                     selected presets, the definitions of all settings, or the plate
   --quiet           do not print progress
@@ -72,6 +74,50 @@ static void change(sc_engine *engine, const std::string &change, sc_error &error
     check(sc_setting_set(engine, kind_named(change.substr(0, dot)), 0, key.c_str(), value.c_str(), &error), error, "Changing a setting");
 }
 
+static std::string objects(sc_project *project, sc_error &error)
+{
+    char *json = nullptr;
+    check(sc_project_objects_json(project, &json, &error), error, "Reading the objects");
+    return take(json);
+}
+
+// The number after `"key":` in compact JSON, or the one `index` places later in a list.
+static double number(const std::string &json, const std::string &key, int index = 0)
+{
+    size_t at = json.find("\"" + key + "\":");
+    if (at == std::string::npos)
+        return 0;
+    at += key.size() + 3;
+    if (json[at] == '[')
+        ++at;
+    for (; index > 0; --index)
+        at = json.find(',', at) + 1;
+    return std::strtod(json.c_str() + at, nullptr);
+}
+
+// Changes what the options say and keeps the rest.
+static void place(sc_project *project, const std::string &position, const std::string &rotation, const std::string &scale, sc_error &error)
+{
+    const std::string json = objects(project, error);
+    if (json.find("\"id\":") != json.rfind("\"id\":")) {
+        std::fputs("--position, --rotation and --scale need a file with one object.\n", stderr);
+        std::exit(2);
+    }
+    sc_placement placement;
+    const auto   set = [&json](double (&values)[3], const char *key, const std::string &option) {
+        for (int axis = 0; axis < 3; ++axis)
+            values[axis] = number(json, key, axis);
+        if (!option.empty() && std::sscanf(option.c_str(), "%lf,%lf,%lf", &values[0], &values[1], &values[2]) != 3) {
+            std::fputs(USAGE, stderr);
+            std::exit(2);
+        }
+    };
+    set(placement.position, "position", position);
+    set(placement.rotation, "rotation", rotation);
+    set(placement.scale, "scale", scale);
+    check(sc_project_object_place(project, uint64_t(number(json, "id")), &placement, &error), error, "Placing the model");
+}
+
 static double megabytes(uint64_t bytes)
 {
     return double(bytes) / 1e6;
@@ -97,7 +143,7 @@ struct Progress
 
 int main(int argc, char **argv)
 {
-    std::string              resources, data, vendor, printer, process, plate, output, list;
+    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
     for (int i = 1; i < argc; ++i) {
@@ -125,6 +171,9 @@ int main(int argc, char **argv)
         else if (option == "--set") changes.push_back(value);
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
+        else if (option == "--position") position = value;
+        else if (option == "--rotation") rotation = value;
+        else if (option == "--scale") scale = value;
         else {
             std::fprintf(stderr, "Unknown option %s\n%s", option.c_str(), USAGE);
             return 2;
@@ -195,6 +244,11 @@ int main(int argc, char **argv)
     for (const std::string &model : models)
         check(sc_project_add_file(project, model.c_str(), &error), error, "Loading the model");
     const double load_time = seconds(load);
+    const auto   placing   = Clock::now();
+    if (!position.empty() || !rotation.empty() || !scale.empty())
+        place(project, position, rotation, scale, error);
+    std::fprintf(stderr, "Objects: %s\n", objects(project, error).c_str());
+    const double place_time = seconds(placing);
 
     const auto       slice = Clock::now();
     sc_job_callbacks callbacks;
@@ -226,8 +280,8 @@ int main(int argc, char **argv)
     if (!output.empty())
         check(sc_result_export_gcode(result, output.c_str(), &error), error, "Writing the G-code");
 
-    std::fprintf(stderr, "Engine %.2f s, install %.2f s, load %.2f s, slice %.2f s; %zu moves, %zu layers; peak memory %.0f MB\n",
-                 start_time, install_time, load_time, slice_time, preview.move_count, preview.layer_count, megabytes(peak_memory()));
+    std::fprintf(stderr, "Engine %.2f s, install %.2f s, load %.2f s, place %.3f s, slice %.2f s; %zu moves, %zu layers; peak memory %.0f MB\n",
+                 start_time, install_time, load_time, place_time, slice_time, preview.move_count, preview.layer_count, megabytes(peak_memory()));
 
     sc_result_destroy(result);
     sc_job_destroy(job);

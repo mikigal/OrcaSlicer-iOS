@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 3
+#define SC_CONTRACT_VERSION 4
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -175,8 +175,29 @@ void      sc_project_destroy(sc_project *project);
 // Only geometry is read for now: settings stored in a 3MF file are ignored.
 sc_status sc_project_add_file(sc_project *project, const char *path, sc_error *error);
 
-// [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20]}]
+// [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
+//   "position": [128, 128, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...]}]
+// "size" belongs to the box around the object as it stands on the plate. "position", "rotation" and "scale" are
+// explained at sc_placement. "matrix" has 16 numbers, column by column, and takes the object from its own coordinates
+// to the plate. A mesh read while the matrix was A can be drawn with B * inverse(A) when it is B, without reading the
+// mesh again. An object with several instances is described by the first one.
 sc_status sc_project_objects_json(sc_project *project, char **json, sc_error *error);
+
+// How an object stands on the plate. It is scaled first, then rotated around its own centre, then moved.
+typedef struct sc_placement {
+    // x and y of the centre it rotates around, and the height of its lowest point above the plate. The height is 0, or
+    // less for an object that is sunk into the plate. What is below the plate is not printed.
+    double position[3];
+    double rotation[3]; // degrees around the plate's x axis, then y, then z
+    double scale[3];    // along the object's own axes; 1 is the size in the file
+} sc_placement;
+
+// Moves, rotates and scales an object. Change what you read from sc_project_objects_json() and keep the rest.
+// An object does not float: a height above 0 becomes 0, as in the desktop app. The plate's edges are not checked before
+// slicing. Instances keep their distance and angle to each other. A mirrored object stays mirrored.
+// Reading the placement again can give other angles for the same pose: 200 degrees become -160.
+// SC_INVALID_ARGUMENT when a number is not finite or a scale is not above 0. The object then stays as it is.
+sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const sc_placement *placement, sc_error *error);
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
 

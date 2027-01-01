@@ -6,6 +6,7 @@
 
 #include <boost/filesystem/path.hpp>
 
+#include <array>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -57,6 +58,11 @@ struct Engine
     ErrorInfo  error;
 };
 
+struct Box
+{
+    std::array<double, 3> min, max;
+};
+
 struct Project
 {
     explicit Project(Engine &engine, const std::vector<std::string> &files = {});
@@ -64,6 +70,9 @@ struct Project
 
     sc_status      add(const std::string &path);
     nlohmann::json objects();
+    sc_placement   placement(size_t index = 0); // as the app reads it, from the JSON
+    sc_status      place(const sc_placement &placement, size_t index = 0);
+    Box            box(size_t index = 0);
 
     Engine     &engine;
     sc_project *handle = nullptr;

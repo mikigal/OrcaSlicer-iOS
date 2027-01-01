@@ -64,6 +64,10 @@ import Testing
         try await checkPlateTypeRules(engine())
     }
 
+    @Test func placingFollowsTheContract() async throws {
+        try await checkPlacementRules(engine())
+    }
+
     /// The mock's recording is out of date when this fails: run ios/scripts/core/record_fixture.py.
     @Test func mockHasTheSameSettings() async throws {
         let engine = try await engine(), mock = try MockEngine(behavior: .instant)

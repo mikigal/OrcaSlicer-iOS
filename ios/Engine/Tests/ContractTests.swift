@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 3)
+        #expect(SC_CONTRACT_VERSION == 4)
     }
 
     @Test func statusesMapBothWays() {
@@ -101,6 +101,8 @@ struct ContractTests {
     @Test func objectsDecode() throws {
         let object = try #require(try sample([ModelObject].self, "objects.json").first)
         #expect(object.id == 12 && object.size == [20, 20, 20])
+        #expect(object.placement == ObjectPlacement(position: [128, 128, 0], rotation: [0, 0, 45], scale: [1, 1, 2]))
+        #expect(object.matrix.columns.3 == [128, 128, 20, 1])
     }
 
     @Test func summaryDecodes() throws {

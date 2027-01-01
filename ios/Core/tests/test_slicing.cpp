@@ -140,6 +140,65 @@ TEST_CASE("The process changes the result", "[slicing]")
     CHECK(slice.summary()["layers"].get<int>() > 160);
 }
 
+TEST_CASE("Slices follow the placement", "[slicing][placement]")
+{
+    Engine       engine;
+    Project      project(engine, {std::string(FIXTURES_DIR) + "/Models/tower-20x20x200mm.stl"});
+    sc_placement wanted = project.placement();
+
+    SECTION("lying down, moved and smaller")
+    {
+        REQUIRE(project.place({{60, 150, 0}, {90, 0, 0}, {1, 1, 0.5}}) == SC_OK);
+        Slice           slice(project);
+        const sc_status status = slice.wait();
+        INFO(engine.error.message());
+        REQUIRE(status == SC_OK);
+        CHECK(slice.summary()["layers"] == 100);
+        const sc_preview preview = slice.preview();
+        float            min[2] = {1e9f, 1e9f}, max[2] = {-1e9f, -1e9f};
+        for (size_t i = 0; i < preview.move_count; ++i) {
+            const sc_preview_move &move = preview.moves[i];
+            if (move.move != SC_MOVE_EXTRUDE || move.role != SC_ROLE_OUTER_WALL)
+                continue;
+            min[0] = std::min(min[0], move.x - move.width / 2);
+            max[0] = std::max(max[0], move.x + move.width / 2);
+            min[1] = std::min(min[1], move.y - move.width / 2);
+            max[1] = std::max(max[1], move.y + move.width / 2);
+        }
+        CHECK(min[0] == Approx(50).margin(0.1));
+        CHECK(max[0] == Approx(70).margin(0.1));
+        CHECK(min[1] == Approx(100).margin(0.1));
+        CHECK(max[1] == Approx(200).margin(0.1));
+    }
+    SECTION("only what is above the plate is printed")
+    {
+        wanted.position[2] = -190;
+        REQUIRE(project.place(wanted) == SC_OK);
+        Slice slice(project);
+        REQUIRE(slice.wait() == SC_OK);
+        CHECK(slice.summary()["layers"] == 50);
+    }
+    SECTION("places that cannot be printed")
+    {
+        const auto fails = [&](const sc_placement &placement) {
+            REQUIRE(project.place(placement) == SC_OK);
+            Slice slice(project);
+            return slice.wait();
+        };
+        wanted.position[0] = 2; // over the edge
+        CHECK(fails(wanted) == SC_VALIDATION_ERROR);
+        wanted.position[0] = 1e7; // off the plate
+        CHECK(fails(wanted) == SC_VALIDATION_ERROR);
+        wanted.position[0] = 128;
+        wanted.position[2] = -500; // below it
+        CHECK(fails(wanted) == SC_VALIDATION_ERROR);
+        CHECK(fails({{128, 128, 0}, {0, 0, 0}, {1e7, 1e7, 1e7}}) == SC_VALIDATION_ERROR);
+        const sc_status tiny = fails({{128, 128, 0}, {0, 0, 0}, {1e-6, 1e-6, 1e-6}});
+        INFO(engine.error.message());
+        CHECK((tiny == SC_VALIDATION_ERROR || tiny == SC_SLICING_ERROR));
+    }
+}
+
 TEST_CASE("Plates that cannot be printed", "[slicing]")
 {
     Engine engine("Bambu Lab A1 mini 0.4 nozzle");

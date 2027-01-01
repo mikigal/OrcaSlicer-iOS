@@ -92,15 +92,21 @@ void sc_job::check_plate()
     const BuildVolume volume(config.option<ConfigOptionPoints>("printable_area")->values, config.opt_float("printable_height"),
                              config.option<ConfigOptionPointsGroups>("extruder_printable_area")->values,
                              config.option<ConfigOptionFloatsNullable>("extruder_printable_height")->values);
-    const unsigned int inside = model.update_print_volume_state(volume);
+    model.update_print_volume_state(volume);
+    size_t printed = 0;
     for (const ModelObject *object : model.objects)
-        for (const ModelInstance *instance : object->instances) {
-            if (instance->print_volume_state == ModelInstancePVS_Partly_Outside)
+        for (size_t i = 0; i < object->instances.size(); ++i) {
+            const ModelInstanceEPrintVolumeState state = object->instances[i]->print_volume_state;
+            if (state == ModelInstancePVS_Partly_Outside)
                 throw Error(SC_VALIDATION_ERROR, "\"" + object->name + "\" does not fit on the plate.");
-            if (inside > 0 && instance->print_volume_state == ModelInstancePVS_Fully_Outside)
+            if (object->get_instance_max_z(i) <= 0.) // the engine takes it for printable
+                warn("\"" + object->name + "\" is below the plate and will not be printed.");
+            else if (state == ModelInstancePVS_Fully_Outside)
                 warn("\"" + object->name + "\" is outside the plate and will not be printed.");
+            else
+                ++printed;
         }
-    if (inside == 0)
+    if (printed == 0)
         throw Error(SC_VALIDATION_ERROR, "Everything is outside the plate.");
 }
 

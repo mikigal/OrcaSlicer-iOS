@@ -1,1 +1,2 @@
-[{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20]}]
+[{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20], "position": [128, 128, 0],
+  "rotation": [0, 0, 45], "scale": [1, 1, 2], "matrix": [0.7, 0.7, 0, 0, -0.7, 0.7, 0, 0, 0, 0, 2, 0, 128, 128, 20, 1]}]
