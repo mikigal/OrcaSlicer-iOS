@@ -6,7 +6,7 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- The last check of M1: comparing a file exported by the app with the macOS runner.
+- Nothing
 
 ## Next
 
@@ -31,6 +31,7 @@ Developer: Mikołaj Gałązka
 - The preview's moves are in memory from `mmap`. A test lets the GPU read them without a copy in the simulator; with the old memory it crashed.
 - **Contract version 4**: moving, rotating and scaling an object. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlacementRules.swift`).
 - **Contract version 5**: saving the plate as a 3MF project. The desktop release slices such a project, with a tilted and scaled model, nine changed settings and another plate type, to exactly our toolpaths (`compare-desktop.sh`, case "project"). Opening one in the desktop app's window is not checked.
+- **The exit check of M1 passes** in the simulator: `compare-app.sh` runs your UI test with the real core, takes the file behind the share button and compares it with the macOS runner. Identical, 11,377 lines. It also compares a file you exported yourself: `compare-app.sh FILE.gcode MODEL`.
 
 ## Known problems
 
