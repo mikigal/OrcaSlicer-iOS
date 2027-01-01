@@ -78,7 +78,7 @@ struct FirstRunScreen: View {
                 }
             }
             .searchable(text: $search, prompt: "Model")
-            .navigationTitle(workspace.vendors.first { $0.id == vendor }?.name ?? "Model")
+            .navigationTitle(workspace.vendors.first { $0.id == vendor }?.name ?? String(localized: "Model"))
             .navigationBarTitleDisplayMode(.inline)
         }
 

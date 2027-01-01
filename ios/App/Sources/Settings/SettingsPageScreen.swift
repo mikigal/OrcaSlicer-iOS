@@ -21,12 +21,12 @@ struct SettingsPageScreen: View {
                         SettingLineView(line: line, kind: kind, model: model)
                     }
                 } header: {
-                    if let title = group.title { Text(title).foregroundStyle(Color.subdued) }
+                    if let title = group.title { Text(title.translated).foregroundStyle(Color.subdued) }
                 }
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.page(page.id))
-        .navigationTitle(page.title)
+        .navigationTitle(page.title.translated)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ModeMenu(mode: $mode)
@@ -45,7 +45,7 @@ private struct SettingLineView: View {
     var body: some View {
         let options = line.options.compactMap { ref in model.definitions[ref.key].map { (ref, $0) } }
         if let label = line.label, options.count > 1 {
-            Text(label).font(.subheadline.weight(.semibold)).listRowSeparator(.hidden, edges: .bottom)
+            Text(label.translated).font(.subheadline.weight(.semibold)).listRowSeparator(.hidden, edges: .bottom)
         }
         ForEach(options, id: \.0.key) { ref, definition in
             SettingRow(definition: definition, kind: kind, title: title(ref, definition, alone: options.count == 1),
@@ -54,8 +54,8 @@ private struct SettingLineView: View {
     }
 
     private func title(_ ref: OptionReference, _ definition: SettingDefinition, alone: Bool) -> String {
-        if alone, let label = line.label { return label }
-        return ref.label ?? definition.title
+        if alone, let label = line.label { return label.translated }
+        return ref.label?.translated ?? definition.title
     }
 }
 

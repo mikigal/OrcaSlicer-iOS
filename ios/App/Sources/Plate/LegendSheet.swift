@@ -81,10 +81,10 @@ private extension Color {
 extension ToolpathColoring {
     var title: String {
         switch self {
-        case .lineType: "Line Type"
-        case .speed: "Speed"
-        case .lineWidth: "Line Width"
-        case .layerHeight: "Layer Height"
+        case .lineType: String(localized: "Line Type")
+        case .speed: String(localized: "Speed")
+        case .lineWidth: String(localized: "Line Width")
+        case .layerHeight: String(localized: "Layer Height")
         }
     }
 
@@ -101,25 +101,25 @@ extension PreviewRole {
     /// Upstream's names.
     var title: String {
         switch self {
-        case .none: "Undefined"
-        case .innerWall: "Inner Wall"
-        case .outerWall: "Outer Wall"
-        case .overhangWall: "Overhang Wall"
-        case .sparseInfill: "Sparse Infill"
-        case .solidInfill: "Internal Solid Infill"
-        case .topSurface: "Top Surface"
-        case .bottomSurface: "Bottom Surface"
-        case .ironing: "Ironing"
-        case .bridge: "Bridge"
-        case .internalBridge: "Internal Bridge"
-        case .gapInfill: "Gap Infill"
-        case .skirt: "Skirt"
-        case .brim: "Brim"
-        case .support: "Support"
-        case .supportInterface: "Support Interface"
-        case .supportTransition: "Support Transition"
-        case .primeTower: "Prime Tower"
-        case .custom: "Custom"
+        case .none: String(localized: "Undefined")
+        case .innerWall: String(localized: "Inner Wall")
+        case .outerWall: String(localized: "Outer Wall")
+        case .overhangWall: String(localized: "Overhang Wall")
+        case .sparseInfill: String(localized: "Sparse Infill")
+        case .solidInfill: String(localized: "Internal Solid Infill")
+        case .topSurface: String(localized: "Top Surface")
+        case .bottomSurface: String(localized: "Bottom Surface")
+        case .ironing: String(localized: "Ironing")
+        case .bridge: String(localized: "Bridge")
+        case .internalBridge: String(localized: "Internal Bridge")
+        case .gapInfill: String(localized: "Gap Infill")
+        case .skirt: String(localized: "Skirt")
+        case .brim: String(localized: "Brim")
+        case .support: String(localized: "Support")
+        case .supportInterface: String(localized: "Support Interface")
+        case .supportTransition: String(localized: "Support Transition")
+        case .primeTower: String(localized: "Prime Tower")
+        case .custom: String(localized: "Custom")
         }
     }
 }

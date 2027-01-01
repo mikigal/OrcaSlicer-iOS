@@ -16,7 +16,7 @@ struct PresetsSheet: View {
                         .accessibilityIdentifier(AccessibilityID.Presets.printer)
                     if !workspace.plate.types.isEmpty {
                         Picker("Plate", selection: Binding(get: { workspace.plate.type }, set: { id in Task { await workspace.selectPlateType(id) } })) {
-                            ForEach(workspace.plate.types) { Text($0.label).tag($0.id) }
+                            ForEach(workspace.plate.types) { Text($0.label.translated).tag($0.id) }
                         }
                         .accessibilityIdentifier(AccessibilityID.Presets.plateType)
                     }
@@ -147,7 +147,7 @@ private struct VendorList: View {
                         }
                     }
                     .disabled(installing != nil)
-                    .accessibilityLabel("\(vendor.error == nil ? "Add" : "Repair") \(vendor.name)")
+                    .accessibilityLabel(vendor.error == nil ? "Add \(vendor.name)" : "Repair \(vendor.name)")
                     .accessibilityIdentifier(AccessibilityID.Presets.install(vendor.id))
                 }
             }

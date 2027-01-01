@@ -251,7 +251,7 @@ private struct SettingHelp: View {
                     .accessibilityIdentifier(AccessibilityID.Settings.reset)
                 }
                 if let tooltip = definition.tooltip, !tooltip.isEmpty {
-                    Text(tooltip)
+                    Text(tooltip.translated)
                 }
                 Section {
                     let original = model.original(definition, in: kind)
@@ -334,7 +334,7 @@ private struct ListEditorScreen: View {
                     .accessibilityIdentifier(AccessibilityID.Settings.problem(definition.key))
             }
             ForEach(rows) { row in
-                ValueField(definition: definition, title: "Value", value: row.text) { text in
+                ValueField(definition: definition, title: String(localized: "Value"), value: row.text) { text in
                     guard let i = rows.firstIndex(where: { $0.id == row.id }) else { return }
                     rows[i].text = definition.normalized(text)
                     save()

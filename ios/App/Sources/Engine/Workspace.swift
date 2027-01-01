@@ -295,7 +295,7 @@ final class Workspace {
         try await Task.detached {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             do { try FileManager.default.copyItem(at: url, to: file) } catch {
-                throw EngineError(.fileError, "\(url.lastPathComponent) cannot be read.")
+                throw EngineError(.fileError, String(localized: "\(url.lastPathComponent) cannot be read."))
             }
         }.value
         let known = Set(models.map(\.id))
@@ -526,7 +526,7 @@ final class Workspace {
     /// Starts slicing and returns at once. `finished` is called after a slice that worked.
     func slice(finished: @escaping () -> Void = {}) {
         guard !isSlicing else { return }
-        slicing = .running(SliceProgress(percent: 0, stage: "Starting"))
+        slicing = .running(SliceProgress(percent: 0, stage: String(localized: "Starting")))
         // It no longer matches, and its memory is needed now.
         output = nil
         job = Task {
@@ -581,7 +581,7 @@ final class Workspace {
     }
 
     private func report(_ error: any Error) {
-        failure = (error as? EngineError)?.message ?? error.localizedDescription
+        failure = (error as? EngineError)?.message.translated ?? error.localizedDescription
     }
 }
 

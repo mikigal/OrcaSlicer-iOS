@@ -179,13 +179,17 @@ struct PrintSheet: View {
     private var warnings: [String] {
         guard let printer else { return [] }
         var all: [String] = []
-        if isForAnotherPrinter { all.append("This plate is sliced for a \(workspace.printerModel ?? ""), but \(printer.name) is a \(printer.model ?? ""). Choose its preset and slice again.") }
+        if isForAnotherPrinter { all.append(String(localized: "This plate is sliced for a \(workspace.printerModel ?? ""), but \(printer.name) is a \(printer.model ?? ""). Choose its preset and slice again.")) }
         if let trays = state?.trays, !trays.isEmpty {
             for filament in used {
                 let chosen = options.trays.indices.contains(filament.slot) ? options.trays[filament.slot] : nil
                 guard let tray = trays.first(where: { $0.id == chosen }) else { continue }
-                if tray.material?.caseInsensitiveCompare(filament.material) != .orderedSame {
-                    all.append("\(tray.label) holds \(tray.material ?? "nothing"), but the plate is sliced for \(filament.material).")
+                guard let material = tray.material else {
+                    all.append(String(localized: "\(tray.label) holds nothing, but the plate is sliced for \(filament.material)."))
+                    continue
+                }
+                if material.caseInsensitiveCompare(filament.material) != .orderedSame {
+                    all.append(String(localized: "\(tray.label) holds \(material), but the plate is sliced for \(filament.material)."))
                 }
             }
         }

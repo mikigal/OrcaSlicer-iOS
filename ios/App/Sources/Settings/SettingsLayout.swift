@@ -2,7 +2,7 @@ import Foundation
 import SlicerEngine
 
 /// Which pages, groups and lines the settings have. ios/scripts/app/extract_settings.py writes layout.json from
-/// upstream's desktop pages; what each setting is comes from the engine.
+/// upstream's desktop pages; what each setting is comes from the engine. All texts are in English, see `EngineTexts`.
 struct SettingsLayout: Decodable {
     let presets: [SettingsSection]
 
@@ -29,9 +29,26 @@ struct SettingsSection: Decodable, Identifiable {
 
     var title: String {
         switch kind {
-        case .process: "Process"
-        case .filament: "Filament"
-        case .printer: "Printer"
+        case .process: String(localized: "Process")
+        case .filament: String(localized: "Filament")
+        case .printer: String(localized: "Printer")
+        }
+    }
+
+    /// Whole sentences: inside of one, the title would need another form in many languages.
+    func resetTitle(changes: Int) -> String {
+        switch kind {
+        case .process: String(localized: "Reset \(changes) Changes in Process")
+        case .filament: String(localized: "Reset \(changes) Changes in Filament")
+        case .printer: String(localized: "Reset \(changes) Changes in Printer")
+        }
+    }
+
+    var resetTitle: String {
+        switch kind {
+        case .process: String(localized: "Reset Process")
+        case .filament: String(localized: "Reset Filament")
+        case .printer: String(localized: "Reset Printer")
         }
     }
 

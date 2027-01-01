@@ -14,7 +14,7 @@ struct PreviewScreen: View {
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
                 } else if case .running(let progress) = session.workspace?.slicing {
-                    ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage) }.padding(40)
+                    ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage.translated) }.padding(40)
                 } else {
                     EmptyStateView(title: "Nothing Sliced Yet", systemImage: "square.3.layers.3d", message: "Slice the plate to see its toolpaths.")
                         .accessibilityIdentifier(AccessibilityID.Preview.emptyState)
@@ -47,7 +47,7 @@ private struct PreviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let graphics = Graphics.shared {
-                SceneCanvas(graphics: graphics, content: content, focus: focus, label: "Toolpaths", value: "Layer \(Int(topLayer)) of \(layerCount)")
+                SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"))
                     .accessibilityIdentifier(AccessibilityID.Preview.canvas)
             }
             panel
@@ -100,7 +100,7 @@ private struct PreviewView: View {
                     .accessibilityIdentifier(AccessibilityID.Preview.outdated)
             }
             ForEach(Array(output.summary.warnings.enumerated()), id: \.offset) { _, warning in
-                Label(warning.text, systemImage: warning.blocking ? "xmark.octagon.fill" : "exclamationmark.triangle")
+                Label(warning.text.translated, systemImage: warning.blocking ? "xmark.octagon.fill" : "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(warning.blocking ? AnyShapeStyle(.red) : AnyShapeStyle(Color.primary))
             }

@@ -9,8 +9,16 @@ extension ObjectPlacement {
 
 /// Moves, rotates and scales the selected model with exact numbers.
 struct PlacementPanel: View {
-    private enum Tool: String, CaseIterable {
-        case move = "Move", rotate = "Rotate", scale = "Scale"
+    private enum Tool: CaseIterable {
+        case move, rotate, scale
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .move: "Move"
+            case .rotate: "Rotate"
+            case .scale: "Scale"
+            }
+        }
     }
 
     let workspace: Workspace
@@ -34,7 +42,7 @@ struct PlacementPanel: View {
                     .accessibilityIdentifier(AccessibilityID.Placement.done)
             }
             Picker("Tool", selection: $tool) {
-                ForEach(Tool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(Tool.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier(AccessibilityID.Placement.tool)
@@ -76,7 +84,7 @@ struct PlacementPanel: View {
             }
         case .scale:
             row {
-                field("All", placement.scale.x * 100, "%", AccessibilityID.Placement.percent) { percent in
+                field(String(localized: "All", comment: "All sides of a model; a percentage follows"), placement.scale.x * 100, "%", AccessibilityID.Placement.percent) { percent in
                     guard percent > 0 else { return }
                     place { $0.scale = SIMD3(repeating: $1 / 100) }(percent)
                 }

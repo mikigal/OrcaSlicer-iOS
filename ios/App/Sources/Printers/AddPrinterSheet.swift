@@ -120,7 +120,7 @@ private struct PrinterForm: View {
     @ViewBuilder private func input(_ field: PrinterLink.Field) -> some View {
         switch field {
         case .address: self.field("Address", text: $address, prompt: "192.168.1.20", AccessibilityID.Printers.address)
-        case .serialNumber: self.field("Serial Number", text: $serial, prompt: "On the printer", AccessibilityID.Printers.serial)
+        case .serialNumber: self.field("Serial Number", text: $serial, prompt: String(localized: "On the printer"), AccessibilityID.Printers.serial)
         case .user: self.field("User", text: $user, prompt: "", AccessibilityID.Printers.user)
         case .accessCode: secretField("Access Code")
         case .apiKey: secretField("API Key")
@@ -128,18 +128,18 @@ private struct PrinterForm: View {
         }
     }
 
-    private func field(_ title: String, text: Binding<String>, prompt: String, _ identifier: String) -> some View {
+    private func field(_ title: LocalizedStringKey, text: Binding<String>, prompt: String, _ identifier: String) -> some View {
         LabeledContent(title) {
             TextField(title, text: text, prompt: Text(prompt))
                 .multilineTextAlignment(.trailing)
                 .autocorrectionDisabled()
-                .textInputAutocapitalization(title == "Name" ? .words : .never)
-                .keyboardType(title == "Address" ? .URL : .default)
+                .textInputAutocapitalization(identifier == AccessibilityID.Printers.name ? .words : .never)
+                .keyboardType(identifier == AccessibilityID.Printers.address ? .URL : .default)
                 .accessibilityIdentifier(identifier)
         }
     }
 
-    private func secretField(_ title: String) -> some View {
+    private func secretField(_ title: LocalizedStringKey) -> some View {
         LabeledContent(title) {
             SecureField(title, text: $secret, prompt: Text(editing != nil ? "Unchanged" : link.optionalFields.contains(.apiKey) ? "If it needs one" : "Required"))
                 .multilineTextAlignment(.trailing)

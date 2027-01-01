@@ -1,7 +1,8 @@
 import Foundation
 import SlicerEngine
 
-/// Finds settings by their name, the group they are in, or their name in preset files.
+/// Finds settings by their name, the group they are in, or their name in preset files. Names count in the language of the
+/// app and in English, which guides and forums use.
 struct SettingsSearch {
     struct Hit: Identifiable {
         let definition: SettingDefinition
@@ -23,29 +24,32 @@ struct SettingsSearch {
         let hit: Hit
         let kind: PresetKind
         let path: String
-        let title: String
+        let titles: [String]
         /// Everything to look in, folded like the query.
         let text: String
     }
 
     private let entries: [Entry]
 
-    init(layout: SettingsLayout, definitions: [String: SettingDefinition]) {
+    init(layout: SettingsLayout, definitions: [String: SettingDefinition], texts: EngineTexts = .current) {
         var entries: [Entry] = []
         for section in layout.presets {
             for page in section.pages {
                 for group in page.groups {
-                    let path = [section.title, page.title, group.title].compactMap(\.self).joined(separator: ", ")
+                    let path = [section.title, texts[page.title], group.title.map { texts[$0] }].compactMap(\.self).joined(separator: ", ")
                     for line in group.lines {
                         for option in line.options {
                             guard let definition = definitions[option.key] else { continue }
-                            let own = option.label ?? definition.title
-                            // "Other layers" alone says nothing; its line is "Nozzle".
-                            let title = line.label.map { line.options.count > 1 ? "\($0): \(own)" : $0 } ?? own
-                            let text = [title, definition.fullLabel ?? "", group.title ?? "", page.title, definition.key,
-                                        definition.key.replacing("_", with: " ")].joined(separator: " ")
-                            entries.append(Entry(hit: Hit(definition: definition, title: title, isCode: option.code == true),
-                                                 kind: section.preset, path: path, title: Self.fold(title), text: Self.fold(text)))
+                            func title(_ text: (String) -> String) -> String {
+                                let own = text(option.label ?? definition.englishTitle)
+                                // "Other layers" alone says nothing; its line is "Nozzle".
+                                return line.label.map { line.options.count > 1 ? "\(text($0)): \(own)" : text($0) } ?? own
+                            }
+                            let titles = [title { texts[$0] }, title { $0 }]
+                            let others = [definition.fullLabel, group.title, page.title].compactMap(\.self)
+                            let text = titles + others.map { texts[$0] } + others + [definition.key, definition.key.replacing("_", with: " ")]
+                            entries.append(Entry(hit: Hit(definition: definition, title: titles[0], isCode: option.code == true),
+                                                 kind: section.preset, path: path, titles: titles.map(Self.fold), text: Self.fold(text.joined(separator: " "))))
                         }
                     }
                 }
@@ -61,8 +65,8 @@ struct SettingsSearch {
         guard !words.isEmpty else { return [] }
         let hits = entries.enumerated().compactMap { index, entry -> (score: Int, index: Int)? in
             guard words.allSatisfy({ entry.text.contains($0) }) else { return nil }
-            let score = entry.title == query ? 0 : entry.title.hasPrefix(query) ? 1 : words.allSatisfy { entry.title.contains($0) } ? 2 : 3
-            return (score, index)
+            let score = entry.titles.map { title in title == query ? 0 : title.hasPrefix(query) ? 1 : words.allSatisfy { title.contains($0) } ? 2 : 3 }.min()
+            return (score ?? 3, index)
         }.sorted { ($0.score, $0.index) < ($1.score, $1.index) }
 
         var groups: [Group] = []
@@ -79,7 +83,8 @@ struct SettingsSearch {
 
     /// Upper case, accents and punctuation do not matter.
     private static func fold(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en"))
+        // For Unicode the line through the Polish l is no accent.
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en")).replacing("ł", with: "l")
             .map { $0.isLetter || $0.isNumber || $0 == "_" ? String($0) : " " }.joined()
             .split(separator: " ").joined(separator: " ")
     }

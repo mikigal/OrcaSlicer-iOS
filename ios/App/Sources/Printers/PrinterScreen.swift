@@ -92,11 +92,11 @@ struct PrinterScreen: View {
     }
 
     @ViewBuilder private func temperatures(_ state: PrinterState) -> some View {
-        let all = [("Nozzle", state.nozzle), ("Bed", state.bed), ("Chamber", state.chamber)].compactMap { name, value in value.map { (name, $0) } }
+        let all = [(String(localized: "Nozzle"), state.nozzle), (String(localized: "Bed"), state.bed), (String(localized: "Chamber"), state.chamber)].compactMap { name, value in value.map { (name, $0) } }
         if !all.isEmpty {
             Section {
                 ForEach(all, id: \.0) { name, t in
-                    LabeledContent(name, value: "\(Int(t.current.rounded())) °C" + (t.target > 0 ? " of \(Int(t.target.rounded())) °C" : ""))
+                    LabeledContent(name, value: t.target > 0 ? String(localized: "\(Int(t.current.rounded())) °C of \(Int(t.target.rounded())) °C") : "\(Int(t.current.rounded())) °C")
                 }
             } header: {
                 Text("Temperatures").foregroundStyle(Color.subdued)
@@ -111,7 +111,7 @@ struct PrinterScreen: View {
                     FilamentSwatch(color: tray.color)
                     Text(tray.label)
                     Spacer()
-                    Text(tray.material ?? "Empty").foregroundStyle(Color.subdued)
+                    Text(tray.material ?? String(localized: "Empty")).foregroundStyle(Color.subdued)
                 }
                 .accessibilityElement(children: .combine)
             }

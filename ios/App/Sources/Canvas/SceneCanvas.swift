@@ -99,7 +99,7 @@ struct SceneCanvas: UIViewRepresentable {
                 gesture.delegate = self
                 view.addGestureRecognizer(gesture)
             }
-            view.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Show Everything") { [weak self] _ in
+            view.accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "Show Everything")) { [weak self] _ in
                 self?.frame()
                 return true
             }]

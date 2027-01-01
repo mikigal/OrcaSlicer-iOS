@@ -131,16 +131,18 @@ final class SettingsModel {
     func itemName(_ definition: SettingDefinition, in kind: PresetKind, index: Int) -> String {
         let variants = presets[kind]?.variants ?? []
         func variantName(_ i: Int) -> String {
-            guard variants.indices.contains(i) else { return "Value \(i + 1)" }
+            guard variants.indices.contains(i) else { return String(localized: "Value \(i + 1)") }
             let extruders = Set(variants.compactMap(\.extruder)).count
-            let name = Self.distinctNames(variants.map(\.name))[i]
-            return extruders > 1 ? "Extruder \((variants[i].extruder ?? 0) + 1), \(name)" : name
+            let name = Self.distinctNames(variants.map(\.name))[i].translated
+            return extruders > 1 ? String(localized: "Extruder \((variants[i].extruder ?? 0) + 1), \(name)") : name
         }
         switch definition.scope {
         case .variant: return variantName(index)
-        case .variantMode: return "\(variants.count > 1 ? variantName(index / 2) + ", " : "")\(index % 2 == 0 ? "Normal" : "Silent")"
-        case .extruder: return "Extruder \(index + 1)"
-        case .filament, .other, nil: return "Value \(index + 1)"
+        case .variantMode:
+            let mode = index % 2 == 0 ? String(localized: "Normal") : String(localized: "Silent")
+            return variants.count > 1 ? "\(variantName(index / 2)), \(mode)" : mode
+        case .extruder: return String(localized: "Extruder \(index + 1)")
+        case .filament, .other, nil: return String(localized: "Value \(index + 1)")
         }
     }
 
@@ -195,7 +197,7 @@ final class SettingsModel {
             changed(field.kind)
         } catch {
             let text = items.indices.contains(field.index) ? items[field.index] : ""
-            refusals[field] = Refusal(text: text, message: error.message)
+            refusals[field] = Refusal(text: text, message: error.message.translated)
         }
     }
 
@@ -221,7 +223,9 @@ final class SettingsModel {
 
 extension SettingDefinition {
     /// Label for a line of its own.
-    var title: String {
+    var title: String { englishTitle.translated }
+
+    var englishTitle: String {
         if let label, !label.isEmpty { return label }
         if let fullLabel, !fullLabel.isEmpty { return fullLabel }
         return key
@@ -247,18 +251,18 @@ extension SettingDefinition {
     /// Percentages come with their sign, which then is not repeated as the unit.
     func unit(for value: String) -> String? {
         guard let unit, !unit.isEmpty, !value.hasSuffix("%") else { return nil }
-        return unit
+        return unit.translated
     }
 
     func label(forValue value: String) -> String {
         guard let index = values.firstIndex(of: value) else { return value }
-        return valueLabels.indices.contains(index) ? valueLabels[index] : value
+        return valueLabels.indices.contains(index) ? valueLabels[index].translated : value
     }
 
     /// A value as a person reads it.
     func display(_ value: String) -> String {
-        if value == "nil" { return "Not set" }
-        if type == .bool { return value == "1" ? "On" : "Off" }
+        if value == "nil" { return String(localized: "Not set") }
+        if type == .bool { return value == "1" ? String(localized: "On") : String(localized: "Off") }
         return [label(forValue: value), unit(for: value)].compactMap(\.self).joined(separator: " ")
     }
 }
@@ -266,10 +270,10 @@ extension SettingDefinition {
 extension SettingDefinition.Mode {
     var title: String {
         switch self {
-        case .simple: "Simple"
-        case .advanced: "Advanced"
-        case .expert: "Expert"
-        case .develop: "Developer"
+        case .simple: String(localized: "Simple")
+        case .advanced: String(localized: "Advanced")
+        case .expert: String(localized: "Expert")
+        case .develop: String(localized: "Developer")
         }
     }
 }

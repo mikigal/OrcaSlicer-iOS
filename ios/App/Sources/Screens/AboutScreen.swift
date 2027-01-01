@@ -9,10 +9,10 @@ struct AboutScreen: View {
 
     /// Where the slicing engine comes from, oldest first. From upstream's README.
     private static let origins = [
-        ("Slic3r", "Alessandro Ranellucci and the RepRap community", "https://github.com/slic3r/Slic3r"),
+        ("Slic3r", String(localized: "Alessandro Ranellucci and the RepRap community"), "https://github.com/slic3r/Slic3r"),
         ("PrusaSlicer", "Prusa Research", "https://github.com/prusa3d/PrusaSlicer"),
         ("Bambu Studio", "Bambu Lab", "https://github.com/bambulab/BambuStudio"),
-        ("OrcaSlicer", "SoftFever and the OrcaSlicer contributors", "https://github.com/OrcaSlicer/OrcaSlicer"),
+        ("OrcaSlicer", String(localized: "SoftFever and the OrcaSlicer contributors"), "https://github.com/OrcaSlicer/OrcaSlicer"),
     ]
 
     var body: some View {
@@ -23,7 +23,7 @@ struct AboutScreen: View {
             }
             Section {
                 Text("This app is free software. You may use, study, share and change it under the GNU Affero General Public License, version 3. It comes without any warranty.")
-                NavigationLink("License") { LicenseScreen(title: "License", file: Bundle.main.url(forResource: "LICENSE", withExtension: "txt")) }
+                NavigationLink("License") { LicenseScreen(title: String(localized: "License"), file: Bundle.main.url(forResource: "LICENSE", withExtension: "txt")) }
                     .accessibilityIdentifier(AccessibilityID.About.license)
                 NavigationLink("Third-Party Licenses") { ThirdPartyScreen() }.accessibilityIdentifier(AccessibilityID.About.thirdParty)
                 Link("Source Code", destination: Self.source).accessibilityIdentifier(AccessibilityID.About.source)

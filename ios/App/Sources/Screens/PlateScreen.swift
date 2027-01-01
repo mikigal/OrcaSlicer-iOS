@@ -59,7 +59,7 @@ private struct PlateView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("\(workspace.models.count)", systemImage: "cube") { showsModels = true }
                         .labelStyle(.titleAndIcon)
-                        .accessibilityLabel(workspace.models.count == 1 ? "1 model" : "\(workspace.models.count) models")
+                        .accessibilityLabel("\(workspace.models.count) models")
                         .accessibilityIdentifier(AccessibilityID.Plate.models)
                 }
             }
@@ -89,8 +89,8 @@ private struct PlateView: View {
 
     @ViewBuilder private var canvas: some View {
         if let graphics = Graphics.shared {
-            SceneCanvas(graphics: graphics, content: content, focus: workspace.focus, label: "Plate",
-                        value: workspace.models.isEmpty ? "Empty" : workspace.models.map(\.object.name).joined(separator: ", "),
+            SceneCanvas(graphics: graphics, content: content, focus: workspace.focus, label: String(localized: "Plate"),
+                        value: workspace.models.isEmpty ? String(localized: "Empty (plate)", defaultValue: "Empty", comment: "Says that no model is on the plate") : workspace.models.map(\.object.name).joined(separator: ", "),
                         touches: .init(tapped: { workspace.selected = model(at: $0)?.id }, began: beginDrag, moved: moveDrag))
                 .accessibilityIdentifier(AccessibilityID.Plate.canvas)
         } else {
@@ -211,7 +211,7 @@ private struct PlateView: View {
             switch workspace.slicing {
             case .running(let progress):
                 HStack(spacing: 12) {
-                    ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage).font(.footnote) }
+                    ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage.translated).font(.footnote) }
                         .accessibilityIdentifier(AccessibilityID.Plate.progress)
                     Button("Cancel") { workspace.cancelSlicing() }
                         .buttonStyle(.bordered)
@@ -219,7 +219,7 @@ private struct PlateView: View {
                 }
                 .frame(minHeight: 50)
             case .failed(let error):
-                Label(error.message, systemImage: "exclamationmark.triangle.fill")
+                Label(error.message.translated, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -232,10 +232,10 @@ private struct PlateView: View {
 
     private var details: String {
         let filaments = workspace.selection.filaments
-        let filament = filaments.count == 1 ? filaments[0] : "\(filaments.count) filaments"
+        let filament = filaments.count == 1 ? filaments[0] : String(localized: "\(filaments.count) filaments")
         let changes = workspace.settings.changeCount
         var parts = [filament, workspace.selection.process]
-        if changes > 0 { parts.append(changes == 1 ? "1 change" : "\(changes) changes") }
+        if changes > 0 { parts.append(String(localized: "\(changes) changes")) }
         return parts.joined(separator: " · ")
     }
 

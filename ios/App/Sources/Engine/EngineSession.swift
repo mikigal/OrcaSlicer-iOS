@@ -43,7 +43,7 @@ final class EngineSession {
                     await workspace.open(LaunchOptions.current.models)
                     state = .ready(workspace)
                 } catch {
-                    state = .failed((error as? EngineError)?.message ?? error.localizedDescription)
+                    state = .failed((error as? EngineError)?.message.translated ?? error.localizedDescription)
                 }
             }
         }

@@ -74,7 +74,7 @@ struct SettingsScreen: View {
                     .font(.footnote)
                 ForEach(layout.presets) { section in
                     if let count = model.presets[section.preset]?.changed.count, count > 0 {
-                        Button(count == 1 ? "Reset 1 Change in \(section.title)" : "Reset \(count) Changes in \(section.title)", role: .destructive) { resetting = section }
+                        Button(section.resetTitle(changes: count), role: .destructive) { resetting = section }
                             .accessibilityIdentifier(AccessibilityID.Settings.resetAll(section.id))
                     }
                 }
@@ -89,7 +89,7 @@ struct SettingsScreen: View {
                         .accessibilityIdentifier(AccessibilityID.Settings.filamentSlot)
                     }
                     ForEach(section.pages) { page in
-                        NavigationLink(page.title, value: Destination(page: page.id, kind: section.preset))
+                        NavigationLink(page.title.translated, value: Destination(page: page.id, kind: section.preset))
                             .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))
                     }
                 } header: {
@@ -107,7 +107,7 @@ struct SettingsScreen: View {
         .accessibilityIdentifier(AccessibilityID.Settings.list)
         .confirmationDialog("Go back to the values of the preset?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
                             titleVisibility: .visible, presenting: resetting) { section in
-            Button("Reset \(section.title)", role: .destructive) { Task { await model.reset(nil, in: section.preset) } }
+            Button(section.resetTitle, role: .destructive) { Task { await model.reset(nil, in: section.preset) } }
         }
     }
 }

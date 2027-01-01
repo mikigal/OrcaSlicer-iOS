@@ -25,13 +25,13 @@ extension PrinterLink {
 extension PrinterState {
     var title: String {
         switch activity {
-        case .connecting: "Connecting"
-        case .offline: "Offline"
-        case .idle: "Ready"
+        case .connecting: String(localized: "Connecting")
+        case .offline: String(localized: "Offline")
+        case .idle: String(localized: "Ready", comment: "A printer that can start a print")
         case .preparing(let what): what
-        case .printing: "Printing"
-        case .paused: "Paused"
-        case .finished: "Finished"
+        case .printing: String(localized: "Printing")
+        case .paused: String(localized: "Paused")
+        case .finished: String(localized: "Finished")
         case .failed(let why): why
         }
     }
@@ -70,7 +70,7 @@ extension PrinterState {
     var progressText: String? {
         guard hasPrint, let progress else { return nil }
         let percent = progress.formatted(.percent.precision(.fractionLength(0)))
-        return remaining.map { "\(percent), \(Format.duration($0)) left" } ?? percent
+        return remaining.map { String(localized: "\(percent), \(Format.duration($0)) left") } ?? percent
     }
 }
 
