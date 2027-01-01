@@ -97,7 +97,9 @@ ios/scripts/app/build.sh                          # generate the Xcode project f
 ios/scripts/app/run.sh --screenshot out.png       # build, install, launch, save a screenshot; --dark for dark mode
 ios/scripts/app/test.sh --quick                   # unit tests; run before every push
 ios/scripts/app/test.sh                           # unit and UI tests
+ios/scripts/app/screenshots.sh                    # UI tests on both simulators, screenshots in ios/build/Screenshots; about 8 minutes
 ios/scripts/app/sim.sh open                       # show the project simulator in Simulator.app
+ios/scripts/app/extract_settings.py --check       # which settings are on which page, and which are missing; run after an upgrade
 ```
 
 The app links the real core when `ios/build/SlicerCore.xcframework` exists, and has only `MockEngine` otherwise. Run `package.sh` again after every change in `ios/Core`; delete the file to go back to the mock.
