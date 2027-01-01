@@ -58,15 +58,40 @@ public protocol SlicerEngine: Actor {
     /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
     /// existing file is only replaced when the new one is complete. `addFile` reads only the objects of such a file.
-    func exportProject(_ project: ProjectID, to url: URL) throws(EngineError)
+    ///
+    /// `pictures` is asked for 512 x 512 pixels, before this returns.
+    func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError)
 
     /// Slices the plate with the selected presets. The project and the selection are copied at the start, so both
     /// can change while it runs. Only one slice runs at a time; another call fails with `.busy`.
     ///
     /// `progress` is called on an arbitrary thread; hop to the main actor before touching UI state.
     /// Cancelling the calling task cancels the slice, which then throws `.canceled`.
-    func slice(_ project: ProjectID, progress: @escaping @Sendable (SliceProgress) -> Void) async throws(EngineError)
-        -> any SliceResult
+    ///
+    /// `pictures` is asked before slicing starts, once for each size in the printer's setting "thumbnails". Printers of
+    /// Bambu Lab want none in the G-code, as in the desktop app.
+    func slice(_ project: ProjectID, pictures: PictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
+        async throws(EngineError) -> any SliceResult
+}
+
+/// Draws the plate for files that show a picture of it, because the core has no GPU. Gets a width and a height, and returns
+/// red, green, blue and alpha of each pixel, row by row from the top left: sRGB, not multiplied by alpha. Draw only the
+/// objects, on a transparent background.
+///
+/// Called on the engine's thread, which waits for it. Take the models along: do not call the engine from it. Return nil when
+/// there is no picture; the file is then written without it.
+public typealias PictureSource = @Sendable (_ width: Int, _ height: Int) -> [UInt8]?
+
+/// Files without pictures.
+extension SlicerEngine {
+    public func exportProject(_ project: ProjectID, to url: URL) throws(EngineError) {
+        try exportProject(project, to: url, pictures: nil)
+    }
+
+    public func slice(_ project: ProjectID, progress: @escaping @Sendable (SliceProgress) -> Void) async throws(EngineError)
+        -> any SliceResult {
+        try await slice(project, pictures: nil, progress: progress)
+    }
 }
 
 /// Sliced G-code. It stays valid when the project is gone. Safe to use from any thread, like `sc_result`.

@@ -140,6 +140,9 @@ TEST_CASE("Values that make no sense are refused", "[settings]")
     refused(PRINTER, "printable_area", json::array({"0x0", "10"}));
     refused(PRINTER, "printable_area", json::array({"0x0,10x10"}));
     refused(PRINTER, "best_object_pos", "1x2");
+    refused(PRINTER, "thumbnails", "large");
+    refused(PRINTER, "thumbnails", "48x48/GIF");
+    refused(PRINTER, "thumbnails", "48x48/PNG, 1000x1000/PNG");
 
     // Mistakes of the app
     CHECK(engine.set(PROCESS, "no_such_setting", "1") == SC_INVALID_ARGUMENT);

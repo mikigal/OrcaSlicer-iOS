@@ -1,5 +1,6 @@
 // Saving the plate as a project, like Plater::save_project() and Plater::export_3mf() in the desktop app.
 #include "engine.hpp"
+#include "picture.hpp"
 #include "project.hpp"
 #include "settings.hpp"
 
@@ -35,7 +36,9 @@ static void list_changed_filament_settings(const sc_engine &engine, DynamicPrint
     }
 }
 
-static void write_project(sc_project &project, const std::string &path)
+static constexpr int PICTURE_SIZE = 512; // the desktop app's THUMBNAIL_SIZE_3MF
+
+static void write_project(sc_project &project, const std::string &path, const sc_picture_source *pictures)
 {
     core::require_printer(project.engine);
     PresetBundle      &presets = project.engine.presets;
@@ -55,10 +58,13 @@ static void write_project(sc_project &project, const std::string &path)
         for (size_t instance = 0; instance < project.model.objects[object]->instances.size(); ++instance)
             plate.objects_and_instances.emplace_back(int(object), int(instance));
 
+    plate.plate_thumbnail = core::draw_picture(pictures, PICTURE_SIZE, PICTURE_SIZE);
+
     StoreParams params;
     params.path            = path;
     params.model           = &project.model;
     params.plate_data_list = {&plate};
+    params.thumbnail_data  = {&plate.plate_thumbnail};
     params.config          = &config;
     params.strategy        = SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::Zip64 | SaveStrategy::Silence |
                       SaveStrategy::SkipAuxiliary;
@@ -66,7 +72,7 @@ static void write_project(sc_project &project, const std::string &path)
         throw Error(SC_FILE_ERROR, "The project could not be written. There may not be enough space.");
 }
 
-sc_status sc_project_export_3mf(sc_project *project, const char *path, sc_error *error)
+sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error)
 {
     return guard(error, SC_FILE_ERROR, [&] {
         require(__func__, project, path);
@@ -75,7 +81,7 @@ sc_status sc_project_export_3mf(sc_project *project, const char *path, sc_error 
             throw Error(SC_FILE_ERROR, "The folder does not exist: " + target.parent_path().string());
         const fs::path partial = target.parent_path() / fs::unique_path(".%%%%%%%%.3mf");
         try {
-            write_project(*project, partial.string());
+            write_project(*project, partial.string(), pictures);
             fs::rename(partial, target);
         } catch (...) {
             boost::system::error_code ignored;

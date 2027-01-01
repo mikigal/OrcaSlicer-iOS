@@ -13,7 +13,7 @@ namespace fs = boost::filesystem;
 
 static sc_status save(Project &project, const fs::path &path)
 {
-    return sc_project_export_3mf(project.handle, path.c_str(), project.engine.error.out());
+    return sc_project_export_3mf(project.handle, path.c_str(), nullptr, project.engine.error.out());
 }
 
 static json saved_settings(const fs::path &path)

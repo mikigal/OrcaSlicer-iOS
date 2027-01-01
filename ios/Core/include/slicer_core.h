@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 5
+#define SC_CONTRACT_VERSION 6
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -201,12 +201,26 @@ sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
 
+// Draws the plate for files that show a picture of it. The core has no GPU, so the app does it. Where a function takes this,
+// NULL means a file without pictures.
+typedef struct sc_picture_source {
+    void *context;
+    // Called on the thread that called the core, before that call returns, once for each size. So the plate is as the core
+    // sees it, and the app is still in the foreground when a slice starts. Do not call the core from it.
+    // Draw only the objects, seen from the front, one side and above, so that they fill the picture. `rgba` has
+    // width * height * 4 bytes, which start as 0: red, green, blue and alpha of each pixel, row by row from the top left, in
+    // sRGB and not multiplied by alpha. Keep the background transparent.
+    // Return false when there is no picture. The file is then written without it.
+    bool (*draw)(void *context, int32_t width, int32_t height, uint8_t *rgba);
+} sc_picture_source;
+
 // Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings, and the
 // plate type. Desktop OrcaSlicer opens it with the same settings. `path` should end in ".3mf". An existing file is only
 // replaced when the new one is complete.
-// Addresses and passwords of printers and the folders the models came from are left out. So are pictures of the plate,
-// for now. sc_project_add_file() reads only the objects of such a file, not its settings or where the objects stood.
-sc_status sc_project_export_3mf(sc_project *project, const char *path, sc_error *error);
+// The picture has 512 x 512 pixels; the core makes the smaller one itself.
+// Addresses and passwords of printers and the folders the models came from are left out. sc_project_add_file() reads only
+// the objects of such a file, not its settings or where the objects stood.
+sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error);
 
 // Triangles of one object as it stands on the plate (first instance), for display.
 typedef struct sc_mesh {
@@ -236,7 +250,10 @@ typedef struct sc_job_callbacks {
 // One job can run at a time; a second one gets SC_BUSY.
 // Settings that cannot be printed, an empty plate and objects that do not fit on it are reported through `finished` as
 // SC_VALIDATION_ERROR. When this function itself fails, `finished` is not called.
-sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, sc_job **job, sc_error *error);
+// The printer's setting "thumbnails" has the sizes and formats of the pictures in the G-code. As in the desktop app, G-code
+// for printers of Bambu Lab has none: those printers read them from a sliced 3MF, which the core does not write yet.
+sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, const sc_picture_source *pictures, sc_job **job,
+                         sc_error *error);
 
 // Returns at once. The job then finishes with SC_CANCELED, or with SC_OK if it was already done.
 void sc_job_cancel(sc_job *job);

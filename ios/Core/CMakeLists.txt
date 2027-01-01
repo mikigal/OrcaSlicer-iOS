@@ -4,6 +4,7 @@ add_library(slicer_core STATIC
     src/engine.cpp src/engine.hpp
     src/export_3mf.cpp
     src/job.cpp
+    src/picture.cpp src/picture.hpp
     src/project.cpp src/project.hpp
     src/result.cpp src/result.hpp
     src/settings.cpp src/settings.hpp

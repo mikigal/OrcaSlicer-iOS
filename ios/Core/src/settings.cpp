@@ -1,5 +1,6 @@
 #include "settings.hpp"
 
+#include <libslic3r/GCode/Thumbnails.hpp>
 #include <libslic3r/PrintConfig.hpp>
 
 #include <algorithm>
@@ -216,7 +217,12 @@ static OptionPtr parse(const ConfigOptionDef &def, const ConfigOption &stored, c
     OptionPtr  option(stored.clone());
     const bool nil_allowed = can_be_nil(def) || has_nil(stored);
     if (def.type == coString) {
-        static_cast<ConfigOptionString &>(*option).value = value.get<std::string>();
+        const std::string text = value.get<std::string>();
+        // The engine checks this one only after slicing, when it writes the pictures.
+        if (def.opt_key == "thumbnails" && GCodeThumbnails::make_and_check_thumbnail_list(text).second != ThumbnailErrors())
+            refuse(def, "\"" + text + "\" is not a list of sizes below 1000 x 1000. Write them like \"48x48/PNG, 300x300/PNG\". The formats "
+                        "are PNG, JPG, QOI, BTT_TFT and COLPIC.");
+        static_cast<ConfigOptionString &>(*option).value = text;
         return option;
     }
     if (def.type == coStrings) {

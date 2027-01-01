@@ -252,7 +252,7 @@ int main(int argc, char **argv)
     std::fprintf(stderr, "Objects: %s\n", objects(project, error).c_str());
     const double place_time = seconds(placing);
     if (!export_3mf.empty())
-        check(sc_project_export_3mf(project, export_3mf.c_str(), &error), error, "Saving the project");
+        check(sc_project_export_3mf(project, export_3mf.c_str(), nullptr, &error), error, "Saving the project");
 
     const auto       slice = Clock::now();
     sc_job_callbacks callbacks;
@@ -268,7 +268,7 @@ int main(int argc, char **argv)
         progress.finished.notify_one();
     };
     sc_job *job = nullptr;
-    check(sc_slice_start(project, &callbacks, &job, &error), error, "Starting the slice");
+    check(sc_slice_start(project, &callbacks, nullptr, &job, &error), error, "Starting the slice");
     {
         std::unique_lock lock(progress.mutex);
         progress.finished.wait(lock, [&progress] { return progress.done; });

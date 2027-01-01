@@ -73,6 +73,21 @@ func decode<T: Decodable>(
     return try ContractJSON.decode(type, from: String(cString: json!), function: function)
 }
 
+/// Lends the source to the core for one call. The core does not keep it.
+func withPictures(_ source: PictureSource?, _ call: (UnsafePointer<sc_picture_source>?) -> sc_status) -> sc_status {
+    guard let source else { return call(nil) }
+    return withUnsafePointer(to: source) { source in
+        var pictures = sc_picture_source(context: UnsafeMutableRawPointer(mutating: source)) { context, width, height, rgba in
+            let source = context!.assumingMemoryBound(to: PictureSource.self).pointee
+            let count = Int(width) * Int(height) * 4
+            guard let drawn = source(Int(width), Int(height)), drawn.count == count else { return false }
+            rgba!.update(from: drawn, count: count)
+            return true
+        }
+        return call(&pictures)
+    }
+}
+
 extension PresetKind {
     var cValue: sc_preset_kind {
         switch self {

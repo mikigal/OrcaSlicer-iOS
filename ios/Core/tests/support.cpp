@@ -171,7 +171,7 @@ Box Project::box(size_t index)
     return box;
 }
 
-Slice::Slice(Project &project) : engine(project.engine)
+Slice::Slice(Project &project, const sc_picture_source *pictures) : engine(project.engine)
 {
     sc_job_callbacks callbacks;
     callbacks.context  = this;
@@ -191,7 +191,7 @@ Slice::Slice(Project &project) : engine(project.engine)
         std::scoped_lock lock(slice.mutex);
         slice.finished.push_back(status);
     };
-    started = sc_slice_start(project.handle, &callbacks, &job, engine.error.out());
+    started = sc_slice_start(project.handle, &callbacks, pictures, &job, engine.error.out());
 }
 
 Slice::~Slice()

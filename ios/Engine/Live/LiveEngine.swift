@@ -171,9 +171,11 @@ public actor LiveEngine: SlicerEngine {
                           indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
     }
 
-    public func exportProject(_ project: ProjectID, to url: URL) throws(EngineError) {
+    public func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError) {
         let project = try handle(project)
-        try check { sc_project_export_3mf(project.pointer, url.path(percentEncoded: false), $0) }
+        try check { error in
+            withPictures(pictures) { sc_project_export_3mf(project.pointer, url.path(percentEncoded: false), $0, error) }
+        }
     }
 
     private func handle(_ project: ProjectID) throws(EngineError) -> ProjectHandle {
@@ -185,8 +187,8 @@ public actor LiveEngine: SlicerEngine {
 
     // MARK: Slicing
 
-    public func slice(_ project: ProjectID, progress: @escaping @Sendable (SliceProgress) -> Void) async throws(EngineError)
-        -> any SliceResult {
+    public func slice(_ project: ProjectID, pictures: PictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
+        async throws(EngineError) -> any SliceResult {
         let project = try handle(project)
         let observer = SliceObserver(progress)
         // The core holds the observer until it calls `finished`.
@@ -202,7 +204,9 @@ public actor LiveEngine: SlicerEngine {
             })
         var pointer: OpaquePointer?
         do {
-            try check { sc_slice_start(project.pointer, &callbacks, &pointer, $0) }
+            try check { error in
+                withPictures(pictures) { sc_slice_start(project.pointer, &callbacks, $0, &pointer, error) }
+            }
         } catch {
             context.release() // `finished` is not called when the start fails
             throw error

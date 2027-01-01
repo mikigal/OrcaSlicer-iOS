@@ -1,10 +1,12 @@
 // Slicing in the background. Follows what the desktop app does in Plater::priv::update_background_process() and
 // BackgroundSlicingProcess::process_fff().
 #include "engine.hpp"
+#include "picture.hpp"
 #include "project.hpp"
 #include "result.hpp"
 
 #include <libslic3r/BuildVolume.hpp>
+#include <libslic3r/GCode/Thumbnails.hpp>
 #include <libslic3r/Print.hpp>
 #include <libslic3r/Thread.hpp>
 
@@ -26,14 +28,19 @@ using nlohmann::json;
 
 struct sc_job
 {
-    sc_job(sc_engine &engine, const sc_project &project, const sc_job_callbacks &callbacks)
+    sc_job(sc_engine &engine, const sc_project &project, const sc_job_callbacks &callbacks, const sc_picture_source *source)
         : engine(engine)
         , callbacks(callbacks)
         , model(project.model)
         , config(core::slicing_config(engine))
         , is_bbl_printer(engine.presets.is_bbl_vendor())
         , print(std::make_unique<Print>())
-    {}
+    {
+        draw_pictures(source);
+    }
+
+    void           draw_pictures(const sc_picture_source *source);
+    ThumbnailsList find_pictures(const Vec2ds &sizes) const;
 
     void run();
     void check_plate();
@@ -51,6 +58,7 @@ struct sc_job
     Model                  model;
     DynamicPrintConfig     config;
     const bool             is_bbl_printer;
+    ThumbnailsList         pictures;
 
     std::atomic<bool>      canceled{false};
     std::mutex             print_mutex; // guards the pointer, which sc_job_cancel() uses from another thread
@@ -64,6 +72,31 @@ struct sc_job
     Failure                    failure;
     std::unique_ptr<sc_result> result;
 };
+
+// The engine asks for the pictures when it writes the G-code. By then the app can be in the background, where it cannot
+// draw, so they are drawn before slicing.
+void sc_job::draw_pictures(const sc_picture_source *source)
+{
+    if (source == nullptr || (is_bbl_printer && !config.opt_bool("gcode_skip_config_block"))) // as in GCode::_do_export()
+        return;
+    for (const auto &[format, size] : GCodeThumbnails::make_and_check_thumbnail_list(config).first) {
+        if (!find_pictures({size}).empty())
+            continue; // the same size in another format
+        ThumbnailData picture = core::draw_picture(source, int(size.x()), int(size.y()));
+        if (picture.is_valid())
+            pictures.push_back(std::move(picture));
+    }
+}
+
+ThumbnailsList sc_job::find_pictures(const Vec2ds &sizes) const
+{
+    ThumbnailsList found;
+    for (const Vec2d &size : sizes)
+        for (const ThumbnailData &picture : pictures)
+            if (int(picture.width) == int(size.x()) && int(picture.height) == int(size.y()))
+                found.push_back(picture);
+    return found;
+}
 
 void sc_job::report(int new_percent, const std::string &stage)
 {
@@ -144,7 +177,7 @@ void sc_job::process_and_export()
 
     auto                 sliced = std::make_unique<sc_result>(engine.temp_dir / fs::unique_path("slice-%%%%%%%%.gcode"));
     GCodeProcessorResult gcode;
-    print->export_gcode(sliced->gcode.string(), &gcode, nullptr);
+    print->export_gcode(sliced->gcode.string(), &gcode, [this](const ThumbnailsParams &params) { return find_pictures(params.sizes); });
     throw_if_canceled();
 
     if (gcode.gcode_check_result.error_code != 0)
@@ -192,7 +225,8 @@ void sc_job::run()
     sc_error_clear(&error);
 }
 
-sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, sc_job **job, sc_error *error)
+sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, const sc_picture_source *pictures, sc_job **job,
+                         sc_error *error)
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, job);
@@ -200,7 +234,7 @@ sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks,
         if (engine.slicing.exchange(true))
             throw Error(SC_BUSY, "Another slice is still running.");
         try {
-            auto    created = std::make_unique<sc_job>(engine, *project, callbacks ? *callbacks : sc_job_callbacks{});
+            auto    created = std::make_unique<sc_job>(engine, *project, callbacks ? *callbacks : sc_job_callbacks{}, pictures);
             sc_job *running = created.get();
             running->thread = create_thread([running] { running->run(); }); // 16 MB stack, which the engine needs
             *job = created.release();

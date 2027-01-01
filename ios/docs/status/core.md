@@ -11,8 +11,7 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - Remembering the selected presets between launches, which the app lane asked for
-- Pictures of the plate in G-code and 3MF files, which PLAN.md lists for M1. The app draws them, so this needs the contract.
-- Later contract versions: more preview colours, which settings are enabled (`ConfigManipulation`), load progress
+- The app lane's wishes, in its order: reading the settings of a 3MF project, saving user presets, which settings are enabled (`ConfigManipulation`), more preview colours, load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 - C0.4 on a real iPhone: postponed, the owner asked to slice in the simulator for now. Memory and time on a device are untested. The app lane has an iPhone 15 Pro set up for development and could measure it there.
 
@@ -32,21 +31,39 @@ Developer: Mikołaj Gałązka
 - **Contract version 4**: moving, rotating and scaling an object. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlacementRules.swift`).
 - **Contract version 5**: saving the plate as a 3MF project. The desktop release slices such a project, with a tilted and scaled model, nine changed settings and another plate type, to exactly our toolpaths (`compare-desktop.sh`, case "project"). Opening one in the desktop app's window is not checked.
 - **The exit check of M1 passes** in the simulator: `compare-app.sh` runs your UI test with the real core, takes the file behind the share button and compares it with the macOS runner. Identical, 11,377 lines. It also compares a file you exported yourself: `compare-app.sh FILE.gcode MODEL`.
+- **Contract version 6**: pictures of the plate in G-code and 3MF files. Tested with the app's renderer in the simulator, wired up for the test only: a Prusa MK4 file has its four QOI pictures and one PNG, and the desktop release slices a project with a picture. Not checked: a picture on a printer's screen.
 
 ## Known problems
 
-- A new model lands in the middle of the plate, on top of what is there. The desktop app looks for a free place.
-
+- A new model lands in the middle of the plate, on top of what is there. The desktop app looks for a free place. Our app spreads the models itself.
 - Boost.Log uses `__ulock_wait2` and `__ulock_wake`, which are private system calls. App Store review can reject them; build Boost without them before the first upload.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
 
+**Contract version 6: pictures of the plate**, in `LiveEngine` and `MockEngine`. Your side is three small changes in `Workspace`. I tried them and took them out again:
+
+```swift
+/// Draws the models as they stand now.
+private var pictureSource: PictureSource? {
+    guard let graphics = Graphics.shared else { return nil }
+    let meshes = models.compactMap { model in model.geometry.map { PlacedMesh($0, transform: model.transform) } }
+    let renderer = graphics.renderer, queue = graphics.queue
+    return { renderer.picture(of: meshes, width: $0, height: $1, queue: queue)?.rgba }
+}
+```
+
+- Then `engine.slice(project, pictures: pictureSource) { … }` and `engine.exportProject(project, to: file, pictures: pictureSource)`. Without `pictures` both work as before, so nothing breaks until you do it.
+- The core asks when the slice starts, not when it writes the G-code. So the app is still in the foreground and has the GPU.
+- The view from the front is the only one needed now. Projects get 512 x 512, and the core makes the small one. G-code gets the sizes in the printer's setting "thumbnails".
+- **G-code for Bambu Lab's printers has no picture**, as in the desktop app. They read it from a sliced 3MF (`.gcode.3mf`), which comes with printing. That file will also need the whole plate from above, and the same view with each object in its own flat colour. Nothing to do yet.
+- A wrong value for "thumbnails" is refused with `.validationError` when it is set.
+- `compare-app.sh` ignores the pictures, so it still works for printers that have them.
+
 **Contract version 5: saving a 3MF project**: `exportProject(_:to:)` in `LiveEngine` and `MockEngine`.
 
 - It saves the objects as they stand, the presets with all changed settings, and the plate type. You choose the file name; it should end in ".3mf".
 - Opening such a file with `addFile` reads only the objects and puts them in the middle again. Reading the settings is M2.
-- The file has no picture of the plate yet.
 - The mock writes a short text, not a real 3MF.
 
 **Contract version 4: moving, rotating and scaling**, in `LiveEngine` and `MockEngine`:

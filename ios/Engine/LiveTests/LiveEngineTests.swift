@@ -72,6 +72,10 @@ import Testing
         try await checkProjectExportRules(engine())
     }
 
+    @Test func picturesFollowTheContract() async throws {
+        try await checkPictureRules(engine())
+    }
+
     @Test func anExportedProjectOpensAgain() async throws {
         let engine = try await engine()
         let project = try await project("cube-20mm.stl", in: engine)

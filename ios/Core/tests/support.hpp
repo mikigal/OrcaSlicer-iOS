@@ -81,7 +81,7 @@ struct Project
 // Starts a slice and records what the callbacks say.
 struct Slice
 {
-    explicit Slice(Project &project);
+    explicit Slice(Project &project, const sc_picture_source *pictures = nullptr);
     ~Slice();
 
     sc_status      wait(); // takes the result
