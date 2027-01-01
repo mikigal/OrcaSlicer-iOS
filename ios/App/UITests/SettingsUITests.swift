@@ -104,6 +104,11 @@ final class SettingsUITests: AppUITestCase {
         element(AccessibilityID.About.license).tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'GNU AFFERO GENERAL PUBLIC LICENSE'")).firstMatch.waitForExistence(timeout: 5))
         capture("about-license")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        element(AccessibilityID.About.thirdParty).tap()
+        assertVisible(AccessibilityID.About.thirdPartyList)
+        capture("about-third-party")
+        try auditAccessibility()
     }
 
     func testSearch() {

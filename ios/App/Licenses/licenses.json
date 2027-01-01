@@ -1,0 +1,373 @@
+[
+ {
+  "name": "ADMesh",
+  "version": null,
+  "license": "GPL-2.0-or-later",
+  "copyright": "Copyright (C) 1995, 1996 Anthony D. Martin; Copyright (C) 2013, 2014 several contributors, see AUTHORS",
+  "text": "admesh.txt"
+ },
+ {
+  "name": "Anti-Grain Geometry",
+  "version": "2.4",
+  "license": "BSD-3-Clause",
+  "copyright": "Copyright (C) 2002-2005 Maxim Shemanarev (McSeem)",
+  "text": "anti-grain-geometry.txt"
+ },
+ {
+  "name": "Assimp",
+  "version": "5.4.3",
+  "license": "BSD-3-Clause",
+  "copyright": "Copyright (c) 2006-2024, assimp team",
+  "text": "assimp.txt"
+ },
+ {
+  "name": "Bison parser skeleton",
+  "version": "3.7.4",
+  "license": "GPL-3.0-or-later WITH Bison-exception-2.2",
+  "copyright": "Copyright (C) 2002-2015, 2018-2020 Free Software Foundation, Inc.",
+  "text": "bison-parser-skeleton.txt"
+ },
+ {
+  "name": "Boost",
+  "version": "1.84.0",
+  "license": "BSL-1.0",
+  "copyright": "Many authors, named in each file (among others Joel de Guzman, Hartmut Kaiser, Andrey Semashev, Aleksey Gurtovoy, Eric Niebler, Christopher M. Kohlhoff, Artyom Beilis, Beman Dawes, John Maddock, Barend Gehrels)",
+  "text": "boost.txt"
+ },
+ {
+  "name": "CDT",
+  "version": null,
+  "license": "MPL-2.0",
+  "copyright": "No copyright line in the files; project github.com/artem-ogre/CDT",
+  "text": "cdt.txt"
+ },
+ {
+  "name": "cereal",
+  "version": "1.3.0",
+  "license": "BSD-3-Clause",
+  "copyright": "Copyright (c) 2014, Randolph Voorhies, Shane Grant",
+  "text": "cereal.txt"
+ },
+ {
+  "name": "CGAL",
+  "version": "6.2.1",
+  "license": "GPL-3.0-or-later AND LGPL-3.0-or-later",
+  "copyright": "Copyright (c) 1995-2026 (years differ per file) GeometryFactory (France), INRIA Sophia-Antipolis (France), Max-Planck-Institute Saarbruecken (Germany), ETH Zurich (Switzerland), Utrecht University (The Netherlands), Tel-Aviv University (Israel) and others named in the files",
+  "text": "cgal.txt"
+ },
+ {
+  "name": "Clipper",
+  "version": "6.2.9 (excerpt)",
+  "license": "BSL-1.0",
+  "copyright": "Copyright Angus Johnson 2010-2015",
+  "text": "clipper.txt"
+ },
+ {
+  "name": "Clipper2",
+  "version": "2.0.1",
+  "license": "BSL-1.0",
+  "copyright": "Copyright Angus Johnson 2010-2025 (years differ per file)",
+  "text": "clipper2.txt"
+ },
+ {
+  "name": "CuraEngine",
+  "version": null,
+  "license": "AGPL-3.0-or-later",
+  "copyright": "Copyright (c) 2018-2023 Ultimaker B.V. / UltiMaker; Copyright (c) 2016 Scott Lenser; tree supports by Thomas Rahm",
+  "text": "curaengine.txt"
+ },
+ {
+  "name": "Delabella",
+  "version": null,
+  "license": "MIT",
+  "copyright": "Copyright (C) 2018 GUMIX - Marcin Sokalski",
+  "text": "delabella.txt"
+ },
+ {
+  "name": "Draco",
+  "version": "1.5.7",
+  "license": "Apache-2.0",
+  "copyright": "Copyright 2016-2018 The Draco Authors (Google Inc. and other contributors)",
+  "text": "draco.txt"
+ },
+ {
+  "name": "Eigen",
+  "version": "5.0.1",
+  "license": "MPL-2.0",
+  "copyright": "Copyright (C) 2006-2025 (years differ per file) Gael Guennebaud, Benoit Jacob, Désiré Nuentsa-Wakam, Jitse Niesen and others named in the files",
+  "text": "eigen.txt"
+ },
+ {
+  "name": "Expat",
+  "version": "2.10.0",
+  "license": "MIT",
+  "copyright": "Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers",
+  "text": "expat.txt"
+ },
+ {
+  "name": "Fast Envelope",
+  "version": null,
+  "license": "MIT",
+  "copyright": "Copyright (c) 2019 Bolun Wang, Teseo Schneider, Yixin Hu, Marco Attene, and Daniele Panozzo",
+  "text": "fast-envelope.txt"
+ },
+ {
+  "name": "fast_float",
+  "version": "2.0.0 (commit fe1ce58)",
+  "license": "MIT",
+  "copyright": "Daniel Lemire, João Paulo Magalhaes and contributors (the file has no \"Copyright\" line)",
+  "text": "fast-float.txt"
+ },
+ {
+  "name": "FilamentMixer",
+  "version": null,
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Justin Hayes",
+  "text": "filamentmixer.txt"
+ },
+ {
+  "name": "flex",
+  "version": "2.6.4",
+  "license": "BSD-3-Clause-flex",
+  "copyright": "Copyright (c) 1993 The Regents of the University of California; derived from software contributed by Kent Williams and Tom Epperly",
+  "text": "flex.txt"
+ },
+ {
+  "name": "glu-libtess",
+  "version": "Mesa GLU, commit 0bf42e41 (2016-06-10)",
+  "license": "SGI-B-2.0",
+  "copyright": "Copyright (C) 1991-2000 Silicon Graphics, Inc.; author Eric Veach",
+  "text": "glu-libtess.txt"
+ },
+ {
+  "name": "GMP",
+  "version": "6.3.0",
+  "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+  "copyright": "Copyright 1991, 1993-1997, 1999-2016, 2020, 2021 Free Software Foundation, Inc. (years differ per file)",
+  "text": "gmp.txt"
+ },
+ {
+  "name": "irrXML",
+  "version": "1.2 (only the number parser)",
+  "license": "Zlib",
+  "copyright": "Copyright (C) 2002-2007 Nikolaus Gebhardt",
+  "text": "irrxml.txt"
+ },
+ {
+  "name": "JSON for Modern C++",
+  "version": "3.10.4",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2013-2019 Niels Lohmann; Copyright (c) 2009 Florian Loitsch (Grisu2, to_chars.hpp); Copyright (c) 2008-2009 Bjoern Hoehrmann (UTF-8 decoder, serializer.hpp)",
+  "text": "json-for-modern-c.txt"
+ },
+ {
+  "name": "libigl",
+  "version": "2.6.0 (commit 40e7900)",
+  "license": "MPL-2.0",
+  "copyright": "Copyright (C) 2013-2024 Alec Jacobson, Qingnan Zhou, Daniele Panozzo, Jérémie Dumas, Marc Alexa and others named in the files",
+  "text": "libigl.txt"
+ },
+ {
+  "name": "libjpeg-turbo",
+  "version": "3.2.0",
+  "license": "IJG AND BSD-3-Clause AND Zlib",
+  "copyright": "Copyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding (IJG); Copyright (C) 2009-2026 D. R. Commander; Copyright (C) 2020-2021 Arm Limited; Copyright 2009 Pierre Ossman for Cendio AB; and others named in the files",
+  "text": "libjpeg-turbo.txt"
+ },
+ {
+  "name": "libnest2d",
+  "version": null,
+  "license": "LGPL-3.0-only",
+  "copyright": "Copyright (C) Tamás Mészáros (only in tools/benchmark.h)",
+  "text": "libnest2d.txt"
+ },
+ {
+  "name": "libnoise",
+  "version": "1.0 (tag of Orca-deps-libnoise)",
+  "license": "LGPL-2.1-or-later",
+  "copyright": "Copyright (C) 2003, 2004 Jason Bevins",
+  "text": "libnoise.txt"
+ },
+ {
+  "name": "libpng",
+  "version": "1.6.59",
+  "license": "libpng-2.0",
+  "copyright": "Copyright (c) 1995-2026 The PNG Reference Library Authors; Copyright (c) 2018-2026 Cosmin Truta; Copyright (c) 1998-2018 Glenn Randers-Pehrson; Copyright (c) 1996-1997 Andreas Dilger; Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.",
+  "text": "libpng.txt"
+ },
+ {
+  "name": "Math-PlanePath",
+  "version": "122 (Hilbert curve tables)",
+  "license": "GPL-3.0-or-later",
+  "copyright": "Copyright 2010, 2011, 2012, 2013, 2014, 2015 Kevin Ryde",
+  "text": "math-planepath.txt"
+ },
+ {
+  "name": "MathGeoLib",
+  "version": null,
+  "license": "Apache-2.0",
+  "copyright": "Copyright Jukka Jylänki",
+  "text": "mathgeolib.txt"
+ },
+ {
+  "name": "MaxFlow",
+  "version": "2.21",
+  "license": "GPL-3.0-or-later",
+  "copyright": "Copyright (c) 2001 Yuri Boykov; Copyright UCL Business PLC; Yuri Boykov and Vladimir Kolmogorov",
+  "text": "maxflow.txt"
+ },
+ {
+  "name": "MCUT",
+  "version": "1.2.0",
+  "license": "GPL-3.0-or-later",
+  "copyright": "Copyright (c) 2021-2022 Floyd M. Chitalu",
+  "text": "mcut.txt"
+ },
+ {
+  "name": "miniz",
+  "version": "2.1.0",
+  "license": "MIT",
+  "copyright": "Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC",
+  "text": "miniz.txt"
+ },
+ {
+  "name": "MPFR",
+  "version": "4.2.2",
+  "license": "LGPL-3.0-or-later",
+  "copyright": "Copyright 1999-2025 Free Software Foundation, Inc. Contributed by the Pascaline and Caramba projects, INRIA.",
+  "text": "mpfr.txt"
+ },
+ {
+  "name": "NanoSVG",
+  "version": null,
+  "license": "Zlib",
+  "copyright": "Copyright (c) 2013-14 Mikko Mononen; SVG parser based on Anti-Grain Geometry 2.4, Copyright (C) 2002-2004 Maxim Shemanarev",
+  "text": "nanosvg.txt"
+ },
+ {
+  "name": "Nyffenegger base64",
+  "version": null,
+  "license": "Zlib",
+  "copyright": "Copyright (C) 2004-2008 Rene Nyffenegger",
+  "text": "nyffenegger-base64.txt"
+ },
+ {
+  "name": "oneTBB",
+  "version": "2021.5.0",
+  "license": "Apache-2.0",
+  "copyright": "Copyright (c) 2005-2021 Intel Corporation",
+  "text": "onetbb.txt"
+ },
+ {
+  "name": "Open CASCADE Technology",
+  "version": "8.0.1",
+  "license": "LGPL-2.1-only WITH OCCT-exception-1.0",
+  "copyright": "Copyright (c) 1999-2026 OPEN CASCADE SAS (years differ per file); Copyright (c) 1990-1999 Matra Datavision; original Message_* implementation Copyright (c) RINA S.p.A.",
+  "text": "open-cascade-technology.txt"
+ },
+ {
+  "name": "Qhull",
+  "version": "8.0.2 (2020.2)",
+  "license": "Qhull",
+  "copyright": "Copyright (c) 1993-2020 C.B. Barber; Copyright (c) 1993-2020 The Geometry Center, University of Minnesota",
+  "text": "qhull.txt"
+ },
+ {
+  "name": "QOI",
+  "version": null,
+  "license": "MIT",
+  "copyright": "Copyright (c) 2021 Dominic Szablewski",
+  "text": "qoi.txt"
+ },
+ {
+  "name": "RapidJSON",
+  "version": "1.1.0",
+  "license": "MIT",
+  "copyright": "Copyright (C) 2015 THL A29 Limited, a Tencent company, and Milo Yip",
+  "text": "rapidjson.txt"
+ },
+ {
+  "name": "semver.c",
+  "version": "0.2.0",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2015-2017 Tomas Aparicio",
+  "text": "semver-c.txt"
+ },
+ {
+  "name": "SGI STL red-black tree",
+  "version": null,
+  "license": "LicenseRef-HP-SGI-STL",
+  "copyright": "Copyright (c) 1996,1997 Silicon Graphics Computer Systems, Inc.; Copyright (c) 1994 Hewlett-Packard Company",
+  "text": "sgi-stl-red-black-tree.txt"
+ },
+ {
+  "name": "shared_ptr (SRombauts)",
+  "version": null,
+  "license": "MIT",
+  "copyright": "Copyright (c) 2014-2019 Sebastien Rombauts",
+  "text": "shared-ptr-srombauts.txt"
+ },
+ {
+  "name": "Shewchuk predicates",
+  "version": "1996-05-18, as changed by Cinolib",
+  "license": "LicenseRef-public-domain",
+  "copyright": "Placed in the public domain by Jonathan Richard Shewchuk",
+  "text": "shewchuk-predicates.txt"
+ },
+ {
+  "name": "Small-Area-Flow-Comp",
+  "version": null,
+  "license": "GPL-3.0-only",
+  "copyright": "Alexander Þór (Alexander-T-Moss)",
+  "text": "small-area-flow-comp.txt"
+ },
+ {
+  "name": "stb_truetype",
+  "version": "1.20 (modified copy from Dear ImGui)",
+  "license": "MIT OR Unlicense",
+  "copyright": "Copyright (c) 2017 Sean Barrett",
+  "text": "stb-truetype.txt"
+ },
+ {
+  "name": "strtod (David M. Gay)",
+  "version": "netlib, 2017-12-16",
+  "license": "dtoa",
+  "copyright": "Copyright (c) 1991, 2000, 2001 by Lucent Technologies; author David M. Gay",
+  "text": "strtod-david-m-gay.txt"
+ },
+ {
+  "name": "SuperFastHash",
+  "version": null,
+  "license": "LGPL-2.1-only",
+  "copyright": "Copyright 2004-2008 by Paul Hsieh",
+  "text": "superfasthash.txt"
+ },
+ {
+  "name": "Unicode ConvertUTF",
+  "version": "2001-2004",
+  "license": "LicenseRef-Unicode-ConvertUTF",
+  "copyright": "Copyright (c) 2001-2004 Unicode, Inc.",
+  "text": "unicode-convertutf.txt"
+ },
+ {
+  "name": "unordered_dense",
+  "version": "4.5.0",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2022-2024 Martin Leitner-Ankerl",
+  "text": "unordered-dense.txt"
+ },
+ {
+  "name": "UTF8-CPP",
+  "version": null,
+  "license": "BSL-1.0",
+  "copyright": "Copyright 2006-2018 Nemanja Trifunovic (years differ per file)",
+  "text": "utf8-cpp.txt"
+ },
+ {
+  "name": "visvalingam_simplify",
+  "version": null,
+  "license": "BSD-2-Clause-Views",
+  "copyright": "Copyright (c) 2013, Mathieu Courtemanche",
+  "text": "visvalingam-simplify.txt"
+ }
+]

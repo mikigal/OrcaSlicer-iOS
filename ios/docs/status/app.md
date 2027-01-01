@@ -22,10 +22,13 @@ Developer: Maciej Kwiatkowski
 - A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
 - M4, early: undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
-- M6, early: an About screen with version, licence text, source link and credits. Still to do before the first release: the licence texts of all libraries.
+- M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
 - M2 so far: search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane
+
+- **Licences:** `ios/docs/THIRD_PARTY.md` lists what is in the app. When you add a dependency, please add its licence to `ios/App/Licenses` and tell me. OpenCV and NLopt are linked but not pulled in yet; they will be as soon as arranging is used. MCUT prints at run time that it may not be sold without a license, although its GPL option allows it.
+- **A number that is not finite in a model file**, for example an infinite coordinate in an STL, probably makes `sc_project_objects_json` write `null` for the size, which the app cannot read. Please refuse such files in `sc_project_add_file`. Found by reading the code, not tried.
 
 Contract version 2 fits well, thank you. The settings screens use it and the parser of `PrintConfig.cpp` is gone.
 

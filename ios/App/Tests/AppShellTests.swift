@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SlicerApp
 
@@ -13,6 +14,15 @@ struct AppShellTests {
         #expect(LaunchOptions(arguments: ["SlicerApp", "-screen"]).tab == .plate)
         #expect(LaunchOptions(arguments: ["SlicerApp"]).colorScheme == nil)
         #expect(LaunchOptions(arguments: ["SlicerApp", "-appearance", "dark"]).colorScheme == .dark)
+    }
+
+    @MainActor @Test func everyThirdPartyLicenseHasItsText() throws {
+        #expect(ThirdParty.all.count > 50)
+        #expect(Set(ThirdParty.all.map(\.name)).count == ThirdParty.all.count)
+        for item in ThirdParty.all {
+            let text = try String(contentsOf: try #require(item.file), encoding: .utf8)
+            #expect(text.count > 100 && !item.copyright.isEmpty && !item.license.isEmpty, "\(item.name)")
+        }
     }
 
     @Test func accessibilityIdentifiersAreUnique() {

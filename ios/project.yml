@@ -38,6 +38,9 @@ targets:
       # Shown in the app: the licence has to come with every copy.
       - path: ../LICENSE.txt
         buildPhase: resources
+      - path: App/Licenses
+        type: folder
+        buildPhase: resources
       # layout.json, written by ios/scripts/app/extract_settings.py before XcodeGen runs.
       - path: build/Generated/Settings
         type: folder

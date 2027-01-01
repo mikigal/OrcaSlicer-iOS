@@ -87,6 +87,8 @@ nonisolated enum AccessibilityID {
         static let screen = "about.screen"
         static let license = "about.license"
         static let licenseText = "about.license.text"
+        static let thirdParty = "about.thirdParty"
+        static let thirdPartyList = "about.thirdParty.list"
         static let source = "about.source"
     }
 
