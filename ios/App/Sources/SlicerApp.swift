@@ -4,8 +4,19 @@ import SwiftUI
 struct SlicerApp: App {
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .preferredColorScheme(LaunchOptions.current.colorScheme)
+            content.preferredColorScheme(LaunchOptions.current.colorScheme)
         }
+    }
+
+    @ViewBuilder private var content: some View {
+        #if DEBUG
+        if LaunchOptions.current.showsToolpathBenchmark {
+            ToolpathBenchmarkScreen()
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
     }
 }

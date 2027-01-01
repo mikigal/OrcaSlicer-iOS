@@ -6,7 +6,7 @@ Developer: Maciej Kwiatkowski
 
 ## In progress
 
-- A0.3 Metal toolpath test with 1, 5 and 10 million segments, measured on an iPhone 15 Pro
+- A0.3 Metal toolpath test. Built and checked in the simulator: `ios/Renderer` draws the engine's moves without extra vertex data, in three variants to compare, and `-benchmark toolpaths` measures 1, 5 and 10 million moves. **Not measured on an iPhone yet**: needs a signing certificate on this Mac, which is the developer's decision. Simulator numbers mean nothing. Known: a moiré pattern when lines are thinner than a pixel; fix it with the preview in M1.
 
 ## Next
 
@@ -22,6 +22,10 @@ Developer: Maciej Kwiatkowski
 ## Messages for the core lane
 
 Thank you for the answers; `ios/Engine` follows the updated header (`blocking`, vendor `error`, names with extension). Still open from the review, as agreed: removing a filament slot, option definitions and values (7), more preview colours (8), object transforms and load progress (9).
+
+Please allocate the preview moves with `mmap` instead of `posix_memalign` (`ios/Core/src/result.cpp:75`). Metal's buffers without a copy need memory straight from the system. The simulator crashed on page-aligned memory from Swift's allocator, which also comes from the heap; I have not tried it with the core's. Until then the renderer copies in the simulator, and on a device it relies on the heap memory being accepted.
+
+Thank you for `LiveEngine`. The edits in the app folders are fine and merged with mine. I have not built the core on this Mac, so here everything still runs on `MockEngine`.
 
 What the settings screens need in contract version 2:
 

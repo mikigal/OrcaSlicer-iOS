@@ -41,6 +41,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: SlicerEngine
+      - target: SlicerRenderer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -92,6 +93,40 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
 
+  # Metal drawing of toolpaths, later also of the plate.
+  SlicerRenderer:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Renderer/Sources
+        excludes: ["*.txt"]
+      # Copied as text and compiled on the device, so that nobody needs Xcode's separate Metal toolchain yet. Xcode
+      # would compile a file that ends in .metal even here.
+      - path: Renderer/Sources/Toolpaths.metal.txt
+        buildPhase: resources
+    dependencies:
+      - target: SlicerEngine
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).renderer
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
+
+  SlicerRendererTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Renderer/Tests
+    dependencies:
+      - target: SlicerRenderer
+      - target: SlicerEngine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).renderer.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
+
   SlicerAppTests:
     type: bundle.unit-test
     platform: iOS
@@ -133,6 +168,8 @@ schemes:
       config: Debug
       targets:
         - name: SlicerEngineTests
+          parallelizable: false
+        - name: SlicerRendererTests
           parallelizable: false
         - name: SlicerAppTests
           parallelizable: false

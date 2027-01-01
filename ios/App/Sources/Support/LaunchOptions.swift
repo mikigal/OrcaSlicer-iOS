@@ -7,12 +7,14 @@ import SwiftUI
 ///     -appearance light|dark
 ///     -settings-page ID         a page of layout.json, for example process.quality; use with -screen settings
 ///     -settings-mode simple|advanced|expert|develop
+///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app (spike A0.3)
 struct LaunchOptions {
     var tab: AppTab = .plate
     /// nil follows the system.
     var colorScheme: ColorScheme?
     var settingsPage: String?
     var settingsMode: SettingsMode?
+    var showsToolpathBenchmark = false
 
     static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
 
@@ -30,6 +32,7 @@ struct LaunchOptions {
             guard let mode = SettingsMode(rawValue: mode) else { fatalError("Unknown settings mode: \(mode)") }
             settingsMode = mode
         }
+        showsToolpathBenchmark = Self.value(of: "-benchmark", in: arguments) == "toolpaths"
         switch Self.value(of: "-appearance", in: arguments) {
         case nil: break
         case "light": colorScheme = .light

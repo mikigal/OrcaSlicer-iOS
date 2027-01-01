@@ -17,6 +17,10 @@ nonisolated enum AccessibilityID {
         static let emptyState = "preview.emptyState"
     }
 
+    enum Benchmark {
+        static let status = "benchmark.status"
+    }
+
     enum Settings {
         static let screen = "settings.screen"
         static let list = "settings.list"
