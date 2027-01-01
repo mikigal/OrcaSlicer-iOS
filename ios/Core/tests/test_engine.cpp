@@ -108,7 +108,7 @@ TEST_CASE("Choosing a printer brings its recommended presets", "[presets]")
 
     CHECK(engine.selection() == json({{"printer", X1C}, {"process", "0.20mm Standard @BBL X1C"}, {"filaments", {X1C_PLA}}}));
 
-    const json plate = engine.json([&](char **out, sc_error *e) { return sc_plate_json(engine.handle, out, e); });
+    const json plate = engine.plate();
     CHECK(plate["shape"] == json::parse("[[0,0],[256,0],[256,256],[0,256]]"));
     CHECK(plate["exclude"].size() == 4);
     CHECK(plate["height"] == 250);
@@ -143,4 +143,71 @@ TEST_CASE("Filament slots", "[presets]")
     CHECK(engine.selection()["filaments"] == json({X1C_PLA, X1C_PETG}));
     REQUIRE(engine.select(SC_PRESET_FILAMENT, X1C_PETG, 0) == SC_OK);
     CHECK(engine.selection()["filaments"] == json({X1C_PETG, X1C_PETG}));
+}
+
+// The plate type in the printer's plate and in the G-code must be the same.
+static std::string used_plate_type(Engine &engine)
+{
+    const std::string type = engine.plate()["type"];
+    CHECK(used_setting(slice_cube(engine), "curr_bed_type") == type);
+    return type;
+}
+
+TEST_CASE("Choosing the plate type", "[plate]")
+{
+    static constexpr const char *A1_MINI = "Bambu Lab A1 mini 0.4 nozzle";
+
+    Engine     engine;
+    const auto select = [&engine](const char *type) { return sc_plate_type_select(engine.handle, type, engine.error.out()); };
+    const json plate  = engine.plate();
+    CHECK(plate["type"] == "Cool Plate"); // the desktop app's default
+    CHECK(plate["types"].size() == 6);
+    CHECK(plate["types"][0] == json({{"type", "Cool Plate"}, {"label", "Smooth Cool Plate"}}));
+
+    // PETG does not fit the default.
+    REQUIRE(engine.select(SC_PRESET_FILAMENT, X1C_PETG) == SC_OK);
+    {
+        Project project(engine, {model("20mm_cube.obj")});
+        Slice   slice(project);
+        CHECK(slice.wait() == SC_VALIDATION_ERROR);
+        CHECK(engine.error.message().find("Cool Plate") != std::string::npos);
+    }
+    REQUIRE(select("Textured PEI Plate") == SC_OK);
+    CHECK(used_plate_type(engine) == "Textured PEI Plate");
+
+    for (const char *wrong : {"", "Default Plate", "Smooth Cool Plate", "Glass"})
+        CHECK(select(wrong) == SC_INVALID_ARGUMENT);
+    CHECK(select(nullptr) == SC_INVALID_ARGUMENT);
+    CHECK(engine.plate()["type"] == "Textured PEI Plate");
+
+    // Each printer keeps its own, also when presets are installed or settings change.
+    REQUIRE(engine.select(SC_PRESET_PRINTER, A1_MINI) == SC_OK);
+    CHECK(used_plate_type(engine) == "High Temp Plate");
+    REQUIRE(sc_vendor_install(engine.handle, "BBL", engine.error.out()) == SC_OK);
+    CHECK(used_plate_type(engine) == "High Temp Plate");
+    REQUIRE(engine.select(SC_PRESET_PRINTER, X1C) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_PRINTER, "printable_height", "200") == SC_OK);
+    REQUIRE(sc_vendor_install(engine.handle, "BBL", engine.error.out()) == SC_OK);
+    CHECK(used_plate_type(engine) == "Textured PEI Plate");
+}
+
+TEST_CASE("Printers without a choice of plate type", "[plate]")
+{
+    Engine engine(nullptr);
+    CHECK(sc_plate_type_select(engine.handle, "Cool Plate", engine.error.out()) == SC_PRESET_ERROR); // no printer
+    REQUIRE(sc_vendor_install(engine.handle, "Voron", engine.error.out()) == SC_OK);
+    REQUIRE(engine.select(SC_PRESET_PRINTER, "Voron 2.4 350 0.4 nozzle") == SC_OK);
+    CHECK(engine.plate()["types"] == json::array());
+    CHECK(used_plate_type(engine) == "High Temp Plate");
+    CHECK(sc_plate_type_select(engine.handle, "Cool Plate", engine.error.out()) == SC_INVALID_ARGUMENT);
+
+    // Two printer settings decide about it.
+    REQUIRE(engine.set(SC_PRESET_PRINTER, "default_bed_type", "Engineering Plate") == SC_OK);
+    CHECK(engine.plate()["type"] == "Engineering Plate");
+    REQUIRE(engine.set(SC_PRESET_PRINTER, "support_multi_bed_types", "1") == SC_OK);
+    CHECK(engine.plate()["types"].size() == 6);
+    REQUIRE(sc_plate_type_select(engine.handle, "Cool Plate", engine.error.out()) == SC_OK);
+    CHECK(used_plate_type(engine) == "Cool Plate");
+    REQUIRE(engine.reset(SC_PRESET_PRINTER) == SC_OK);
+    CHECK(engine.plate()["type"] == "High Temp Plate");
 }

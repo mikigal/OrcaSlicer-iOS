@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 2)
+        #expect(SC_CONTRACT_VERSION == 3)
     }
 
     @Test func statusesMapBothWays() {
@@ -94,6 +94,8 @@ struct ContractTests {
         #expect(plate.bounds.max == PlatePoint(x: 256, y: 256))
         #expect(plate.exclude.count == 4)
         #expect(plate.height == 250)
+        #expect(plate.type == "Cool Plate")
+        #expect(plate.types.map(\.label) == ["Smooth Cool Plate", "Textured PEI Plate"])
     }
 
     @Test func objectsDecode() throws {

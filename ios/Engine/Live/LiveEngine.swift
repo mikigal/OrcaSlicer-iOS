@@ -86,6 +86,11 @@ public actor LiveEngine: SlicerEngine {
         return try decode(BuildPlate.self, "sc_plate_json") { sc_plate_json(engine, $0, $1) }
     }
 
+    public func selectPlateType(_ id: PlateType.ID) throws(EngineError) {
+        let engine = try engine()
+        try check { sc_plate_type_select(engine, id, $0) }
+    }
+
     private func cSlot(_ slot: Int) throws(EngineError) -> Int32 {
         guard let slot = Int32(exactly: slot) else {
             throw EngineError(.invalidArgument, "Slot \(slot) does not exist.")

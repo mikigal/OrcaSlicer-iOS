@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 2
+#define SC_CONTRACT_VERSION 3
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -107,8 +107,16 @@ sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error);
 sc_status sc_selection_json(sc_engine *engine, char **json, sc_error *error);
 
 // The build plate of the selected printer, in plate coordinates:
-// {"shape": [[0, 0], [256, 0], [256, 256], [0, 256]], "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]], "height": 250}
+// {"shape": [[0, 0], [256, 0], [256, 256], [0, 256]], "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]], "height": 250,
+//  "type": "Cool Plate", "types": [{"type": "Cool Plate", "label": "Smooth Cool Plate"}]}
+// "type" is the kind of plate on the bed. Filaments have a bed temperature for each. "types" are the kinds to choose
+// from, as in the desktop app. It is empty when the printer has no choice.
 sc_status sc_plate_json(sc_engine *engine, char **json, sc_error *error);
+
+// Chooses one of "types" for the next slices. Until the app ends, each printer keeps its choice.
+// Not every filament fits every type. Slicing tells: it fails with SC_VALIDATION_ERROR on a printer of Bambu Lab, and
+// the result has a warning on others.
+sc_status sc_plate_type_select(sc_engine *engine, const char *type, sc_error *error);
 
 // --- Settings --------------------------------------------------------------------------------------------------------
 

@@ -58,6 +58,10 @@ struct MockEngineTests {
         try await checkSettingsRules(MockEngine(behavior: .instant))
     }
 
+    @Test func plateTypesFollowTheContract() async throws {
+        try await checkPlateTypeRules(MockEngine(behavior: .instant))
+    }
+
     @Test func everyPresetHasItsSettings() async throws {
         let engine = try MockEngine(behavior: .instant)
         let definitions = try await engine.settingDefinitions()
@@ -65,6 +69,7 @@ struct MockEngineTests {
         for vendor in try await engine.vendors() { try await engine.installVendor(id: vendor.id) }
         for printer in try await engine.presets(.printer) {
             try await engine.selectPreset(.printer, slot: 0, name: printer.name)
+            #expect(try await engine.plate().height > 0)
             for kind in PresetKind.allCases {
                 for preset in try await engine.presets(kind) where preset.compatible {
                     try await engine.selectPreset(kind, slot: 0, name: preset.name)

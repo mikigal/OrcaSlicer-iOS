@@ -1,1 +1,3 @@
-{"shape": [[0, 0], [256, 0], [256, 256], [0, 256]], "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]], "height": 250}
+{"shape": [[0, 0], [256, 0], [256, 256], [0, 256]], "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]], "height": 250,
+ "type": "Cool Plate",
+ "types": [{"type": "Cool Plate", "label": "Smooth Cool Plate"}, {"type": "Textured PEI Plate", "label": "Textured PEI Plate"}]}

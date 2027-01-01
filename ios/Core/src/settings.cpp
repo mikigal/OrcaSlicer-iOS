@@ -286,10 +286,12 @@ static void store_change(sc_engine &engine, sc_preset_kind kind, const std::stri
     }
 }
 
-// Filaments and processes can depend on any setting of the printer, and say themselves which printers they fit.
-static void update_compatible(sc_engine &engine)
+// Call after a setting changed. Filaments and processes can depend on any setting of the printer, and say themselves
+// which printers they fit.
+static void update_dependent(sc_engine &engine)
 {
     engine.presets.update_compatible(PresetSelectCompatibleType::Never);
+    core::update_plate_type(engine);
 }
 
 void core::apply_changes(sc_engine &engine)
@@ -306,6 +308,7 @@ void core::apply_changes(sc_engine &engine)
         if (const auto found = changes.find(edited.name); found != changes.end())
             edited.config.apply(found->second);
     }
+    update_plate_type(engine);
 }
 
 core::ChangedFilaments::ChangedFilaments(sc_engine &engine)
@@ -468,7 +471,7 @@ sc_status sc_setting_set(sc_engine *engine, sc_preset_kind kind, int32_t slot, c
                 throw Error(SC_INVALID_ARGUMENT, "The setting \"" + def.opt_key + "\" needs " + std::to_string(needed) + " values.", key);
         }
         store_change(*engine, kind, name, key, std::move(option));
-        update_compatible(*engine);
+        update_dependent(*engine);
     });
 }
 
@@ -485,6 +488,6 @@ sc_status sc_setting_reset(sc_engine *engine, sc_preset_kind kind, int32_t slot,
         for (const std::string &changed : found->second.keys()) // a copy: store_change() removes them
             if (key == nullptr || changed == key)
                 store_change(*engine, kind, name, changed, nullptr);
-        update_compatible(*engine);
+        update_dependent(*engine);
     });
 }

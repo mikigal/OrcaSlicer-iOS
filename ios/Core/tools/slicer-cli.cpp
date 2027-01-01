@@ -17,11 +17,12 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --process NAME    process preset; the printer's default when left out
   --filament NAME   filament preset; repeat it for more slots
   --output FILE     where to write the G-code
+  --plate TYPE      plate type, for example "Textured PEI Plate"; the printer's default when left out
   --set KIND.KEY=VALUE
                     change a setting of the printer, the process or the first filament, for example
                     process.layer_height=0.28 or, for a list, 'filament.nozzle_temperature=["210","210"]'
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
-                    selected presets, or the definitions of all settings
+                    selected presets, the definitions of all settings, or the plate
   --quiet           do not print progress
 )";
 
@@ -96,7 +97,7 @@ struct Progress
 
 int main(int argc, char **argv)
 {
-    std::string              resources, data, vendor, printer, process, output, list;
+    std::string              resources, data, vendor, printer, process, plate, output, list;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
     for (int i = 1; i < argc; ++i) {
@@ -120,6 +121,7 @@ int main(int argc, char **argv)
         else if (option == "--printer") printer = value;
         else if (option == "--process") process = value;
         else if (option == "--filament") filaments.push_back(value);
+        else if (option == "--plate") plate = value;
         else if (option == "--set") changes.push_back(value);
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
@@ -161,9 +163,14 @@ int main(int argc, char **argv)
         check(sc_preset_select(engine, SC_PRESET_FILAMENT, int32_t(slot), filaments[slot].c_str(), &error), error, "Selecting a filament");
     for (const std::string &setting : changes)
         change(engine, setting, error);
+    if (!plate.empty())
+        check(sc_plate_type_select(engine, plate.c_str(), &error), error, "Choosing the plate type");
     if (!list.empty()) {
         if (list == "definitions") {
             check(sc_setting_definitions_json(engine, &json, &error), error, "Reading the definitions");
+            std::puts(take(json).c_str());
+        } else if (list == "plate") {
+            check(sc_plate_json(engine, &json, &error), error, "Reading the plate");
             std::puts(take(json).c_str());
         } else if (list == "settings") {
             std::string all;

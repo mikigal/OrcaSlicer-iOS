@@ -59,10 +59,15 @@ import Testing
         try await checkSettingsRules(engine())
     }
 
+    @Test func plateTypesFollowTheContract() async throws {
+        try await checkPlateTypeRules(engine())
+    }
+
     /// The mock's recording is out of date when this fails: run ios/scripts/core/record_fixture.py.
     @Test func mockHasTheSameSettings() async throws {
         let engine = try await engine(), mock = try MockEngine(behavior: .instant)
         #expect(try await engine.settingDefinitions() == mock.settingDefinitions())
+        #expect(try await engine.plate() == mock.plate())
         for kind in PresetKind.allCases {
             #expect(try await engine.settings(kind, slot: 0) == mock.settings(kind, slot: 0))
         }

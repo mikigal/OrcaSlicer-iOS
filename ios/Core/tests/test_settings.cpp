@@ -16,24 +16,6 @@ static std::map<std::string, json> definitions(Engine &engine)
     return result;
 }
 
-// The settings the engine wrote into the G-code.
-static std::string used(const std::string &gcode, const std::string &key)
-{
-    const std::string line  = "\n; " + key + " = ";
-    const size_t      start = gcode.find(line);
-    return start == std::string::npos ? "" : gcode.substr(start + line.size(), gcode.find('\n', start + 1) - start - line.size());
-}
-
-static std::string slice(Engine &engine)
-{
-    Project project(engine, {model("20mm_cube.obj")});
-    Slice   slice(project);
-    const sc_status status = slice.wait();
-    INFO(engine.error.message());
-    REQUIRE(status == SC_OK);
-    return slice.gcode();
-}
-
 TEST_CASE("Setting definitions", "[settings]")
 {
     Engine     engine;
@@ -202,8 +184,8 @@ TEST_CASE("Changes last as long as their preset is selected", "[settings]")
     CHECK(changed(PROCESS) == 1);
     CHECK(changed(PRINTER) == 1);
     CHECK(changed(FILAMENT) == 1);
-    CHECK(engine.json([&](char **out, sc_error *e) { return sc_plate_json(engine.handle, out, e); })["height"] == 200);
-    CHECK(used(slice(engine), "layer_height") == "0.28");
+    CHECK(engine.plate()["height"] == 200);
+    CHECK(used_setting(slice_cube(engine), "layer_height") == "0.28");
 
     // Another process starts clean, and so does the first one afterwards.
     REQUIRE(engine.select(PROCESS, "0.16mm Optimal @BBL X1C") == SC_OK);
@@ -228,7 +210,7 @@ TEST_CASE("Each filament slot has its own changes", "[settings]")
     CHECK(engine.settings(FILAMENT, 1)["values"]["nozzle_temperature"] == json::array({"231", "231"}));
     CHECK(engine.settings(FILAMENT, 2)["values"]["nozzle_temperature"] == json::array({"205", "205"})); // the same preset as slot 0
 
-    CHECK(used(slice(engine), "nozzle_temperature") == "205,231,205");
+    CHECK(used_setting(slice_cube(engine), "nozzle_temperature") == "205,231,205");
     // Slicing leaves the stored preset alone.
     const json matte = engine.settings(FILAMENT, 1);
     CHECK(matte["changed"]["nozzle_temperature"] != json::array({"231", "231"}));
@@ -236,11 +218,11 @@ TEST_CASE("Each filament slot has its own changes", "[settings]")
     // The changes follow their filament when slots move.
     REQUIRE(sc_filament_remove(engine.handle, 0, engine.error.out()) == SC_OK);
     CHECK(engine.selection()["filaments"] == json({MATTE, X1C_PLA}));
-    CHECK(used(slice(engine), "nozzle_temperature") == "231,205");
+    CHECK(used_setting(slice_cube(engine), "nozzle_temperature") == "231,205");
     REQUIRE(sc_filament_remove(engine.handle, 1, engine.error.out()) == SC_OK);
-    CHECK(used(slice(engine), "nozzle_temperature") == "231");
+    CHECK(used_setting(slice_cube(engine), "nozzle_temperature") == "231");
     REQUIRE(engine.reset(FILAMENT, "nozzle_temperature") == SC_OK);
-    CHECK(used(slice(engine), "nozzle_temperature") == matte["changed"]["nozzle_temperature"][0]);
+    CHECK(used_setting(slice_cube(engine), "nozzle_temperature") == matte["changed"]["nozzle_temperature"][0]);
 
     CHECK(sc_filament_remove(engine.handle, 0, engine.error.out()) == SC_INVALID_ARGUMENT); // the last one
     CHECK(sc_filament_remove(engine.handle, 1, engine.error.out()) == SC_INVALID_ARGUMENT);

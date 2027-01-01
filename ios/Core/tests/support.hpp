@@ -46,6 +46,7 @@ struct Engine
 
     nlohmann::json json(const std::function<sc_status(char **, sc_error *)> &call);
     nlohmann::json selection();
+    nlohmann::json plate();
     sc_status      select(sc_preset_kind kind, const char *name, int32_t slot = 0);
     nlohmann::json settings(sc_preset_kind kind, int32_t slot = 0);
     sc_status      set(sc_preset_kind kind, const std::string &key, const nlohmann::json &value, int32_t slot = 0);
@@ -88,5 +89,10 @@ struct Slice
     std::vector<sc_status>                       finished;
     std::function<void(int32_t)>                 on_progress;
 };
+
+// The G-code of a 20 mm cube. Fails the test when it cannot be sliced.
+std::string slice_cube(Engine &engine);
+// The value of a setting in the block the engine writes at the end of the G-code.
+std::string used_setting(const std::string &gcode, const std::string &key);
 
 std::string read_file(const boost::filesystem::path &path);

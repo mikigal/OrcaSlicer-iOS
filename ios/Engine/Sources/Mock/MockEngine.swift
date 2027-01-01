@@ -40,6 +40,7 @@ public actor MockEngine: SlicerEngine {
     private var installedVendors: Set<String>
     private var selected: PresetFixture.Selection
     private var settings: MockSettings
+    private var plates: [String: BuildPlate] // by printer, with the chosen types
     private var projects: [ProjectID: [MockObject]] = [:]
     private var nextProjectID: UInt64 = 1
     private var nextObjectID: ObjectID = 1
@@ -56,7 +57,9 @@ public actor MockEngine: SlicerEngine {
         } catch {
             throw EngineError(.presetError, "The mock presets are damaged: \(error)")
         }
-        settings = try MockSettings()
+        let recording = try MockRecording.load()
+        settings = MockSettings(recording)
+        plates = Dictionary(uniqueKeysWithValues: recording.plates.map { ($0.printer, $0.plate) })
         self.behavior = behavior
         engineVersion = fixture.engineVersion
         installedVendors = Set(fixture.vendors.filter(\.installed).map(\.id))
@@ -133,7 +136,17 @@ public actor MockEngine: SlicerEngine {
     }
 
     public func plate() throws(EngineError) -> BuildPlate {
-        try ContractJSON.decode(BuildPlate.self, from: plateJSON(), function: "sc_plate_json")
+        guard let plate = plates[selected.printer] else {
+            throw EngineError(.internalError, "The selected printer has no plate.")
+        }
+        return plate
+    }
+
+    public func selectPlateType(_ id: PlateType.ID) throws(EngineError) {
+        guard try plate().types.contains(where: { $0.id == id }) else {
+            throw EngineError(.invalidArgument, "This printer has no plate type \"\(id)\" to choose.")
+        }
+        plates[selected.printer]?.type = id
     }
 
     // MARK: Settings
@@ -239,6 +252,7 @@ public actor MockEngine: SlicerEngine {
             return MockToolpaths.Box(minX: o.x, minY: o.y, sizeX: object.size.x, sizeY: object.size.y, height: object.size.z)
         }
         try validate(boxes, on: plate)
+        try checkFilament(on: plate)
 
         let stages = ["Slicing mesh", "Generating walls", "Generating infill", "Generating support material",
                       "Generating skirt and brim", "Generating G-code"]
@@ -292,6 +306,19 @@ public actor MockEngine: SlicerEngine {
         }
     }
 
+    /// The setting with the bed temperature for each plate type; 0 means that the filament does not fit it.
+    private static let bedTemperatures = [
+        "Cool Plate": "cool_plate_temp", "Engineering Plate": "eng_plate_temp", "High Temp Plate": "hot_plate_temp",
+        "Textured PEI Plate": "textured_plate_temp", "Textured Cool Plate": "textured_cool_plate_temp",
+        "Supertack Plate": "supertack_plate_temp",
+    ]
+
+    private func checkFilament(on plate: BuildPlate) throws(EngineError) {
+        guard !plate.types.isEmpty, let key = Self.bedTemperatures[plate.type],
+              try settings(.filament, slot: 0).values[key]?.texts.first == "0" else { return }
+        throw EngineError(.validationError, "Plate 1: \(plate.type) does not support filament 1")
+    }
+
     // MARK: Contract JSON
 
     private func vendorsJSON() -> String {
@@ -322,13 +349,6 @@ public actor MockEngine: SlicerEngine {
 
     private func selectionJSON() -> String {
         ContractJSON.encode(["printer": selected.printer, "process": selected.process, "filaments": selected.filaments])
-    }
-
-    private func plateJSON() throws(EngineError) -> String {
-        guard let plate = fixture.printers.first(where: { $0.name == selected.printer })?.plate else {
-            throw EngineError(.internalError, "The selected printer has no plate.")
-        }
-        return ContractJSON.encode(["shape": plate.shape, "exclude": plate.exclude, "height": plate.height])
     }
 
     // MARK: Helpers
@@ -420,18 +440,11 @@ private struct PresetFixture: Decodable, Sendable {
         let installed: Bool
     }
 
-    struct Plate: Decodable, Sendable {
-        let shape: [[Double]]
-        let exclude: [[Double]]
-        let height: Double
-    }
-
     struct Printer: Decodable, Sendable, FixturePreset {
         let name: String
         let vendor: String
         let model: String
         let nozzle: String
-        let plate: Plate
         func fits(_ printer: String) -> Bool { true }
     }
 

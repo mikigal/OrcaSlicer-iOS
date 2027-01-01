@@ -58,19 +58,35 @@ public struct PlatePoint: Sendable, Equatable {
     public let y: Double
 }
 
+/// A kind of plate a person can put on the bed. It decides the bed temperature.
+public struct PlateType: Decodable, Sendable, Equatable, Identifiable {
+    /// For `selectPlateType`, for example "Cool Plate".
+    public let id: String
+    /// For people, in English: "Smooth Cool Plate".
+    public let label: String
+
+    enum CodingKeys: String, CodingKey { case id = "type", label }
+}
+
 /// `sc_plate_json`, in plate coordinates.
 public struct BuildPlate: Decodable, Sendable, Equatable {
     public let shape: [PlatePoint]
     public let exclude: [PlatePoint]
     public let height: Double
+    /// The ID of the plate type on the bed.
+    public internal(set) var type: String
+    /// What a person can choose from. Empty when the printer has no choice: show nothing then.
+    public let types: [PlateType]
 
-    enum CodingKeys: String, CodingKey { case shape, exclude, height }
+    enum CodingKeys: String, CodingKey { case shape, exclude, height, type, types }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         shape = try Self.points(c.decode([[Double]].self, forKey: .shape), in: c, key: .shape)
         exclude = try Self.points(c.decodeIfPresent([[Double]].self, forKey: .exclude) ?? [], in: c, key: .exclude)
         height = try c.decode(Double.self, forKey: .height)
+        type = try c.decode(String.self, forKey: .type)
+        types = try c.decode([PlateType].self, forKey: .types)
     }
 
     private static func points(_ pairs: [[Double]], in c: KeyedDecodingContainer<CodingKeys>, key: CodingKeys) throws -> [PlatePoint] {

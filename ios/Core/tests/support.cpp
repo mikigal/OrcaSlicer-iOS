@@ -92,6 +92,11 @@ nlohmann::json Engine::selection()
     return json([this](char **out, sc_error *e) { return sc_selection_json(handle, out, e); });
 }
 
+nlohmann::json Engine::plate()
+{
+    return json([this](char **out, sc_error *e) { return sc_plate_json(handle, out, e); });
+}
+
 sc_status Engine::select(sc_preset_kind kind, const char *name, int32_t slot)
 {
     return sc_preset_select(handle, kind, slot, name, error.out());
@@ -184,4 +189,21 @@ sc_status Engine::set(sc_preset_kind kind, const std::string &key, const nlohman
 sc_status Engine::reset(sc_preset_kind kind, const char *key, int32_t slot)
 {
     return sc_setting_reset(handle, kind, slot, key, error.out());
+}
+
+std::string slice_cube(Engine &engine)
+{
+    Project         project(engine, {model("20mm_cube.obj")});
+    Slice           slice(project);
+    const sc_status status = slice.wait();
+    INFO(engine.error.message());
+    REQUIRE(status == SC_OK);
+    return slice.gcode();
+}
+
+std::string used_setting(const std::string &gcode, const std::string &key)
+{
+    const std::string line  = "\n; " + key + " = ";
+    const size_t      start = gcode.find(line);
+    return start == std::string::npos ? "" : gcode.substr(start + line.size(), gcode.find('\n', start + 1) - start - line.size());
 }

@@ -1,21 +1,34 @@
 import Foundation
 
-/// The settings of MockEngine's presets, recorded from the core by ios/scripts/core/record_fixture.py, and the changes
-/// made to them. Follows the rules of sc_setting_set().
-struct MockSettings {
-    /// JSON documents as the core returned them.
-    private struct Recording: Decodable {
-        let definitions: [SettingDefinition]
-        let printer: [PresetSettings]
-        let filament: [PresetSettings]
-        let process: [PresetSettings]
-
-        static let bundled = Result {
-            guard let url = MockFixtures.url("mock-settings.json") else { throw CocoaError(.fileNoSuchFile) }
-            return try JSONDecoder().decode(Recording.self, from: Data(contentsOf: url))
-        }
+/// JSON documents for MockEngine's presets, as the core returned them to ios/scripts/core/record_fixture.py.
+struct MockRecording: Decodable {
+    struct PrinterPlate: Decodable {
+        let printer: String
+        let plate: BuildPlate
     }
 
+    let definitions: [SettingDefinition]
+    let plates: [PrinterPlate]
+    let printer: [PresetSettings]
+    let filament: [PresetSettings]
+    let process: [PresetSettings]
+
+    private static let bundled = Result {
+        guard let url = MockFixtures.url("mock-settings.json") else { throw CocoaError(.fileNoSuchFile) }
+        return try JSONDecoder().decode(MockRecording.self, from: Data(contentsOf: url))
+    }
+
+    static func load() throws(EngineError) -> MockRecording {
+        do {
+            return try bundled.get()
+        } catch {
+            throw EngineError(.presetError, "The mock settings are missing or damaged: \(error)")
+        }
+    }
+}
+
+/// The settings of MockEngine's presets and the changes made to them. Follows the rules of sc_setting_set().
+struct MockSettings {
     private struct PresetID: Hashable {
         let kind: PresetKind
         let name: String
@@ -25,13 +38,7 @@ struct MockSettings {
     private let stored: [PresetID: PresetSettings]
     private var changes: [PresetID: [String: SettingValue]] = [:]
 
-    init() throws(EngineError) {
-        let recording: Recording
-        do {
-            recording = try Recording.bundled.get()
-        } catch {
-            throw EngineError(.presetError, "The mock settings are missing or damaged: \(error)")
-        }
+    init(_ recording: MockRecording) {
         definitions = recording.definitions
         let all = [(PresetKind.printer, recording.printer), (.filament, recording.filament), (.process, recording.process)]
         stored = Dictionary(uniqueKeysWithValues: all.flatMap { kind, presets in

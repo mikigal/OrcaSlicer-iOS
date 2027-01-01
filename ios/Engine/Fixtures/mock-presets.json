@@ -1,5 +1,5 @@
 {
-  "_comment": "Presets for MockEngine. Names, plates and compatibility are copied from resources/profiles in OrcaSlicer 2.5.5. Keys starting with an underscore and compatible_printers, layer_height and plate are mock-only; MockEngine turns the rest into the JSON of slicer_core.h.",
+  "_comment": "Presets for MockEngine. Names and compatibility are copied from resources/profiles in OrcaSlicer 2.5.5. Keys starting with an underscore and compatible_printers are mock-only; MockEngine turns the rest into the JSON of slicer_core.h.",
   "engine_version": "2.5.5",
   "vendors": [
     { "id": "BBL", "name": "Bambulab", "installed": true },
@@ -7,26 +7,10 @@
     { "id": "Voron", "name": "Voron", "installed": false }
   ],
   "printers": [
-    {
-      "name": "Bambu Lab X1 Carbon 0.4 nozzle", "vendor": "BBL", "model": "Bambu Lab X1 Carbon", "nozzle": "0.4",
-      "plate": {
-        "shape": [[0, 0], [256, 0], [256, 256], [0, 256]],
-        "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]],
-        "height": 250
-      }
-    },
-    {
-      "name": "Bambu Lab A1 mini 0.4 nozzle", "vendor": "BBL", "model": "Bambu Lab A1 mini", "nozzle": "0.4",
-      "plate": { "shape": [[0, 0], [180, 0], [180, 180], [0, 180]], "exclude": [], "height": 180 }
-    },
-    {
-      "name": "Prusa MK4 0.4 nozzle", "vendor": "Prusa", "model": "Prusa MK4", "nozzle": "0.4",
-      "plate": { "shape": [[0, 0], [250, 0], [250, 210], [0, 210]], "exclude": [], "height": 220 }
-    },
-    {
-      "name": "Voron 2.4 350 0.4 nozzle", "vendor": "Voron", "model": "Voron 2.4 350", "nozzle": "0.4",
-      "plate": { "shape": [[0, 0], [350, 0], [350, 350], [0, 350]], "exclude": [], "height": 325 }
-    }
+    { "name": "Bambu Lab X1 Carbon 0.4 nozzle", "vendor": "BBL", "model": "Bambu Lab X1 Carbon", "nozzle": "0.4" },
+    { "name": "Bambu Lab A1 mini 0.4 nozzle", "vendor": "BBL", "model": "Bambu Lab A1 mini", "nozzle": "0.4" },
+    { "name": "Prusa MK4 0.4 nozzle", "vendor": "Prusa", "model": "Prusa MK4", "nozzle": "0.4" },
+    { "name": "Voron 2.4 350 0.4 nozzle", "vendor": "Voron", "model": "Voron 2.4 350", "nozzle": "0.4" }
   ],
   "filaments": [
     { "name": "Bambu PLA Basic @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },

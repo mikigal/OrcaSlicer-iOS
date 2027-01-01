@@ -7,7 +7,7 @@
 #
 # The desktop command line arranges a model about 0.001 mm off the plate's centre, and we put it exactly there. So the
 # desktop app first writes each model as a 3MF, the object is moved to the exact centre, and both slice that file.
-# "A+settings" is the model "A" with changed settings: in the 3MF for the desktop app, and with --set for the core, which
+# "A+settings" is the model "A" with changed settings and another plate type: in the 3MF for the desktop app, and with --set for the core, which
 # reads only the geometry of a 3MF.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
 set -euo pipefail
@@ -21,6 +21,7 @@ printer="Bambu Lab X1 Carbon 0.4 nozzle"
 process="0.20mm Standard @BBL X1C"
 filament="Bambu PLA Basic @BBL X1C"
 cases=(20mm_cube A A+settings extruder_idler frog_legs)
+plate="Textured PEI Plate"
 changes=(
     process.layer_height=0.24 process.wall_loops=3 process.sparse_infill_pattern=gyroid process.sparse_infill_density=22%
     process.enable_support=1 'process.outer_wall_speed=["90","90"]' 'filament.nozzle_temperature=["213","213"]'
@@ -37,6 +38,8 @@ toolpaths() {
 compare() { # case; every run has its own data folder, so they can run side by side and leave the user's alone
     local model="${1%+settings}" work="$out/$1" change for_desktop=() for_core=()
     if [ "$model" != "$1" ]; then
+        for_desktop+=("curr_bed_type=$plate")
+        for_core+=(--plate "$plate")
         for change in "${changes[@]}"; do
             for_desktop+=("${change#*.}")
             for_core+=(--set "$change")

@@ -117,6 +117,38 @@ static void install_filament(sc_engine &engine, Preset &filament)
     engine.app_config.set(AppConfig::SECTION_FILAMENTS, filament.name, "true");
 }
 
+// What the desktop app offers in its sidebar for the selected printer. Empty when it shows nothing.
+static std::vector<BedType> selectable_plate_types(PresetBundle &presets)
+{
+    std::vector<BedType> types;
+    if (!presets.is_bbl_vendor() && !presets.printers.get_edited_preset().config.opt_bool("support_multi_bed_types"))
+        return types;
+    const VendorProfile::PrinterModel *model = PresetUtils::system_printer_model(presets.printers.get_selected_preset());
+    const ConfigOptionDef             &def   = *print_config_def.get("curr_bed_type");
+    for (size_t i = 0; i < def.enum_values.size(); ++i) {
+        // Profiles name the plates a model does not have by their labels.
+        if (model == nullptr || std::find(model->not_support_bed_types.begin(), model->not_support_bed_types.end(),
+                                          def.enum_labels[i]) == model->not_support_bed_types.end())
+            types.push_back(BedType(def.enum_keys_map->at(def.enum_values[i])));
+    }
+    return types;
+}
+
+void core::update_plate_type(sc_engine &engine)
+{
+    PresetBundle              &presets = engine.presets;
+    Preset                    &printer = presets.printers.get_edited_preset();
+    const std::vector<BedType> types   = selectable_plate_types(presets);
+    BedType                    type    = printer.get_default_bed_type(&presets);
+    if (!types.empty()) {
+        if (const auto chosen = engine.plate_types.find(printer.name); chosen != engine.plate_types.end())
+            type = chosen->second;
+        if (std::find(types.begin(), types.end(), type) == types.end())
+            type = types.front();
+    }
+    presets.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(type));
+}
+
 static void select_printer(sc_engine &engine, const std::string &name)
 {
     PresetBundle &presets = engine.presets;
@@ -135,8 +167,7 @@ static void select_printer(sc_engine &engine, const std::string &name)
     const bool first_printer = presets.printers.get_edited_preset().is_default;
     presets.printers.select_preset_by_name(name, true);
 
-    Preset &selected = presets.printers.get_edited_preset();
-    presets.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(selected.get_default_bed_type(&presets)));
+    const Preset &selected = presets.printers.get_edited_preset();
 
     // Start with the presets the printer's vendor recommends. Later the engine looks for the closest match itself.
     const std::string process = selected.config.opt_string("default_print_profile");
@@ -400,6 +431,31 @@ sc_status sc_plate_json(sc_engine *engine, char **out, sc_error *error)
         json exclude = points("bed_exclude_area");
         if (exclude.size() < 3)
             exclude = json::array(); // "0x0" means none
-        *out = core::to_c_json({{"shape", points("printable_area")}, {"exclude", exclude}, {"height", printer.opt_float("printable_height")}});
+        const ConfigOptionDef &def   = *print_config_def.get("curr_bed_type");
+        json                   types = json::array();
+        for (const BedType type : selectable_plate_types(engine->presets))
+            for (size_t i = 0; i < def.enum_values.size(); ++i)
+                if (def.enum_keys_map->at(def.enum_values[i]) == type)
+                    types.push_back({{"type", def.enum_values[i]}, {"label", def.enum_labels[i]}});
+        *out = core::to_c_json({{"shape", points("printable_area")},
+                                {"exclude", exclude},
+                                {"height", printer.opt_float("printable_height")},
+                                {"type", engine->presets.project_config.opt_serialize("curr_bed_type")},
+                                {"types", types}});
+    });
+}
+
+sc_status sc_plate_type_select(sc_engine *engine, const char *type, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, type);
+        require_printer(*engine);
+        const std::vector<BedType> types = selectable_plate_types(engine->presets);
+        const auto                &names = *print_config_def.get("curr_bed_type")->enum_keys_map;
+        const auto                 found = names.find(type);
+        if (found == names.end() || std::find(types.begin(), types.end(), BedType(found->second)) == types.end())
+            throw Error(SC_INVALID_ARGUMENT, "This printer has no plate type \"" + std::string(type) + "\" to choose.");
+        engine->plate_types[engine->presets.printers.get_edited_preset().name] = BedType(found->second);
+        core::update_plate_type(*engine);
     });
 }

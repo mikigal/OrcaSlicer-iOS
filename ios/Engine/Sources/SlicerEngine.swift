@@ -23,6 +23,11 @@ public protocol SlicerEngine: Actor {
     func removeFilament(slot: Int) throws(EngineError)
     func selection() throws(EngineError) -> PresetSelection
     func plate() throws(EngineError) -> BuildPlate
+    /// Chooses one of `plate().types` for the next slices. Until the app ends, each printer keeps its choice.
+    ///
+    /// Not every filament fits every type. Slicing tells: it throws `.validationError` on a printer of Bambu Lab, and
+    /// the summary has a warning on others.
+    func selectPlateType(_ id: PlateType.ID) throws(EngineError)
 
     // Settings
     /// Every setting a person can edit. Does not change while the app runs.

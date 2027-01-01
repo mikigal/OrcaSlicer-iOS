@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Records the settings of MockEngine's presets from the core, after build.sh for macosx:
+"""Records the settings and plates of MockEngine's presets from the core, after build.sh for macosx:
 
     ios/scripts/core/record_fixture.py
 
@@ -21,6 +21,7 @@ CLI = IOS / "build/macosx/core/Core/slicer-cli"
 def main():
     presets = json.loads((FIXTURES / "mock-presets.json").read_text())
     recorded = {"printer": {}, "filament": {}, "process": {}}
+    plates = []
     with tempfile.TemporaryDirectory() as data:
 
         def run(printer, *options):
@@ -33,6 +34,7 @@ def main():
 
         definitions = run(presets["printers"][0], "--list", "definitions")
         for printer in presets["printers"]:
+            plates.append({"printer": printer["name"], "plate": run(printer, "--list", "plate")})
             filaments, processes = ([preset["name"] for preset in presets[kind] if printer["name"] in preset["compatible_printers"]]
                                     for kind in ("filaments", "processes"))
             for filament, process in zip_longest(filaments, processes):
@@ -47,7 +49,7 @@ def main():
         missing = {preset["name"] for preset in presets[names]} - set(recorded[kind])
         if missing:
             sys.exit(f"error: not recorded: {sorted(missing)}")
-    parts = {"definitions": definitions, **{kind: documents.values() for kind, documents in recorded.items()}}
+    parts = {"definitions": definitions, "plates": plates, **{kind: documents.values() for kind, documents in recorded.items()}}
     target = FIXTURES / "mock-settings.json"
     target.write_text("{" + ",\n".join(f'"{name}":{lines(items)}' for name, items in parts.items()) + "}\n")
     print(f"{target.relative_to(IOS.parent)}: {len(definitions)} settings, "
