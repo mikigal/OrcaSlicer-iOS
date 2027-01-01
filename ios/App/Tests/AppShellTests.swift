@@ -7,6 +7,14 @@ struct AppShellTests {
         #expect(AppTab.allCases.map(\.rawValue) == ["plate", "preview", "settings"])
     }
 
+    @MainActor @Test func launchArgumentsChooseTheScreen() {
+        #expect(LaunchOptions(arguments: ["SlicerApp"]).tab == .plate)
+        #expect(LaunchOptions(arguments: ["SlicerApp", "-screen", "settings"]).tab == .settings)
+        #expect(LaunchOptions(arguments: ["SlicerApp", "-screen"]).tab == .plate)
+        #expect(LaunchOptions(arguments: ["SlicerApp"]).colorScheme == nil)
+        #expect(LaunchOptions(arguments: ["SlicerApp", "-appearance", "dark"]).colorScheme == .dark)
+    }
+
     @Test func accessibilityIdentifiersAreUnique() {
         let ids = [
             AccessibilityID.Tab.plate, AccessibilityID.Tab.preview, AccessibilityID.Tab.settings,

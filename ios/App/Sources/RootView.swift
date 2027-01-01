@@ -7,7 +7,7 @@ enum AppTab: String, CaseIterable, Hashable {
 }
 
 struct RootView: View {
-    @State private var selection: AppTab = .plate
+    @State private var selection = LaunchOptions.current.tab
 
     var body: some View {
         TabView(selection: $selection) {

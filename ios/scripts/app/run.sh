@@ -32,14 +32,14 @@ small_flag=()
 
 udid=$(sim_ensure "$SIM_KIND")
 sim_boot "$udid"
-xcrun simctl ui "$udid" appearance "$appearance"
 ((open_window)) && open -a Simulator --args -CurrentDeviceUDID "$udid"
 
 app=$(built_app_path Debug)
 bundle_id=$(app_bundle_id "$app")
 xcrun simctl install "$udid" "$app"
 note "Launching $bundle_id on $udid"
-xcrun simctl launch --terminate-running-process "$udid" "$bundle_id" "${app_args[@]+"${app_args[@]}"}" >/dev/null
+# The app sets its own appearance: `simctl ui appearance` takes effect only after a reboot in the iOS 27.3 simulator.
+xcrun simctl launch --terminate-running-process "$udid" "$bundle_id" -appearance "$appearance" "${app_args[@]+"${app_args[@]}"}" >/dev/null
 
 if [[ -n "$screenshot" ]]; then
     sleep "$wait_seconds"

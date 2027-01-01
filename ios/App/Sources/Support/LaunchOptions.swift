@@ -1,0 +1,37 @@
+import SwiftUI
+
+/// Launch arguments that open the app in a known state, for UI tests and screenshots. Debug builds only: release
+/// builds ignore them.
+///
+///     -screen plate|preview|settings
+///     -appearance light|dark
+struct LaunchOptions {
+    var tab: AppTab = .plate
+    /// nil follows the system.
+    var colorScheme: ColorScheme?
+
+    static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
+
+    init(arguments: [String] = []) {
+        #if DEBUG
+        if let screen = Self.value(of: "-screen", in: arguments) {
+            guard let tab = AppTab(rawValue: screen) else {
+                // A typo in a test should fail loudly, not test the wrong screen.
+                fatalError("Unknown screen: \(screen)")
+            }
+            self.tab = tab
+        }
+        switch Self.value(of: "-appearance", in: arguments) {
+        case nil: break
+        case "light": colorScheme = .light
+        case "dark": colorScheme = .dark
+        case let other?: fatalError("Unknown appearance: \(other)")
+        }
+        #endif
+    }
+
+    private static func value(of name: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+}

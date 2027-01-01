@@ -6,17 +6,17 @@ Developer: Maciej Kwiatkowski
 
 ## In progress
 
-- A0.5 UI test harness with accessibility identifiers and screenshots
+- A0.4 settings layout extractor, coverage report and the first generated settings page
 
 ## Next
 
-- A0.4 settings layout extractor, coverage report and the first generated settings page
 - A0.3 Metal toolpath test with 1, 5 and 10 million segments, measured on an iPhone 15 Pro
 
 ## Done
 
 - A0.1 `ios/project.yml`, SwiftUI shell (iPhone, iOS 26) and `ios/scripts/app` to build, run and test on two project simulators: "SlicerApp iPhone" (iPhone 17) and "SlicerApp small iPhone" (iPhone SE 3rd generation). Name and bundle identifier are placeholders (`Slicer`, `com.example.slicer`).
 - A0.2 `ios/Engine`: `SlicerEngine` protocol, `MockEngine`, test models and presets, written for contract version 1. The fixtures are made by hand from upstream profiles, not recorded; record real ones when the runner (C0.3) works.
+- A0.5 UI test harness: launch arguments (Debug only), accessibility audit, and `screenshots.sh` for light, dark and large text on both simulators. Switching the system appearance while the app runs is untested: the iOS 27.3 simulator applies it only after a reboot.
 
 ## Messages for the core lane
 

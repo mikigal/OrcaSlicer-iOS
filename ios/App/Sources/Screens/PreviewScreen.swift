@@ -3,10 +3,10 @@ import SwiftUI
 struct PreviewScreen: View {
     var body: some View {
         NavigationStack {
-            ContentUnavailableView(
-                "Nothing Sliced Yet",
+            EmptyStateView(
+                title: "Nothing Sliced Yet",
                 systemImage: "square.3.layers.3d",
-                description: Text("Slice the plate to see its toolpaths.")
+                message: "Slice the plate to see its toolpaths."
             )
             .accessibilityIdentifier(AccessibilityID.Preview.emptyState)
             .navigationTitle("Preview")
