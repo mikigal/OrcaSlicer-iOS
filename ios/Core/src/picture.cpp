@@ -7,7 +7,8 @@ Slic3r::ThumbnailData core::draw_picture(const sc_picture_source *source, int wi
     Slic3r::ThumbnailData picture;
     if (source == nullptr || source->draw == nullptr || width <= 0 || height <= 0)
         return picture;
-    picture.set(width, height); // all 0
+    picture.set(width, height);
+    std::fill(picture.pixels.begin(), picture.pixels.end(), 0); // the engine makes them white
     if (!source->draw(source->context, width, height, picture.pixels.data())) {
         picture.reset();
         return picture;
