@@ -33,7 +33,6 @@
 #include "libslic3r/GCodeWriter.hpp"
 #include "libslic3r/GCode.hpp"
 #include "libslic3r/Model.hpp"
-#include "libslic3r/Machine.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/ModelArrange.hpp"
 
@@ -1012,7 +1011,7 @@ SCENARIO("Change blocks carry consecutive toolchange ordinals without a duplicat
 
         auto slice_to_gcode = [&]() {
             Print print;
-            print.set_machine(Machine::from_bambu_flag(true));
+            print.is_BBL_printer() = true;
             arrange_objects_on_test_bed(model, config);
             for (auto *mo : model.objects) {
                 mo->ensure_on_bed();
@@ -1073,7 +1072,7 @@ SCENARIO("Prime-tower visits without a filament change do not advance the toolch
         obj->layer_config_ranges[{6.0, 10.0}].assign_config(std::move(range_config));
 
         Print print;
-        print.set_machine(Machine::from_bambu_flag(true));
+        print.is_BBL_printer() = true;
         arrange_objects_on_test_bed(model, config);
         for (auto *mo : model.objects) {
             mo->ensure_on_bed();
@@ -1128,7 +1127,7 @@ static std::string slice_two_object_bbl(DynamicPrintConfig &config)
     obj2->config.set_key_value("extruder", new ConfigOptionInt(2));
 
     Print print;
-    print.set_machine(Machine::from_bambu_flag(true));
+    print.is_BBL_printer() = true;
     arrange_objects_on_test_bed(model, config);
     for (auto *mo : model.objects) {
         mo->ensure_on_bed();
@@ -1668,7 +1667,15 @@ SCENARIO("Belt: the first travel does not lift through the uninitialised origin"
 SCENARIO("Belt: start-gcode prepare-stage moves keep their real Z", "[GCode][belt]")
 {
     // Belt printers are non-Bambu, so the G-code uses the "compatible" reserved
-    // tags ("TYPE:" for the extrusion role) and the processor is set up the same way.
+    // tags ("TYPE:" for the extrusion role). The processor selects the tag table
+    // from the static s_IsBBLPrinter flag, so mirror the belt-printer setting here
+    // (saved/restored so test ordering stays unaffected).
+    struct BBLPrinterGuard {
+        bool prev = GCodeProcessor::s_IsBBLPrinter;
+        BBLPrinterGuard()  { GCodeProcessor::s_IsBBLPrinter = false; }
+        ~BBLPrinterGuard() { GCodeProcessor::s_IsBBLPrinter = prev; }
+    } bbl_guard;
+
     GIVEN("A belt G-code whose start sequence travels to a high machine Z before the first extrusion") {
         // The leading "; belt_slice_rotation_angle = 45" header sets belt_tilt_angle
         // (parsed before the body), enabling the belt code path. ;TYPE:Custom before
@@ -1687,7 +1694,6 @@ SCENARIO("Belt: start-gcode prepare-stage moves keep their real Z", "[GCode][bel
             "G1 X46 Y0.3 Z50 E0.05\n";   // first extrusion, same Z as the approach
 
         GCodeProcessor processor;
-        processor.set_machine(Machine::from_bambu_flag(false));
         processor.process_buffer(gcode);
         const GCodeProcessorResult& result = processor.get_result();
 
@@ -2071,7 +2077,7 @@ TEST_CASE("Initial filament start G-code tolerates a list shorter than the filam
     obj->config.set_key_value("extruder", new ConfigOptionInt(2));
 
     Print print;
-    print.set_machine(Machine::from_bambu_flag(true));
+    print.is_BBL_printer() = true;
     arrange_objects_on_test_bed(model, config);
     for (auto *mo : model.objects) {
         mo->ensure_on_bed();
@@ -2148,7 +2154,7 @@ TEST_CASE("A lifted nozzle reaches its target height only after the travel back 
     config.option<ConfigOptionEnumsGeneric>("z_hop_types", true)->values = {lift};
     Print print;
     Model model;
-    print.set_machine(Machine::from_bambu_flag(true));
+    print.is_BBL_printer() = true;
     const std::vector<std::vector<ConfigBase::SetDeserializeItem>> overrides{{{"extruder", "1"}}, {{"extruder", "2"}}};
     Test::init_print({Test::cube(20), Test::cube(20)}, print, model, config, &overrides);
 
@@ -2174,7 +2180,7 @@ TEST_CASE("A lifted nozzle keeps its height over a detour around a concave part"
     config.option<ConfigOptionEnumsGeneric>("z_hop_types", true)->values = {lift};
     Print print;
     Model model;
-    print.set_machine(Machine::from_bambu_flag(true));
+    print.is_BBL_printer() = true;
     Test::init_print({TestMesh::L}, print, model, config);
 
     const std::string gcode = Test::gcode(print);
@@ -2244,38 +2250,4 @@ TEST_CASE("A lifted travel that ends lower descends only at its destination", "[
     writer.lazy_lift(LiftType::NormalLift);
     writer.travel_to_xyz(Vec3d(50.0, 50.0, target_z));
     CHECK(count_g1(writer.travel_to_xyz(Vec3d(50.0, 50.0, target_z), "", true)) == 1);
-}
-
-TEST_CASE("GCodeFormatter::emit_axis formats coordinates with fixed-point precision and stripped trailing zeros", "[GCodeWriter]")
-{
-    auto format_axis = [](char axis, double value, size_t digits) {
-        GCodeFormatter fmt(false);
-        fmt.emit_axis(axis, value, digits);
-        return fmt.string();
-    };
-
-    // Zero, negative zero, and tiny values that round to zero.
-    CHECK(format_axis('X', 0.0, 3) == " X0\n");
-    CHECK(format_axis('X', -0.0, 3) == " X0\n");
-    CHECK(format_axis('X', 0.0001, 3) == " X0\n");
-    CHECK(format_axis('X', -0.0001, 3) == " X0\n");
-
-    // Sub-unit values omit the leading zero, matching historical GCodeFormatter output.
-    CHECK(format_axis('E', 0.25, 5) == " E.25\n");
-    CHECK(format_axis('E', -0.25, 5) == " E-.25\n");
-    CHECK(format_axis('E', 0.00005, 5) == " E.00005\n");
-    CHECK(format_axis('E', -0.00005, 5) == " E-.00005\n");
-    CHECK(format_axis('E', 0.000005, 6) == " E.000005\n");
-    CHECK(format_axis('E', -0.000005, 6) == " E-.000005\n");
-
-    // Rounding carry across integer boundary and trailing-zero stripping.
-    CHECK(format_axis('X', 0.9996, 3) == " X1\n");
-    CHECK(format_axis('X', -0.9996, 3) == " X-1\n");
-    CHECK(format_axis('Y', 12.3000, 3) == " Y12.3\n");
-    CHECK(format_axis('Y', 12.0000, 3) == " Y12\n");
-    CHECK(format_axis('Z', -123.4567, 3) == " Z-123.457\n");
-    CHECK(format_axis('Z', -123.45678, 4) == " Z-123.4568\n");
-    CHECK(format_axis('F', 18000.4, 0) == " F18000\n");
-    CHECK(format_axis('F', 18000.6, 0) == " F18001\n");
-    CHECK(format_axis('X', 123456.789012345, 9) == " X123456.789012345\n");
 }

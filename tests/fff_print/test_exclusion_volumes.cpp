@@ -21,7 +21,6 @@
 #include "libslic3r/GCode/ExclusionVolumePathCheck.hpp"
 #include "libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
-#include "libslic3r/Machine.hpp"
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/ExclusionVolumeGeometry.hpp"
 #include "libslic3r/Print.hpp"
@@ -188,6 +187,21 @@ struct ProcessorExclusionResult
     int conflict_extruder_id {-1};
 };
 
+class ScopedBblPrinterMode
+{
+public:
+    explicit ScopedBblPrinterMode(bool enabled)
+        : m_previous(GCodeProcessor::s_IsBBLPrinter)
+    {
+        GCodeProcessor::s_IsBBLPrinter = enabled;
+    }
+
+    ~ScopedBblPrinterMode() { GCodeProcessor::s_IsBBLPrinter = m_previous; }
+
+private:
+    bool m_previous;
+};
+
 ProcessorExclusionResult run_processor(const FullPrintConfig &config, const std::string &gcode)
 {
     ScopedTemporaryFile file(".gcode");
@@ -196,8 +210,10 @@ ProcessorExclusionResult run_processor(const FullPrintConfig &config, const std:
         output << gcode;
     }
 
+    // The processor exposes this mode as shared state. Restore it after each
+    // invocation so these tests remain independent of Catch2 execution order.
+    ScopedBblPrinterMode printer_mode(false);
     GCodeProcessor processor;
-    processor.set_machine(Machine::from_bambu_flag(false));
     processor.apply_config(config);
     processor.configure_exclusion_volume_path_check(config);
     processor.process_file(file.string());
@@ -423,8 +439,8 @@ TEST_CASE("G-code preview retains the bed area alongside collision volumes", "[E
         output << "; CONFIG_BLOCK_END\n";
         REQUIRE(output.good());
     }
+    ScopedBblPrinterMode printer_mode(false);
     GCodeProcessor processor;
-    processor.set_machine(Machine::from_bambu_flag(false));
     // Standalone preview loading uses the embedded DynamicPrintConfig, not
     // the streaming writer's PrintConfig overload.
     processor.process_file(file.string());

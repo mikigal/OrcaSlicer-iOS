@@ -40,8 +40,6 @@ set(LIBVGCODE_SOURCES
 	src/PathVertex.cpp
 	src/Range.hpp
 	src/Range.cpp
-	src/SegmentCulling.hpp
-	src/SegmentCulling.cpp
 	src/SegmentTemplate.hpp
 	src/SegmentTemplate.cpp
 	src/Settings.hpp

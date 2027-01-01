@@ -1,7 +1,7 @@
 {
 	"type": "machine_model",
 	"name": "InfiMech EX",
-	"model_id": "infimech-infimech-ex",
+	"model_id": "InfiMech_EX",
 	"nozzle_diameter": "0.4",
 	"machine_tech": "FFF",
 	"family": "InfiMechDesign",

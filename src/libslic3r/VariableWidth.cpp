@@ -107,22 +107,6 @@ ExtrusionMultiPath thick_polyline_to_multi_path(const ThickPolyline& thick_polyl
     return multi_path;
 }
 
-// Sets the flow of a path that fills the given width.
-static void set_path_flow(ExtrusionPath& path, const Flow& flow, float width)
-{
-    if (is_bridge(path.role())) {
-        // Orca: a strand of a bridge keeps its height, which may be that of a round thread.
-        path.mm3_per_mm = flow.mm3_per_mm() * width / flow.spacing();
-        path.width      = flow.width() + width - flow.spacing();
-        path.height     = flow.height();
-        return;
-    }
-    Flow new_flow   = flow.with_width(width + flow.height() * float(1. - 0.25 * PI));
-    path.mm3_per_mm = new_flow.mm3_per_mm();
-    path.width      = new_flow.width();
-    path.height     = new_flow.height();
-}
-
 //BBS: new function to filter width to avoid too fragmented segments
 static ExtrusionPaths thick_polyline_to_extrusion_paths_2(const ThickPolyline& thick_polyline, ExtrusionRole role, const Flow& flow, const float tolerance)
 {
@@ -160,7 +144,11 @@ static ExtrusionPaths thick_polyline_to_extrusion_paths_2(const ThickPolyline& t
                 }
                 path.polyline.append(Point3(lines[i].a));
                 if (length > SCALED_EPSILON) {
-                    set_path_flow(path, flow, unscale<float>(sum / length));
+                    double w = sum / length;
+                    Flow new_flow = flow.with_width(unscale<float>(w) + flow.height() * float(1. - 0.25 * PI));
+                    path.mm3_per_mm = new_flow.mm3_per_mm();
+                    path.width = new_flow.width();
+                    path.height = new_flow.height();
                     paths.emplace_back(std::move(path));
                 }
             }
@@ -225,7 +213,11 @@ static ExtrusionPaths thick_polyline_to_extrusion_paths_2(const ThickPolyline& t
         }
         path.polyline.append(Point3(lines[final_size - 1].b));
         if (length > SCALED_EPSILON) {
-            set_path_flow(path, flow, unscale<float>(sum / length));
+            double w = sum / length;
+            Flow new_flow = flow.with_width(unscale<float>(w) + flow.height() * float(1. - 0.25 * PI));
+            path.mm3_per_mm = new_flow.mm3_per_mm();
+            path.width = new_flow.width();
+            path.height = new_flow.height();
             paths.emplace_back(std::move(path));
         }
     }

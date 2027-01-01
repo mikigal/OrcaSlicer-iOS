@@ -2,10 +2,11 @@
 #define slic3r_GCode_SmallAreaInfillFlowCompensator_hpp_
 
 #include "../PrintConfig.hpp"
-#include "libslic3r/CurveModel.hpp"
+#include <memory>
 #include <vector>
 #include <cstdint>
 
+class PchipInterpolatorHelper;
 namespace Slic3r { enum ExtrusionRole : uint8_t; }
 
 namespace Slic3r {
@@ -24,7 +25,7 @@ private:
     std::vector<double> eLengths;
     std::vector<double> flowComps;
 
-    CurveModel::Interpolator flowModel;
+    std::unique_ptr<PchipInterpolatorHelper> flowModel;
 
     double flow_comp_model(const double line_length);
 

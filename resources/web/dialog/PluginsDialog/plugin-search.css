@@ -11,18 +11,19 @@
   height: 26px;
   padding: 0 6px;
   box-sizing: border-box;
-  background: var(--bg-color);
-  border: 1px solid var(--border-color);
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
 .plugin-search:focus-within {
   border-color: var(--main-color);
+  box-shadow: 0 0 0 2px rgba(0, 150, 136, 0.25);
 }
 
 .plugin-search-icon {
   display: inline-flex;
-  color: var(--icon-color);
+  color: var(--muted);
 }
 
 .plugin-search-input {
@@ -31,20 +32,12 @@
   background: transparent;
   border: 0;
   outline: 0;
-  color: var(--fg-color-text);
+  color: var(--text);
   font: inherit;
 }
 
-.plugin-search:focus-within {
-  background: var(--focus-bg);
-}
-
-.plugin-search:focus-within > .plugin-search-input {
-  outline: 0;
-}
-
 .plugin-search-input::placeholder {
-  color: var(--dimmed-color);
+  color: var(--muted);
 }
 
 /* why: compact squarish toggles - min-width keeps single-char W from collapsing while two-char Cc
@@ -59,7 +52,7 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--dimmed-color);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
@@ -83,15 +76,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 10px;
+  height: 10px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: var(--dimmed-color);
+  color: var(--muted);
   cursor: pointer;
   visibility: hidden;
-  background: var(--button-bg-normal);
+  background: rgba(127, 127, 127, 0.20);
 }
 
 .plugin-search-clear svg {
@@ -99,13 +92,13 @@
 }
 
 .plugin-search-clear:hover {
-  color: var(--fg-color-text);
-  background: var(--button-bg-hover);
+  color: var(--text);
+  background: rgba(127, 127, 127, 0.45);
 }
 
 .plugin-search-toggle:hover {
-  color: var(--fg-color-text);
-  background: var(--button-bg-hover);
+  color: var(--text);
+  background: var(--row-hover);
 }
 
 .plugin-search-toggle.on {
@@ -140,6 +133,6 @@
    note: no padding/margin/border - a highlight must not change text width, else rows reflow. */
 mark.plugin-search-hit {
   border-radius: 2px;
-  background: var(--tone-orange-12);
-  color: var(--tone-orange);
+  background: var(--plugin-status-warn-bg);
+  color: var(--plugin-status-warn);
 }

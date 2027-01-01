@@ -1,31 +1,10 @@
-// McpTools.hpp reaches wx's MSW headers through GLCanvas3D.hpp after OCCT has hidden the USER and GDI
-// declarations they need; the Windows headers first keep them, as in test_mcp_tools.cpp.
-#ifdef WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
-    #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <Windows.h>
-    #include <CommCtrl.h>
-#endif
-
-#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_all.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include <slic3r/GUI/DeviceCore/DevCalib.h>
-#include <slic3r/GUI/DeviceCore/DevConfig.h>
 #include <slic3r/GUI/DeviceCore/DevManager.h>
 #include <slic3r/GUI/DeviceManager.hpp>
-#include <slic3r/GUI/Mcp/McpTools.hpp>
-#include <slic3r/GUI/Operations/Outcome.hpp>
-#include <slic3r/GUI/Operations/PrinterOps.hpp>
 #include <libslic3r/AppConfig.hpp>
-#include <libslic3r/PrintConfig.hpp>
-#include <libslic3r/calib.hpp>
 #include "catch2/catch_message.hpp"
 #include "slic3r/Utils/IPrinterAgent.hpp"
 #include "slic3r/Utils/CloudProvider.hpp"
@@ -38,7 +17,6 @@
 
 #include <memory>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -79,7 +57,7 @@ public:
     {
         published_device = std::move(dev_id);
         published_message = json::parse(json_str);
-        return reply;
+        return 0;
     }
 
     int send_message_to_printer(std::string dev_id, std::string json_str, int qos, int flag) override
@@ -102,7 +80,6 @@ public:
     std::string published_device;
     json published_message;
     std::string connected_ca_file;
-    int reply = 0; // what a send returns: 0 when the printer took the message
     int selections{0};
 
 private:
@@ -479,52 +456,6 @@ TEST_CASE("A device saved without an agent id connects with the CA file of the a
     CHECK(agent->connected_ca_file == (agent_id == BBL_PRINTER_AGENT_ID ? "device-ca.crt" : ""));
 }
 
-TEST_CASE("Flow Dynamics preserves the nozzle type when saving, deleting and reading results", "[DeviceManager][H2D][H3C][integration]")
-{
-    const auto [nozzle_volume_type, nozzle_id] = GENERATE(table<NozzleVolumeType, std::string>({
-        {NozzleVolumeType::nvtStandard, "HS00-0.4"},
-        {NozzleVolumeType::nvtHighFlow, "HH00-0.4"},
-        {NozzleVolumeType::nvtTPUHighFlow, "HU00-0.4"},
-        {NozzleVolumeType::nvtTPU285, "HT00-0.4"},
-        {NozzleVolumeType::nvtE3DHighFlow, "HB00-0.4"},
-    }));
-    CAPTURE(nozzle_id);
-
-    ScopedAppConfig app_config;
-    auto agent = std::make_shared<TestPrinterAgent>("integration-agent");
-    NetworkAgent network(nullptr, agent);
-    DeviceManager manager(&network, false, &app_config.config);
-    MachineObject object(&manager, &network, "Test printer", "integration-device", "192.0.2.10");
-    object.dev_connection_type = "cloud";
-
-    PACalibResult result;
-    result.nozzle_volume_type = nozzle_volume_type;
-    result.nozzle_diameter    = 0.4f;
-    result.filament_id        = "GFA00";
-    result.k_value            = 0.02f;
-    REQUIRE(object.command_set_pa_calibration({result}, false) == 0);
-    CHECK(agent->published_message.at("print").at("filaments").at(0).at("nozzle_id") == nozzle_id);
-
-    PACalibIndexInfo saved;
-    saved.nozzle_volume_type = nozzle_volume_type;
-    saved.nozzle_diameter    = result.nozzle_diameter;
-    REQUIRE(object.command_delete_pa_calibration(saved) == 0);
-    CHECK(agent->published_message.at("print").at("nozzle_id") == nozzle_id);
-
-    const json filament = {{"filament_id", result.filament_id}, {"nozzle_id", nozzle_id}, {"tray_id", 0},
-                           {"k_value", result.k_value}, {"n_coef", 0.0}};
-    const json reply = {{"command", "extrusion_cali_get_result"}, {"nozzle_diameter", result.nozzle_diameter},
-                        {"filaments", {filament}}};
-    object.parse_json("cloud", json{{"print", reply}}.dump());
-    REQUIRE(object.pa_calib_results.size() == 1);
-    CHECK(object.pa_calib_results.front().nozzle_volume_type == nozzle_volume_type);
-
-    DevCalib::ParseV1_0(reply, object.GetCalib(), false);
-    const auto results = object.GetCalib()->GetPAResult();
-    REQUIRE(results.size() == 1);
-    CHECK(results.front().nozzle_volume_type == nozzle_volume_type);
-}
-
 TEST_CASE("AMS filament settings keep legacy single-color commands compatible", "[DeviceManager][AMSMaterialsSetting][integration]")
 {
     ScopedAppConfig app_config;
@@ -584,146 +515,6 @@ TEST_CASE("AMS filament settings default a supplied single-color list to type tw
     CHECK(payload.at("ctype") == 2);
 }
 
-namespace {
-
-// A printer in `state`, connected through the printer agent double, whose serial number (dev_id) is SERIAL-0123.
-struct ConnectedPrinter
-{
-    ScopedAppConfig                   app_config;
-    std::shared_ptr<TestPrinterAgent> agent = std::make_shared<TestPrinterAgent>("integration-agent");
-    NetworkAgent                      network{nullptr, agent};
-    DeviceManager                     manager{&network, false, &app_config.config};
-    MachineObject                     printer{&manager, &network, "Test printer", "SERIAL-0123", "192.0.2.10"};
-
-    explicit ConnectedPrinter(const std::string& state)
-    {
-        printer.print_status        = state;
-        printer.dev_connection_type = "lan";
-    }
-};
-
-// The code of the refusal of `command` to `printer`, or "" for none.
-std::string refusal_code(MachineObject* printer, GUI::Ops::JobCommand command)
-{
-    const std::optional<GUI::Ops::Refusal> refusal = GUI::Ops::job_command_refusal(printer, command);
-    return refusal ? refusal->code : "";
-}
-
-} // namespace
-
-TEST_CASE("A job command is refused unless the printer's state allows it", "[DeviceManager][Printer]")
-{
-    using GUI::Ops::JobCommand;
-    CHECK(refusal_code(nullptr, JobCommand::Pause) == "no_printer_connected");
-    CHECK(refusal_code(nullptr, JobCommand::Resume) == "no_printer_connected");
-    CHECK(refusal_code(nullptr, JobCommand::Stop) == "no_printer_connected");
-
-    // Pause, Resume and Stop, as the Device tab enables its buttons: can_pause(), can_resume(), can_abort().
-    const auto [state, pause, resume, stop] = GENERATE(table<std::string, std::string, std::string, std::string>({
-        {"RUNNING", "", "printer_state", ""},
-        {"PAUSE", "printer_state", "", ""},
-        {"IDLE", "printer_state", "printer_state", "printer_state"},
-    }));
-    INFO(state);
-    ConnectedPrinter p(state);
-    CHECK(refusal_code(&p.printer, JobCommand::Pause) == pause);
-    CHECK(refusal_code(&p.printer, JobCommand::Resume) == resume);
-    CHECK(refusal_code(&p.printer, JobCommand::Stop) == stop);
-    // A refusal by the state names it.
-    if (const std::optional<GUI::Ops::Refusal> refusal = GUI::Ops::job_command_refusal(&p.printer, JobCommand::Resume))
-        CHECK(refusal->args == std::vector<std::string>{state});
-}
-
-TEST_CASE("Resume is refused where the job resumes only at the printer, and nothing is published", "[DeviceManager][Printer]")
-{
-    ConnectedPrinter p("PAUSE");
-    // A processing task such as laser, which check_resume_condition() tells the person to resume at the printer.
-    p.printer.jobState_ = 2;
-    REQUIRE(p.printer.resume_only_at_printer());
-    const GUI::Ops::Outcome<GUI::Ops::JobCommandSent> sent = GUI::Ops::send_job_command(&p.printer, GUI::Ops::JobCommand::Resume);
-    REQUIRE_FALSE(sent);
-    CHECK(std::string(sent.refusal().code) == "resume_at_printer");
-    CHECK(p.agent->published_message.is_null());
-}
-
-TEST_CASE("Pause, resume and stop publish the printer's command", "[DeviceManager][Printer]")
-{
-    using GUI::Ops::JobCommand;
-    const auto [state, command, published] = GENERATE(table<std::string, JobCommand, std::string>({
-        {"RUNNING", JobCommand::Pause, "pause"},
-        {"PAUSE", JobCommand::Resume, "resume"},
-        {"PAUSE", JobCommand::Stop, "stop"},
-    }));
-    INFO(published);
-    ConnectedPrinter p(state);
-    const GUI::Ops::Outcome<GUI::Ops::JobCommandSent> sent = GUI::Ops::send_job_command(&p.printer, command);
-    REQUIRE(sent);
-    CHECK(sent.value().printer == "Test printer");
-    CHECK(sent.value().state == state);
-    CHECK(p.agent->published_device == "SERIAL-0123");
-    CHECK(p.agent->published_message.at("print").at("command") == published);
-}
-
-TEST_CASE("A job command the printer did not take is not reported sent", "[DeviceManager][Printer]")
-{
-    ConnectedPrinter p("RUNNING");
-    p.agent->reply = -1;
-    const GUI::Ops::Outcome<GUI::Ops::JobCommandSent> sent = GUI::Ops::send_job_command(&p.printer, GUI::Ops::JobCommand::Pause);
-    REQUIRE_FALSE(sent);
-    CHECK(std::string(sent.refusal().code) == "not_sent");
-    CHECK(sent.refusal().args == std::vector<std::string>{"-1"});
-}
-
-TEST_CASE("A command the printer's agent cannot send is named unsupported", "[DeviceManager][Printer]")
-{
-    CHECK(std::string(GUI::Ops::job_command_failure(ORCA_NETWORK_ERR_CMD_NOT_SUPPORTED).code) == "command_not_supported");
-    CHECK(std::string(GUI::Ops::job_command_failure(ORCA_NETWORK_ERR_CAP_NOT_AVAILABLE).code) == "command_not_supported");
-    CHECK(std::string(GUI::Ops::job_command_failure(-1).code) == "not_sent");
-}
-
-TEST_CASE("The printer's status is read from the machine, publishes nothing and leaves out its serial number", "[DeviceManager][Printer]")
-{
-    CHECK(GUI::Mcp::printer_status_reply(GUI::Ops::printer_status(nullptr)) == json{{"connected", false}});
-
-    ConnectedPrinter p("RUNNING");
-    p.printer.printer_type     = "test-model";
-    p.printer.mc_print_stage   = 2;
-    p.printer.mc_print_percent = 42;
-    p.printer.mc_left_time     = 600;
-    p.printer.curr_layer       = 3;
-    p.printer.total_layers     = 100;
-    p.printer.subtask_name     = "cube";
-    p.printer.print_error      = 0;
-    const json reply = GUI::Mcp::printer_status_reply(GUI::Ops::printer_status(&p.printer));
-    INFO(reply.dump());
-    CHECK(reply.at("connected") == true);
-    CHECK(reply.at("name") == "Test printer");
-    CHECK(reply.at("printer_type") == "test-model");
-    // No preset bundle and no printer file names the model, so it is unknown.
-    CHECK(reply.at("model").is_null());
-    CHECK(reply.at("state") == "RUNNING");
-    CHECK(reply.at("stage") == 2);
-    CHECK(reply.at("percent") == 42);
-    CHECK(reply.at("remaining_seconds") == 600);
-    CHECK(reply.at("layer") == 3);
-    CHECK(reply.at("total_layers") == 100);
-    CHECK(reply.at("file") == "cube");
-    CHECK(reply.at("error_code") == 0);
-    CHECK(reply.at("temperatures").at("nozzles").is_array());
-    CHECK(reply.at("temperatures").contains("bed"));
-    CHECK(reply.at("temperatures").contains("chamber"));
-    CHECK(reply.dump().find("SERIAL-0123") == std::string::npos);
-    CHECK(p.agent->published_message.is_null());
-
-    // A time left the printer does not know yet (-1 minute, shown as N/A) is null, not a negative time
-    p.printer.mc_left_time = -60;
-    CHECK(GUI::Mcp::printer_status_reply(GUI::Ops::printer_status(&p.printer)).at("remaining_seconds").is_null());
-
-    // A model the tab names without a bundle.
-    p.printer.printer_type = "orcasonar";
-    CHECK(GUI::Ops::printer_model_name(p.printer, nullptr) == "OrcaSonar Printer");
-}
-
 TEST_CASE("Selecting a preset migrates only the saved name of the same printer model", "[DeviceManager][SavedModel][Regression]")
 {
     auto [saved_model, owner, model_id, expected_model] = GENERATE(table<std::string, std::string, std::string, std::string>({
@@ -754,35 +545,6 @@ TEST_CASE("Selecting a preset migrates only the saved name of the same printer m
     const auto& saved = config.get_local_machines().at(machine.get_dev_id());
     CHECK(saved.printer_type == expected_model);
     CHECK(saved.printer_agent_id == owner);
-}
-
-TEST_CASE("Device capabilities allow chamber temperature display and optional external spools", "[DeviceManager][integration]")
-{
-    DevConfig config(nullptr);
-    CHECK_FALSE(config.SupportChamberTempDisplay());
-    CHECK_FALSE(config.SupportChamberTempDisplayExplicit());
-    CHECK(config.SupportExternalSpool());
-
-    // An enclosure does not imply a chamber temperature sensor (e.g. P1S).
-    config.ParseConfig(json{{"support_chamber", true}});
-    CHECK(config.SupportChamberTempDisplay());
-    CHECK_FALSE(config.SupportChamberTempDisplayExplicit());
-
-    config.ParseConfig(json{{"support_chamber_temp_display", true}, {"support_external_spool", false}});
-    CHECK(config.SupportChamberTempDisplay());
-    CHECK(config.SupportChamberTempDisplayExplicit());
-    CHECK_FALSE(config.SupportExternalSpool());
-
-    // Partial status updates must not reset advertised capabilities.
-    config.ParseConfig(json::object());
-    CHECK(config.SupportChamberTempDisplay());
-    CHECK(config.SupportChamberTempDisplayExplicit());
-    CHECK_FALSE(config.SupportExternalSpool());
-
-    config.ParseConfig(json{{"support_chamber_temp_display", false}, {"support_external_spool", true}});
-    CHECK_FALSE(config.SupportChamberTempDisplay());
-    CHECK_FALSE(config.SupportChamberTempDisplayExplicit());
-    CHECK(config.SupportExternalSpool());
 }
 
 TEST_CASE("A print host reuses another dev_id's entry for its address only from the active agent", "[DeviceManager][integration]")

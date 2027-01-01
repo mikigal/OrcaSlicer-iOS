@@ -1,7 +1,6 @@
 #include "TriangleSetSampling.hpp"
 #include <cstddef>
 #include "Point.hpp"
-#include "PortableRandom.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -36,8 +35,10 @@ TriangleSetSamples sample_its_uniform_parallel(size_t samples_count, const index
 
     std::mt19937_64 mersenne_engine { 27644437 };
     // random numbers on interval [0, 1)
-    auto get_random = [&mersenne_engine]() {
-        return Vec3d { portable::random_unit(mersenne_engine), portable::random_unit(mersenne_engine), portable::random_unit(mersenne_engine) };
+    std::uniform_real_distribution<double> fdistribution;
+
+    auto get_random = [&fdistribution, &mersenne_engine]() {
+        return Vec3d { fdistribution(mersenne_engine), fdistribution(mersenne_engine), fdistribution(mersenne_engine) };
     };
 
     std::vector<Vec3d> random_samples(samples_count);

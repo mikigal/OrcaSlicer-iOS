@@ -13,7 +13,6 @@
 #include <wx/dataview.h>
 #include <climits>
 #include <map>
-#include <set>
 #include <tuple>
 #include <vector>
 #include <wx/event.h>
@@ -28,7 +27,6 @@
 #include "wxExtensions.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "Widgets/Button.hpp"
-#include "Widgets/LabeledCheckBox.hpp"
 #include "Widgets/ScrolledWindow.hpp"
 #include "Lazy.hpp"
 
@@ -348,13 +346,8 @@ private:
     std::vector<std::tuple<::CheckBox *, Preset::Type, std::string>> m_option_checks; // checkbox, preset type and option of each change
     std::vector<std::pair<::CheckBox *, std::vector<::CheckBox *>>> m_all_checks; // a box ticking several changes or copies, and those
     std::vector<std::vector<wxWindow *>> m_sync_columns; // the label column, then one per extruder; the header window first
-    std::vector<wxWindow *>   m_differing_rows;   // sync dialog: the rows of options that only differ, and of groups and categories of them
-    std::vector<::CheckBox *> m_differing_checks; // the copy boxes in those rows
     size_t add_all_check(wxWindow *parent);
-    // Sets each box over several from the enabled boxes under it, and shows it only over more than one.
     void   update_all_checks();
-    // Shows or hides the differing rows. Their copies start unticked and are disabled while hidden, so nothing ticks them.
-    void   show_differing_rows(bool show);
     // The options of the changed rows of the type (any type for nullptr) whose box is ticked, or not. A row without
     // a box is always selected.
     std::vector<std::string> options_by_selection(const Preset::Type *type, bool selected) const;
@@ -363,17 +356,8 @@ private:
     //std::vector<std::pair<std::string, Preset::Type>>  names_and_types;
     // additional action buttons used in dialog
     int m_buttons { ActionButtons::TRANSFER | ActionButtons::SAVE };
-    // Set only by the preset-switch constructor; used to re-check a remembered Save choice.
-    PresetCollection* m_dependent_presets { nullptr };
 
     std::string m_new_selected_preset_name;
-
-    // The config PresetBundle::save_changes_for_preset writes for this collection's edited preset:
-    // the edited values with the unselected options reverted to the selected preset's values.
-    DynamicPrintConfig make_save_config(PresetCollection& presets);
-    // True when the presets this Save action would write contain a reportable unresolved plugin
-    // value. Checks the same configs as save(), without showing a dialog.
-    bool selected_save_needs_plugin_warning();
 
 public:
 
@@ -389,8 +373,6 @@ public:
         std::vector<wxString>             titles;    // the source and targets, in extruder (or nozzle variant) order
         int                               source;    // the source's column
         std::map<std::string, Positions>  positions; // per option
-        std::set<std::string>             modified;  // options the source has modified; the others only differ and can be hidden
-        std::set<std::string>             ticked;    // options whose copies start ticked
     };
 
     // show unsaved changes when preset is switching
@@ -462,8 +444,8 @@ class DiffPresetDialog : public DPIDialog, public LazyInstance<DiffPresetDialog>
     wxBoxSizer*             m_presets_sizer     { nullptr };
     wxStaticText*           m_top_info_line     { nullptr };
     wxStaticText*           m_bottom_info_line  { nullptr };
-    LabeledCheckBox*        m_show_all_presets  { nullptr };
-    LabeledCheckBox*        m_use_for_transfer  { nullptr };
+    wxCheckBox*             m_show_all_presets  { nullptr };
+    wxCheckBox*             m_use_for_transfer  { nullptr };
     wxBoxSizer*             m_buttons           { nullptr };
     wxBoxSizer*             m_edit_sizer        { nullptr };
 

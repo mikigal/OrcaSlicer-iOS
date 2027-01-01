@@ -171,17 +171,7 @@ static std::vector<ExPolygons> slice_volume(
 static inline bool model_volume_needs_slicing(const ModelVolume &mv)
 {
     ModelVolumeType type = mv.type();
-    return type == ModelVolumeType::MODEL_PART || type == ModelVolumeType::NEGATIVE_VOLUME || type == ModelVolumeType::PARAMETER_MODIFIER ||
-           type == ModelVolumeType::PAINTED_MODIFIER;
-}
-
-// Global spiral_mode only: bottom_shell_layers are sliced in normal mode, then spiral above.
-static void apply_spiral_vase_slicing_params(MeshSlicingParamsEx &params, const PrintRegionConfig &region_config, const std::vector<float> &zs)
-{
-    params.mode = MeshSlicingParams::SlicingMode::PositiveLargestContour;
-    params.slicing_mode_normal_below_layer = size_t(region_config.bottom_shell_layers.value);
-    for (; params.slicing_mode_normal_below_layer < zs.size() && zs[params.slicing_mode_normal_below_layer] < region_config.bottom_shell_thickness - EPSILON;
-         ++params.slicing_mode_normal_below_layer) {}
+    return type == ModelVolumeType::MODEL_PART || type == ModelVolumeType::NEGATIVE_VOLUME || type == ModelVolumeType::PARAMETER_MODIFIER;
 }
 
 // Slice printable volumes, negative volumes and modifier volumes, sorted by ModelVolume::id().
@@ -246,16 +236,18 @@ static std::vector<VolumeSlices> slice_volumes_inner(
                     if (const auto volume_region_it = std::find_if(layer_range_it->volume_regions.begin(), layer_range_it->volume_regions.end(),
                             [model_volume](const auto &slice) { return model_volume == slice.model_volume; });
                         volume_region_it != layer_range_it->volume_regions.end()) {
-                        apply_spiral_vase_slicing_params(params, volume_region_it->region->config(), zs);
+                        params.mode = MeshSlicingParams::SlicingMode::PositiveLargestContour;
+                        // Slice the bottom layers with SlicingMode::Regular.
+                        // This needs to be in sync with LayerRegion::make_perimeters() spiral_mode!
+                        const PrintRegionConfig &region_config = volume_region_it->region->config();
+                        params.slicing_mode_normal_below_layer = size_t(region_config.bottom_shell_layers.value);
+                        for (; params.slicing_mode_normal_below_layer < zs.size() && zs[params.slicing_mode_normal_below_layer] < region_config.bottom_shell_thickness - EPSILON;
+                            ++ params.slicing_mode_normal_below_layer);
                     }
                 }
             }
             if (layer_ranges.size() == 1) {
                 if (const PrintObjectRegions::LayerRangeRegions &layer_range = layer_ranges.front(); layer_range.has_volume(model_volume->id())) {
-                    if (model_volume->is_model_part() && !print_config.spiral_mode && dynamic_config_range_spiral_mode(layer_range.config)) {
-                        params.mode = MeshSlicingParams::SlicingMode::PositiveLargestContour;
-                        params.slicing_mode_normal_below_layer = 0;
-                    }
                     out.push_back({
                         model_volume->id(),
                         slice_volume(*model_volume, zs, params, throw_on_cancel_callback)
@@ -263,47 +255,14 @@ static std::vector<VolumeSlices> slice_volumes_inner(
                 }
             } else {
                 slicing_ranges.clear();
-                bool per_range_spiral = false;
                 for (const PrintObjectRegions::LayerRangeRegions &layer_range : layer_ranges)
-                    if (layer_range.has_volume(model_volume->id())) {
+                    if (layer_range.has_volume(model_volume->id()))
                         slicing_ranges.emplace_back(layer_range.layer_height_range);
-                        if (model_volume->is_model_part() && (print_config.spiral_mode || dynamic_config_range_spiral_mode(layer_range.config)))
-                            per_range_spiral = true;
-                    }
-                if (! slicing_ranges.empty()) {
-                    if (per_range_spiral && !print_config.spiral_mode) {
-                        std::vector<ExPolygons> layers_out(zs.size());
-                        for (const PrintObjectRegions::LayerRangeRegions &layer_range : layer_ranges) {
-                            if (!layer_range.has_volume(model_volume->id()))
-                                continue;
-                            std::vector<float> z_range;
-                            for (size_t i = 0; i < zs.size(); ++i)
-                                if (layer_z_in_height_range(zs[i], layer_range.layer_height_range))
-                                    z_range.push_back(zs[i]);
-                            if (z_range.empty())
-                                continue;
-                            MeshSlicingParamsEx params_range = params;
-                            if (model_volume->is_model_part() && dynamic_config_range_spiral_mode(layer_range.config)) {
-                                params_range.mode = MeshSlicingParams::SlicingMode::PositiveLargestContour;
-                                // Entire height band is spiral; no normal bottom layers inside the modifier.
-                                params_range.slicing_mode_normal_below_layer = 0;
-                            }
-                            std::vector<ExPolygons> range_slices = slice_volume(*model_volume, z_range, params_range, throw_on_cancel_callback);
-                            size_t j = 0;
-                            for (size_t i = 0; i < zs.size(); ++i)
-                                if (layer_z_in_height_range(zs[i], layer_range.layer_height_range)) {
-                                    if (j < range_slices.size())
-                                        layers_out[i] = std::move(range_slices[j++]);
-                                }
-                        }
-                        out.push_back({ model_volume->id(), std::move(layers_out) });
-                    } else {
-                        out.push_back({
-                            model_volume->id(),
-                            slice_volume(*model_volume, zs, slicing_ranges, params, throw_on_cancel_callback)
-                        });
-                    }
-                }
+                if (! slicing_ranges.empty())
+                    out.push_back({
+                        model_volume->id(),
+                        slice_volume(*model_volume, zs, slicing_ranges, params, throw_on_cancel_callback)
+                    });
             }
             if (! out.empty() && out.back().slices.empty())
                 out.pop_back();
@@ -526,7 +485,7 @@ static std::vector<std::vector<ExPolygons>> slices_to_regions(
                     for (int idx_region = 0; idx_region < int(layer_range.volume_regions.size()); ++ idx_region)
                         if (! temp_slices[idx_region].expolygons.empty()) {
                             const PrintObjectRegions::VolumeRegion &region = layer_range.volume_regions[idx_region];
-                            if (region.model_volume->is_region_modifier()) {
+                            if (region.model_volume->is_modifier()) {
                                 assert(region.parent > -1);
                                 bool next_region_same_modifier = idx_region + 1 < int(temp_slices.size()) && layer_range.volume_regions[idx_region + 1].model_volume == region.model_volume;
                                 RegionSlice &parent_slice = temp_slices[region.parent];
@@ -624,7 +583,7 @@ static bool doesVolumeIntersect(const VolumeSlices& vs1, const std::vector<Bound
 }
 
 //BBS: grouping the volumes of an object according to their connection relationship
-static bool groupingVolumes(std::vector<VolumeSlices> &&objSliceByVolume, std::vector<groupedVolumeSlices>& groups, double resolution, int firstLayerReplacedBy)
+bool groupingVolumes(std::vector<VolumeSlices> objSliceByVolume, std::vector<groupedVolumeSlices>& groups, double resolution, int firstLayerReplacedBy)
 {
     std::vector<int> groupIndex(objSliceByVolume.size(), -1);
     double offsetValue = 0.05 / SCALING_FACTOR;
@@ -710,15 +669,11 @@ static bool groupingVolumes(std::vector<VolumeSlices> &&objSliceByVolume, std::v
 }
 
 //BBS: filter the members of "objSliceByVolume" such that only "model_part" are included
-static std::vector<VolumeSlices> findPartVolumes(const std::vector<VolumeSlices>& objSliceByVolume, ModelVolumePtrs model_volumes) {
+std::vector<VolumeSlices> findPartVolumes(const std::vector<VolumeSlices>& objSliceByVolume, ModelVolumePtrs model_volumes) {
     std::vector<VolumeSlices> outPut;
-    outPut.reserve(objSliceByVolume.size());
     for (const auto& vs : objSliceByVolume) {
         for (const auto& mv : model_volumes) {
-            if (vs.volume_id == mv->id() && mv->is_model_part()) {
-                outPut.push_back(vs);
-                break;
-            }
+            if (vs.volume_id == mv->id() && mv->is_model_part()) outPut.push_back(vs);
         }
     }
     return outPut;
@@ -920,7 +875,7 @@ void groupingVolumesForBrim(PrintObject* object, LayerPtrs& layers, int firstLay
 
     const auto           scaled_resolution = scaled<double>(object->print()->config().resolution.value);
     auto partsObjSliceByVolume = findPartVolumes(object->firstLayerObjSliceMod(), object->model_object()->volumes);
-    groupingVolumes(std::move(partsObjSliceByVolume), object->firstLayerObjGroupsMod(), scaled_resolution, firstLayerReplacedBy);
+    groupingVolumes(partsObjSliceByVolume, object->firstLayerObjGroupsMod(), scaled_resolution, firstLayerReplacedBy);
     applyNegtiveVolumes(object->model_object()->volumes, object->firstLayerObjSliceMod(), object->firstLayerObjGroupsMod(), scaled_resolution);
 
     // BBS: the actual first layer slices stored in layers are re-sorted by volume group and will be used to generate brim
@@ -954,7 +909,7 @@ void PrintObject::slice()
     m_belt_min_z              = 0.;
     m_belt_global_z_offset    = 0.;
     this->clear_layers();
-    m_layers = new_layers(this, generate_object_layers(m_slicing_params, layer_height_profile, this->precise_z_height()));
+    m_layers = new_layers(this, generate_object_layers(m_slicing_params, layer_height_profile, m_config.precise_z_height.value));
     this->slice_volumes();
     m_print->throw_if_canceled();
 
@@ -991,8 +946,6 @@ void PrintObject::slice()
 
     // BBS: the actual first layer slices stored in layers are re-sorted by volume group and will be used to generate brim
     groupingVolumesForBrim(this, m_layers, firstLayerReplacedBy);
-    firstLayerObjSliceByVolume.clear();
-    firstLayerObjSliceByVolume.shrink_to_fit();
 
     // Update bounding boxes, back up raw slices of complex models.
     tbb::parallel_for(
@@ -1425,12 +1378,6 @@ void PrintObject::slice_volumes()
             print->config(), this->config(), this->trafo_centered(),
             this->model_object()->volumes, m_shared_regions->layer_ranges, slice_zs, throw_on_cancel_callback,
             &m_belt_min_z);
-        // A painted modifier was sliced as its whole host, keep only what its paint covers.
-        for (const ModelVolume *model_volume : this->model_object()->volumes)
-            if (model_volume->is_painted_modifier())
-                if (auto it = std::find_if(objSliceByVolume.begin(), objSliceByVolume.end(), [model_volume](const VolumeSlices &vs) { return vs.volume_id == model_volume->id(); });
-                    it != objSliceByVolume.end())
-                    it->slices = painted_modifier_segmentation(*this, *model_volume, it->slices, throw_on_cancel_callback);
     }
 
     //BBS: "model_part" volumes are grouded according to their connections

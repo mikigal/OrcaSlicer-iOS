@@ -1,9 +1,0 @@
-{
-	"type": "filament",
-	"name": "NOVTAU TPU Glow @System",
-	"inherits": "NOVTAU TPU Glow @base",
-	"from": "system",
-	"setting_id": "R1ny7jSGcq4vcHvW",
-	"instantiation": "true",
-	"compatible_printers": []
-}

@@ -49,9 +49,8 @@ no penalty and do not change candidate ranking. Precise Seam modifiers apply aft
 classification and take priority over it.
 
 Random placement samples an outgoing edge of its selected candidate. On loops with exact
-green ranges, and on loops with an Enforced zone of a Precise Seam modifier in effect, an Enforced
-candidate followed by a non-Enforced candidate contributes no outgoing edge length: the endpoint
-belongs to the paint or the zone, but the following segment leaves the permitted run.
+green ranges, an Enforced candidate followed by a non-Enforced candidate contributes no outgoing
+edge length: the endpoint belongs to the paint, but the following segment leaves the permitted run.
 This also respects weak modifiers that retype part of a painted run as Blocked or Neutral.
 On loops with exact red ranges, a permitted candidate followed by a Blocked candidate contributes no outgoing
 edge length, so Random cannot sample toward the closed red boundary. A zero-length selected
@@ -123,13 +122,10 @@ members of the permitted set without expanding it to unrelated walls.
 
 Each layer builds an AABB tree of contour bounds once. Nearby-contour queries,
 fast bounds matching, material containment and boundary proximity use this index
-before applying their exact predicates. Continuation candidates are sorted by the
-original contour index, preserving deterministic tie-breaking; containment and
-proximity do not depend on the order. Index construction
+before applying their exact predicates. Query results are sorted by the
+original contour index, preserving deterministic tie-breaking. Index construction
 checks cancellation between layers. The index avoids scanning unrelated contours
-for each seed. Each contour also stores the bounds of every run of consecutive
-edges. An exact check tests all of these bounds, then reads only the edges near its
-point, or along its ray for material containment.
+for each seed; overlapping global bounds can still require many exact checks.
 
 Only closed extrusion loops provide a reliable boundary role. Open paths and
 collection fallbacks retain unknown geometry rather than deriving a physical role
@@ -177,9 +173,7 @@ the case. A nonempty geometric set is never
 expanded because its contours are occupied or fail later seam preference checks.
 
 Correspondence queries are cached per source vertex, direction and search radius
-for alternative string starts. Alternative starts that join the same path also share
-its steps from layer to layer. These are kept only until a string is finalized, since
-a step depends on which perimeters are finalized. Geometry construction and the seed loop check
+for alternative string starts. Geometry construction and the seed loop check
 cancellation to keep large multi-island objects interruptible. Correspondence does not alter candidate
 preference weights or their tolerance.
 
@@ -249,9 +243,6 @@ Properties:
 ### Allowed arc
 
 - For an Enforced C on a loop with exact ends: the Enforced run itself, which ends at the paint.
-  A loop with an Enforced zone of a Precise Seam modifier in effect counts as one here and for
-  Random placement only: the zone ends at its inserted boundaries, and its candidates are typed by
-  the zone, not by painted ranges.
 - For another Enforced C: the Enforced run, extended past each open end by the oversampling distance
   (0.2 mm) but never into a Blocked candidate. The run ends sit on candidates and move in sampling
   steps between layers, and Rear tends to choose the candidate right at an end; without the

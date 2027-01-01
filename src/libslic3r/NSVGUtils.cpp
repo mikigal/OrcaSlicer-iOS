@@ -522,7 +522,7 @@ HealedExPolygons stroke_to_expolygons(const LinesPath &lines_path, const NSVGsha
     double mitter = shape.miterLimit * param.scale;
     if (join_type == jtRound) {
         // mitter is used as ArcTolerance
-        // https://github.com/PolyClipping/Clipper2/wiki/ClipperOffset-ArcTolerance
+        // http://www.angusj.com/delphi/clipper/documentation/Docs/Units/ClipperLib/Classes/ClipperOffset/Properties/ArcTolerance.htm
         mitter = std::pow(param.tesselation_tolerance, 1/3.);
     }
     float stroke_width = static_cast<float>(shape.strokeWidth * param.scale);

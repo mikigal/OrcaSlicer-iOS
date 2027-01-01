@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <functional>
 #include <cassert>
-#include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -212,8 +211,9 @@ private:
     class RadiusLayerPolygonCache {
         // Map from radius to Polygons. Cache of one layer collision regions.
         using LayerData = std::map<coord_t, Polygons>;
-        // A deque, because references to the returned Polygons shall be stable to insertion.
-        using Layers = std::deque<LayerData>;
+        // Vector of layers, at each layer map of radius to Polygons.
+        // Reference to Polygons returned shall be stable to insertion.
+        using Layers = std::vector<LayerData>;
     public:
         RadiusLayerPolygonCache() = default;
         RadiusLayerPolygonCache(RadiusLayerPolygonCache &&rhs) : m_data(std::move(rhs.m_data)) {}

@@ -118,7 +118,7 @@ function RenderCapabilities() {
   for (const capability of capabilities) {
     const item = document.createElement("button");
     item.type = "button";
-    item.className = "SideTabBtn";
+    item.className = "config-cap";
     item.dataset.pluginKey = String(capability.plugin_key || "");
     item.dataset.capabilityName = String(capability.name || "");
     item.dataset.capabilityType = String(capability.type_key || "");
@@ -129,12 +129,12 @@ function RenderCapabilities() {
     item.setAttribute("aria-selected", isSelected ? "true" : "false");
 
     const label = document.createElement("span");
-    label.className = "SideTabLabel";
+    label.className = "config-cap-name";
     label.textContent = String(capability.name || "");
     item.appendChild(label);
 
     const type = document.createElement("span");
-    type.className = "SideTabDesc";
+    type.className = "config-cap-type";
     type.textContent = String(capability.type || "");
     item.appendChild(type);
 
@@ -143,7 +143,7 @@ function RenderCapabilities() {
 }
 
 function OnConfigSidebarClick(event) {
-  const item = event.target.closest(".SideTabBtn");
+  const item = event.target.closest(".config-cap");
   if (!item)
     return;
 
@@ -287,7 +287,7 @@ function SetConfigValidation(message) {
   const save = document.getElementById("configSaveBtn");
   if (node) {
     node.textContent = message;
-    node.classList.toggle("error-text", message !== "");
+    node.classList.toggle("invalid", message !== "");
   }
   // Invalid JSON is never saved: Save is the only way to persist. The native side re-validates.
   if (save)

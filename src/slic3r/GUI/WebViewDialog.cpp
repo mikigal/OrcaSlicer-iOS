@@ -4,7 +4,6 @@
 #include "I18N.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/MainFrame.hpp"
-#include "slic3r/GUI/SyntheticInput.hpp"
 #include "libslic3r_version.h"
 
 #include <boost/filesystem/path.hpp>
@@ -309,7 +308,6 @@ void WebViewPanel::create_browser()
     // Created empty and loaded after the strings are added, so the first load already has them.
     m_browser = WebView::CreateWebView(this, wxEmptyString);
     m_browser->AddUserScript(wxString::FromUTF8(WebViewHostDialog::localized_strings_script(home_page_strings())));
-    m_browser->AddUserScript(wxString::FromUTF8(WebViewHostDialog::theme_user_script()));
     WebView::LoadUrl(m_browser, m_home_url);
     m_browser->Hide();
 }
@@ -574,8 +572,6 @@ void WebViewPanel::set_cloud_mode(bool on, const wxString& url, const wxString& 
         // Closing keeps the pane alive with its session, so re-opening does not have to sign in
         // again (guide §10). Nothing is cleared here.
         m_cloud_browser->Hide();
-        // A bundle subscribed in the pane never takes the focus from the main window, so ask for it here.
-        wxGetApp().request_subscriptions_fetch();
     }
     apply_cloud_layout(on && m_cloud_browser != nullptr);
 }
@@ -1137,7 +1133,7 @@ void WebViewPanel::OnToolsClicked(wxCommandEvent& WXUNUSED(evt))
     m_dev_tools->Check(m_browser->IsAccessToDevToolsEnabled());
 
     wxPoint position = ScreenToClient(wxGetMousePosition());
-    popup_menu(*this, *m_tools_menu, position);
+    PopupMenu(m_tools_menu, position.x, position.y);
 }
 
 void WebViewPanel::RunScript(const wxString& javascript)

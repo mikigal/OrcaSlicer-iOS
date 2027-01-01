@@ -6,7 +6,6 @@
 #include <boost/log/trivial.hpp>
 
 #include "ColorSpaceConvert.hpp"
-#include "slic3r/GUI/GUI_Colors.hpp"
 #include "libslic3r/AABBTreeIndirect.hpp"
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/Color.hpp"
@@ -795,15 +794,8 @@ void GLGizmoTextureDisplacement::render_painter_gizmo()
     // preview, the highlight is the selectors' own, except during a stroke over the colour paint: the paint
     // there is not flushed yet, so the colours are still drawn over the stroke's highlight.
     const bool preview_drawn = use_shaded || use_true_preview;
-    if (show_paint_overlay && (preview_drawn ? paint_feedback : painted_colors_drawn && is_painting())) {
-        // GLModel::render() re-sets "uniform_color" from the model's own color just before drawing, so the
-        // color is set on the model rather than as a uniform.
-        // ORCA: the tint takes the color of the brush
-        ColorRGBA tint = ui_colors().enforcer;
-        tint.a(0.38f);
-        m_paint_overlay_glmodel.set_color(tint);
+    if (show_paint_overlay && (preview_drawn ? paint_feedback : painted_colors_drawn && is_painting()))
         render_paint_overlay(m_paint_overlay_glmodel);
-    }
 
     // A fill tool's contour is drawn with the selectors, under the colour paint drawn since - which covers it
     // on a steep face, where the paint's slope-scaled offset outruns the contour's fixed one. Put it back on top,
@@ -2025,7 +2017,6 @@ bool GLGizmoTextureDisplacement::render_painted_colors(bool whole_stack)
     shader->set_uniform("volume_world_matrix", trafo_matrix);
     shader->set_uniform("volume_mirrored", trafo_matrix.matrix().determinant() < 0.);
     shader->set_uniform("slope.actived", m_parent.is_using_slope());
-    shader->set_uniform("overhang_color", ui_colors().overhang);
     shader->set_uniform("slope.volume_world_normal_matrix", Matrix3f(normal_matrix.cast<float>()));
     shader->set_uniform("slope.normal_z", float(-std::cos(Geometry::deg2rad(get_highlight_angle_limit_deg()))));
     shader->set_uniform("slope.up_direction", get_tilt_up_direction());
@@ -2079,6 +2070,9 @@ void GLGizmoTextureDisplacement::rebuild_paint_overlay()
     init_data.reserve_indices(patch.indices.size() * 3);
     append_paint_patch(init_data, patch, displaced);
     m_paint_overlay_glmodel.init_from(std::move(init_data));
+    // GLModel::render() re-sets "uniform_color" from this field just before drawing, so the colour
+    // has to be set here rather than as a uniform at draw time.
+    m_paint_overlay_glmodel.set_color(ColorRGBA(0.16f, 0.79f, 0.35f, 0.38f));
 }
 
 void GLGizmoTextureDisplacement::render_paint_overlay(GLModel &overlay)
@@ -2632,6 +2626,10 @@ void GLGizmoTextureDisplacement::update_uv_editor()
 {
     Plater         *plater    = wxGetApp().plater();
     UVEditorCanvas *uv_canvas = plater->get_uv_editor_canvas();
+    if (uv_canvas == nullptr)
+        return;
+    // Wired on every call rather than with the first unwrap: Unwrap itself is one of the pane's commands.
+    uv_canvas->set_command_callback([this](UVEditorCanvas::Command cmd, float value) { on_uv_command(int(cmd), value); });
 
     const ModelVolume        *mv    = texture_volume();
     TextureDisplacementLayer *layer = active_layer();
@@ -2646,15 +2644,6 @@ void GLGizmoTextureDisplacement::update_uv_editor()
         plater->show_uv_editor(false);
         return;
     }
-    if (uv_canvas == nullptr) {
-        // The pane does not exist yet: show_uv_editor() builds it after this frame. Run again right
-        // after that - both are queued on the plater, so they run in this order.
-        plater->show_uv_editor(true);
-        plater->CallAfter([this]() { update_uv_editor(); });
-        return;
-    }
-    // Wired on every call rather than with the first unwrap: Unwrap itself is one of the pane's commands.
-    uv_canvas->set_command_callback([this](UVEditorCanvas::Command cmd, float value) { on_uv_command(int(cmd), value); });
 
     // A vertex/edge edit committing (or an undo reverting one) changes the per-vertex UV overrides
     // without going through the Unwrap button. Detect that and force a re-solve, so the pane's geometry
@@ -3993,6 +3982,10 @@ void GLGizmoTextureDisplacement::update_from_model_object(bool first_update)
     // still on: a new set of selectors has none.
     m_seed_fill_last_mesh_id = -1;
 
+    std::vector<ColorRGBA> ebt_colors;
+    ebt_colors.push_back(GLVolume::NEUTRAL_COLOR);
+    ebt_colors.push_back(TriangleSelectorGUI::enforcers_color);
+    ebt_colors.push_back(TriangleSelectorGUI::blockers_color);
     m_selectors_stale = false;
     for (const ModelVolume *mv : mo->volumes) {
         if (!mv->is_model_part())
@@ -4013,7 +4006,7 @@ void GLGizmoTextureDisplacement::update_from_model_object(bool first_update)
                 m_selectors_stale = true;
                 break;
             }
-        m_triangle_selectors.emplace_back(std::make_unique<TriangleSelectorPatch>(*mesh));
+        m_triangle_selectors.emplace_back(std::make_unique<TriangleSelectorPatch>(*mesh, ebt_colors));
         // The mask uses a single state (ENFORCER): a higher state in the file is reset to NONE.
         m_triangle_selectors.back()->deserialize(data, false, EnforcerBlockerType::ENFORCER);
         m_triangle_selectors.back()->request_update_render_data();
@@ -4391,31 +4384,17 @@ void GLGizmoTextureDisplacement::import_custom_texture(TextureDisplacementLayer 
                          wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dialog.ShowModal() != wxID_OK)
         return;
-    std::string error;
-    if (!import_texture(layer, into_u8(dialog.GetPath()), error))
-        show_error(nullptr, error);
-}
 
-bool GLGizmoTextureDisplacement::import_texture(TextureDisplacementLayer &layer, const std::string &path, std::string &error)
-{
     // Converts to the 8-bit grayscale PNG the bake code understands and copies it into the user's
     // own texture folder, so it stays available for later models (and survives an app update, which
     // rewrites the shipped folder wholesale).
-    const std::optional<TextureLibraryEntry> entry = import_texture_to_library(path, error);
-    if (!entry)
-        return false;
-    set_layer_texture(layer, *entry);
-    return true;
-}
-
-bool GLGizmoTextureDisplacement::import_texture(const std::string &path, std::string &error)
-{
-    TextureDisplacementLayer *layer = active_layer();
-    if (layer == nullptr) {
-        error = "There is no active layer to put the texture on; add a layer first";
-        return false;
+    std::string                              error;
+    const std::optional<TextureLibraryEntry> entry = import_texture_to_library(into_u8(dialog.GetPath()), error);
+    if (!entry) {
+        show_error(nullptr, error);
+        return;
     }
-    return import_texture(*layer, path, error);
+    set_layer_texture(layer, *entry);
 }
 
 void GLGizmoTextureDisplacement::ease_wheel_scroll(float &target, float &applied)
@@ -4637,7 +4616,6 @@ void GLGizmoTextureDisplacement::render_texture_library_popup(const ImVec2 &pane
             } else {
                 clicked = ImGui::Button("?", ImVec2(tile, tile));
             }
-            m_imgui->record_named_item(entry->name);
             if (removable)
                 ImGui::SetItemAllowOverlap(); // the remove button drawn over its corner takes its own clicks
             const ImVec2 a       = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -4659,7 +4637,6 @@ void GLGizmoTextureDisplacement::render_texture_library_popup(const ImVec2 &pane
                 const ImVec2 c(b.x - r - 2.f, a.y + r + 2.f);
                 ImGui::SetCursorScreenPos(ImVec2(c.x - r, c.y - r));
                 const bool remove_clicked = ImGui::InvisibleButton("##remove", ImVec2(2.f * r, 2.f * r));
-                m_imgui->record_named_item("Remove " + entry->name);
                 const bool hot            = ImGui::IsItemHovered();
                 dl->AddCircleFilled(c, r, hot ? IM_COL32(214, 72, 64, 235) : IM_COL32(0, 0, 0, 170));
                 const float k = 0.42f * r;
@@ -4987,11 +4964,6 @@ void GLGizmoTextureDisplacement::close_image_adjust()
         rebuild_preview();
         m_parent.set_as_dirty();
     }
-}
-
-bool GLGizmoTextureDisplacement::is_busy() const
-{
-    return !m_adjust_preview_source.empty() && (m_adjust_preview_job.valid() || m_adjust != m_adjust_preview_shown);
 }
 
 void GLGizmoTextureDisplacement::update_image_adjust_preview()
@@ -6436,12 +6408,21 @@ void GLGizmoTextureDisplacement::smooth_model()
     Plater *plater = wxGetApp().plater();
     Plater::TakeSnapshot snapshot(plater, _u8L("Smooth texture displacement"), UndoRedo::SnapshotType::GizmoAction);
 
-    // No save/restore-painting here, unlike subdivide and remesh: smoothing only moves vertices and keeps
-    // the triangle list, so every paint channel, texture-displacement mask and the UV channel still refer
-    // to the same triangles, and set_mesh() leaves them all in place.
+    // No save/restore-painting dance here, unlike subdivide and remesh: smoothing only moves vertices,
+    // it does not touch the triangle list, so every paint channel still refers to exactly the triangles
+    // it did before. set_mesh() clears the extra facets, so this saves and puts back the
+    // texture-displacement masks verbatim - no remap needed, and none of them is lost.
+    std::optional<TriangleSelector::SavedPainting>                    saved_painting = mv->save_painting();
+    std::array<TriangleSelector::TriangleSplittingData, TEXTURE_DISPLACEMENT_MAX_LAYERS> saved_texture;
+    for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+        saved_texture[size_t(i)] = mv->texture_displacement_facet(i).get_data();
+
     mv->set_mesh(TriangleMesh(std::move(smoothed)));
     mv->set_new_unique_id();
     mv->calculate_convex_hull();
+    mv->restore_painting(saved_painting);
+    for (int i = 0; i < int(TEXTURE_DISPLACEMENT_MAX_LAYERS); ++i)
+        mv->texture_displacement_facet(i).set_data(std::move(saved_texture[size_t(i)]));
 
     if (ObjectList *obj_list = wxGetApp().obj_list()) {
         const ModelObjectPtrs &objs = plater->model().objects;
@@ -7202,7 +7183,6 @@ void GLGizmoTextureDisplacement::on_render_input_window(float x, float y, float 
         } else {
             clicked = ImGui::Button(label.ToUTF8().data(), ImVec2(0.f, sz)); // the control is never lost to a missing icon
         }
-        m_imgui->record_named_item(into_u8(label), "toggle", active ? 1 : 0);
         ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
                                             ImGui::GetColorU32(active ? orca : col_frame), style.FrameRounding);
         ImGui::PopStyleColor(na ? 3 : 1);
@@ -7228,7 +7208,6 @@ void GLGizmoTextureDisplacement::on_render_input_window(float x, float y, float 
         } else {
             clicked = ImGui::Button(label.ToUTF8().data(), ImVec2(0.f, sz));
         }
-        m_imgui->record_named_item(into_u8(label));
         ImGui::PopStyleColor();
         ImGui::PopStyleVar();
         ImGui::PopID();
@@ -7806,8 +7785,6 @@ void GLGizmoTextureDisplacement::on_render_input_window(float x, float y, float 
                 } else if (ImGui::Button("?##thumb", ImVec2(frame_h, frame_h))) {
                     open_picker(layer.slot);
                 }
-                // Named by position for automation: texture names repeat ("heightmap (2)").
-                m_imgui->record_named_item("Layer " + std::to_string(li + 1) + " image");
                 hover_tip(_u8L("Pick a different image for this layer. The paint, depth and tiling stay as they are."));
                 {
                     // The teal outline on the thumbnail is what marks this card as the layer being painted.
@@ -8298,7 +8275,6 @@ void GLGizmoTextureDisplacement::on_render_input_window(float x, float y, float 
             const float  row_w = content_rx - p0.x;
             if (ImGui::InvisibleButton("##row", ImVec2(row_w, row_h)))
                 activate_slot = layer.slot;
-            m_imgui->record_named_item("Layer " + std::to_string(li + 1));
             const bool row_hovered = ImGui::IsItemHovered();
             ImGui::SetItemAllowOverlap(); // the row's own buttons, submitted after it, still take their clicks
             drop_target(li, layer.slot, p0, ImVec2(p0.x + row_w, p0.y + row_h));
@@ -8327,7 +8303,6 @@ void GLGizmoTextureDisplacement::on_render_input_window(float x, float y, float 
             } else if (ImGui::Button("?##thumb", ImVec2(th, th))) {
                 open_picker(layer.slot);
             }
-            m_imgui->record_named_item("Layer " + std::to_string(li + 1) + " image");
             hover_tip(_u8L("Pick a different image for this layer. The paint, depth and tiling stay as they are."));
             ImGui::SameLine();
 

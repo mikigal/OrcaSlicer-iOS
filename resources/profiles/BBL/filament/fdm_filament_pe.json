@@ -54,8 +54,7 @@
     ],
     "filament_dev_ams_drying_ams_limitations": [
         "1",
-        "0",
-        "2"
+        "0"
     ],
     "filament_dev_drying_cooling_temperature": [
         "50"

@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>喷嘴选择表格</title>
+    <script>
+      // Apply Orca's theme before the page is painted.
+      if (new URLSearchParams(window.location.search).get('dark') === '1')
+        document.documentElement.classList.add('darkmode');
+    </script>
     <style>
       html, body {
         margin: 0;
@@ -95,38 +100,38 @@
       }
 
       /* 暗黑模式样式 */
-      html[data-orca-theme="dark"],
-      html[data-orca-theme="dark"] body {
+      html.darkmode,
+      html.darkmode body {
         background-color: #1a1a1a;
       }
 
-      html[data-orca-theme="dark"] table {
+      html.darkmode table {
         color: #e0e0e0;
         border-color: #555555; /* 表格外边框 */
       }
 
-      html[data-orca-theme="dark"] th,
-      html[data-orca-theme="dark"] td {
+      html.darkmode th,
+      html.darkmode td {
         border-color: #555555; /* 所有单元格边框 */
       }
 
-      html[data-orca-theme="dark"] thead th {
+      html.darkmode thead th {
         background-color: #2d2d2d;
       }
 
-      html[data-orca-theme="dark"] tbody tr {
+      html.darkmode tbody tr {
         background-color: #222222;
       }
       
-      html[data-orca-theme="dark"] tbody tr:nth-child(even) {
+      html.darkmode tbody tr:nth-child(even) {
         background-color: #282828;
       }
 
-      html[data-orca-theme="dark"] input[type="radio"] {
+      html.darkmode input[type="radio"] {
         border-color: #777777;
       }
 
-      html[data-orca-theme="dark"] label {
+      html.darkmode label {
         color: #e0e0e0;
       }
     </style>
@@ -228,6 +233,10 @@
 
       // 初始化表格
       function initTable(data) {
+        if(data.darkmode == true)
+          document.documentElement.classList.add('darkmode');
+        else
+          document.documentElement.classList.remove('darkmode');
         updateTable(data);
         // 监听单选按钮变化，通知C++
         document.getElementById('tableBody').addEventListener('change', function(e) {

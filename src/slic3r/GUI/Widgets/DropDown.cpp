@@ -100,9 +100,6 @@ void DropDown::Invalidate(bool clear)
     }
     assert(selection < (int) items.size());
     need_sync = true;
-    // ORCA: the sub-list shares these items, so reset its selection with them
-    if (subDropDown)
-        subDropDown->Invalidate(clear);
 }
 
 void DropDown::SetSelection(int n)
@@ -559,10 +556,7 @@ int DropDown::selectedItem()
 
 void DropDown::messureSize()
 {
-    const int parent_width = GetParent() ? GetParent()->GetSize().x : -1;
-    // ORCA The parent can be resized without the items changing, e.g. with the sidebar.
-    if (!need_sync && parent_width == measured_parent_width) return;
-    measured_parent_width = parent_width;
+    if (!need_sync) return;
     textSize = wxSize();
     iconSize = wxSize();
     actionIconWidth = 0;
@@ -636,8 +630,7 @@ void DropDown::messureSize()
         }
     }
     szContent.y *= std::min((size_t) 15, std::max(count, (size_t) 1));
-    // ORCA: half row hints at more rows; count visible rows, as a group folds its items into one
-    szContent.y += count > 15 ? rowSize.y / 2 : 0;
+    szContent.y += items.size() > 15 ? rowSize.y / 2 : 0;
     wxWindow::SetSize(szContent);
 #ifdef __WXGTK__
     // Gtk has a wrapper window for popup widget
@@ -919,25 +912,6 @@ void DropDown::sendDropDownEvent()
     event.SetInt(index);
     event.SetString(items[index].text);
     GetEventHandler()->ProcessEvent(event);
-}
-
-bool DropDown::ClickItem(int n)
-{
-    // A group's sublist picks through its main list, which the pick closes, as a release over the
-    // sublist does.
-    if (mainDropDown)
-        return mainDropDown->ClickItem(n);
-    if (n < 0 || n >= int(items.size()) || (items[n].style & (DD_ITEM_STYLE_DISABLED | DD_ITEM_STYLE_SPLIT_ITEM)))
-        return false;
-    if (subDropDown && subDropDown->IsShown())
-        subDropDown->Dismiss();
-    wxCommandEvent event(wxEVT_COMBOBOX, GetId());
-    event.SetEventObject(this);
-    event.SetInt(n);
-    event.SetString(items[n].text);
-    GetEventHandler()->ProcessEvent(event);
-    DismissAndNotify();
-    return true;
 }
 
 void DropDown::sendDropDownActionEvent(int index)

@@ -11,13 +11,12 @@
 #include <utility>
 #include "slic3r/GUI/Widgets/RadioGroup.hpp"
 #include "libslic3r/Config.hpp"
-#include "slic3r/GUI/Widgets/LabeledCheckBox.hpp"
+#include "slic3r/GUI/Widgets/CheckBox.hpp"
 #include <cstring>
 #include "slic3r/GUI/wxExtensions.hpp"
 #include "slic3r/GUI/GUI_Utils.hpp"
 #include "slic3r/GUI/OptionsGroup.hpp"
 #include <vector>
-#include <optional>
 #include <string>
 #include <set>
 #include <algorithm>
@@ -144,9 +143,21 @@ SavePresetDialog::Item::Item(Preset::Type type, const std::string &suffix, wxBox
         const std::string parent_name = sel_preset.is_system ? sel_preset.name : sel_preset.inherits();
         const bool        has_parent  = !parent_name.empty();
 
-        auto detach_checkbox = new LabeledCheckBox(parent, has_parent ? _L("Detach from parent") : _L("Save without parent"));
-        detach_checkbox->SetToolTip(_L("Copies all inherited values from the parent into this preset and removes the parent relationship. Presets compatible only with the parent may become unsupported."));
-        sizer->Add(detach_checkbox, 0, wxTOP | wxLEFT, BORDER_W);
+        wxBoxSizer *detach_sizer = new wxBoxSizer(wxHORIZONTAL);
+
+        auto detach_tooltip  = _L("Copies all inherited values from the parent into this preset and removes the parent relationship. Presets compatible only with the parent may become unsupported.");
+
+        auto detach_checkbox = new ::CheckBox(parent);
+        detach_checkbox->SetToolTip(detach_tooltip);
+
+        auto detach_label    = new wxStaticText(parent, wxID_ANY, has_parent ? _L("Detach from parent") : _L("Save without parent"));
+        detach_label->SetFont(::Label::Body_14);
+        detach_label->SetForegroundColour(wxColour("#363636"));
+        detach_label->SetToolTip(detach_tooltip);
+
+        detach_sizer->Add(detach_checkbox, 0, wxALIGN_LEFT | wxLEFT, BORDER_W);
+        detach_sizer->Add(detach_label   , 0, wxALIGN_CENTRE_VERTICAL | wxLEFT, FromDIP(5));
+        sizer->Add(detach_sizer, 0, wxEXPAND | wxTOP, BORDER_W);
         sizer->AddSpacer(FromDIP(5));
 
         const wxString parent_text = has_parent ? from_u8(parent_name) : _L("Unique preset");
@@ -161,10 +172,19 @@ SavePresetDialog::Item::Item(Preset::Type type, const std::string &suffix, wxBox
         // Set initial state (unchecked by default)
         detach_checkbox->SetValue(m_detach);
         // Bind the checkbox event to update the detach state for this item
-        detach_checkbox->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& event) {
-            m_detach = event.IsChecked();
-            event.Skip();
+        detach_checkbox->Bind(wxEVT_TOGGLEBUTTON, [this, detach_checkbox](wxCommandEvent& event) {
+            m_detach = detach_checkbox->GetValue();
+            event.Skip(); // Let CheckBox update its bitmap for the new state.
         });
+
+        auto on_toggle = [detach_checkbox]() {
+            detach_checkbox->SetValue(!detach_checkbox->GetValue());
+            wxCommandEvent ev(wxEVT_TOGGLEBUTTON, detach_checkbox->GetId());
+            ev.SetEventObject(detach_checkbox);
+            detach_checkbox->GetEventHandler()->ProcessEvent(ev);
+        };
+        detach_label->Bind(wxEVT_LEFT_DOWN,   [on_toggle](wxMouseEvent& e) {if(!e.LeftDClick()) on_toggle();});
+        detach_label->Bind(wxEVT_LEFT_DCLICK, [on_toggle](wxMouseEvent& e) {on_toggle();});
     }
     
     m_radio_group->Bind(wxEVT_COMMAND_RADIOBOX_SELECTED, [this](wxCommandEvent &e) {
@@ -221,7 +241,7 @@ PresetNameStatus check_preset_name(const PresetCollection &presets, const std::s
 
     // Control characters (ASCII 0-31 and DEL) can come in through copy and paste, mostly tabs and line feeds.
     if (std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; })) {
-        info_line = _L("Name is invalid;\ncontrol characters are not allowed.");
+        info_line = _L("Name is invalid;") + "\n" + _L("control characters are not allowed.");
         return PresetNameStatus::Invalid;
     }
 
@@ -272,12 +292,6 @@ PresetNameStatus check_preset_name(const PresetCollection &presets, const std::s
     return PresetNameStatus::Valid;
 }
 
-std::optional<bool> locked_save_location(const PresetCollection &presets, const std::string &name)
-{
-    const Preset *existing = presets.find_preset(name, false);
-    return existing != nullptr ? std::optional<bool>(existing->is_project_embedded) : std::nullopt;
-}
-
 void SavePresetDialog::Item::update()
 {
     m_preset_name = into_u8(m_input_ctrl->GetTextCtrl()->GetValue());
@@ -286,10 +300,17 @@ void SavePresetDialog::Item::update()
     const PresetNameStatus   status = check_preset_name(*m_presets, m_preset_name, info_line);
     m_valid_type = status == PresetNameStatus::Invalid ? NoValid : status == PresetNameStatus::Warning ? Warning : Valid;
 
+    const Preset *existing = m_presets->find_preset(m_preset_name, false);
+
     // BBS: add project embedded presets logic
-    if (const std::optional<bool> locked = locked_save_location(*m_presets, m_preset_name)) { // ORCA RadioGroup
-        m_radio_group->SetSelection(*locked ? 1 : 0);
-        m_save_to_project = *locked;
+    if (existing) { // ORCA RadioGroup
+        if (existing->is_project_embedded) {
+            m_radio_group->SetSelection(1);
+            m_save_to_project = true;
+        } else {
+            m_radio_group->SetSelection(0);
+            m_save_to_project = false;
+        }
         m_radio_group->Disable();
     } else {
         m_radio_group->Enable();
@@ -402,7 +423,7 @@ void SavePresetDialog::input_name_from_other(std::string new_preset_name) {
 
 void SavePresetDialog::confirm_from_other() {
     for (Item *item : m_items)
-        if (item->type() == Preset::TYPE_PRINTER) update_physical_printers(m_action, item->preset_name());
+        if (item->type() == Preset::TYPE_PRINTER) update_physical_printers(item->preset_name());
 }
 
 // BBS: add project relate
@@ -507,22 +528,22 @@ void SavePresetDialog::on_dpi_changed(const wxRect &suggested_rect)
     Refresh();
 }
 
-void SavePresetDialog::update_physical_printers(ActionType action, const std::string &preset_name)
+void SavePresetDialog::update_physical_printers(const std::string &preset_name)
 {
-    if (action == UndefAction) return;
+    if (m_action == UndefAction) return;
 
     PhysicalPrinterCollection &physical_printers = wxGetApp().preset_bundle->physical_printers;
     if (!physical_printers.has_selection()) return;
 
     std::string printer_preset_name = physical_printers.get_selected_printer_preset_name();
 
-    if (action == Switch)
+    if (m_action == Switch)
         // unselect physical printer, if it was selected
         physical_printers.unselect_printer();
     else {
         PhysicalPrinter printer = physical_printers.get_selected_printer();
 
-        if (action == ChangePreset) printer.delete_preset(printer_preset_name);
+        if (m_action == ChangePreset) printer.delete_preset(printer_preset_name);
 
         if (printer.add_preset(preset_name)) physical_printers.save_printer(printer);
 
@@ -533,7 +554,7 @@ void SavePresetDialog::update_physical_printers(ActionType action, const std::st
 void SavePresetDialog::accept(wxCommandEvent &event)
 {
     for (Item *item : m_items)
-        if (item->type() == Preset::TYPE_PRINTER) update_physical_printers(m_action, item->preset_name());
+        if (item->type() == Preset::TYPE_PRINTER) update_physical_printers(item->preset_name());
 
     EndModal(wxID_OK);
 }

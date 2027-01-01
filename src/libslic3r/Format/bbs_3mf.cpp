@@ -5,7 +5,6 @@
 #include "../Preset.hpp"
 #include "../Utils.hpp"
 #include "../LocalesUtils.hpp"
-#include "../Machine.hpp"
 #include "../FilamentMixer.hpp"
 #include "../GCode.hpp"
 #include "../Geometry.hpp"
@@ -92,10 +91,6 @@
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/xml_parser.hpp>
 #include <boost/foreach.hpp>
-#include <boost/thread/condition_variable.hpp>
-#include <boost/thread/mutex.hpp>
-#include <boost/thread/thread.hpp>
-#include <boost/format.hpp>
 #include <openssl/md5.h>
 #include <string>
 #include <vector>
@@ -289,9 +284,6 @@ static constexpr const char *FILAMENT_USED_FOR_OBJECT = "used_for_object";
 static constexpr const char *FILAMENT_NOZZLE_GROUP_ID_TAG = "group_id";
 static constexpr const char *FILAMENT_NOZZLE_DIAMETER_TAG = "nozzle_diameter";
 static constexpr const char *FILAMENT_NOZZLE_VOLUME_TYPE_TAG = "volume_type";
-static constexpr const char *FILAMENT_DIRECTLY_USED_ATTR = "directly_used";
-static constexpr const char *FILAMENT_TOTAL_LOAD_TIME_TAG = "total_load_time";
-static constexpr const char *FILAMENT_TOTAL_UNLOAD_TIME_TAG = "total_unload_time";
 static constexpr const char *NOZZLE_TAG = "nozzle";
 static constexpr const char *FILAMENT_TRAY_INFO_ID_TAG     = "tray_info_idx";
 static constexpr const char *LAYER_FILAMENT_LISTS_TAG      = "layer_filament_lists";
@@ -359,7 +351,6 @@ static constexpr const char* TRANSFORM_ATTR = "transform";
 static constexpr const char* OFFSET_ATTR = "offset";
 static constexpr const char* PRINTABLE_ATTR = "printable";
 static constexpr const char* AUTO_DROP_ATTR = "auto_drop";
-static constexpr const char* IMPORTED_PARTS_HIDDEN_KEY = "orca:imported_parts_hidden";
 static constexpr const char* INSTANCESCOUNT_ATTR = "instances_count";
 static constexpr const char* CUSTOM_SUPPORTS_ATTR = "paint_supports";
 static constexpr const char* CUSTOM_FUZZY_SKIN_ATTR  = "paint_fuzzy_skin";
@@ -372,7 +363,6 @@ static constexpr const char* TEXTURE_DISPLACEMENT_ATTRS[Slic3r::TEXTURE_DISPLACE
     "paint_texture_4", "paint_texture_5", "paint_texture_6", "paint_texture_7" };
 static constexpr const char* TEXTURE_DISPLACEMENT_KEY = "texture_displacement";
 static constexpr const char* TEXTURE_DISPLACEMENT_DIR = "Metadata/texture_displacement/";
-static constexpr const char* PAINTED_MODIFIER_ATTR = "paint_modifier";
 // BBS
 static constexpr const char* FACE_PROPERTY_ATTR = "face_property";
 
@@ -398,7 +388,6 @@ static constexpr const char* IMEX_HEAD_FILAMENT_MAP_ATTR = "imex_head_filament_m
 static constexpr const char* FILAMENT_MAP_MODE_ATTR = "filament_map_mode";
 static constexpr const char* FILAMENT_MAP_ATTR = "filament_maps";
 static constexpr const char* FILAMENT_VOL_MAP_ATTR = "filament_volume_maps";
-static constexpr const char* FILAMENT_NOZZLE_MAP_ATTR = "filament_nozzle_maps";
 static constexpr const char* LIMIT_FILAMENT_MAP_ATTR = "limit_filament_maps";
 static constexpr const char* GCODE_FILE_ATTR = "gcode_file";
 static constexpr const char* THUMBNAIL_FILE_ATTR = "thumbnail_file";
@@ -427,9 +416,6 @@ static constexpr const char* SUPPORT_USED_ATTR = "support_used";
 static constexpr const char* LABEL_OBJECT_ENABLED_ATTR = "label_object_enabled";
 static constexpr const char* ENABLE_FILAMENT_DYNAMIC_MAP_ATTR = "enable_filament_dynamic_map";
 static constexpr const char* HAS_FILAMENT_SWITCHER_ATTR = "has_filament_switcher";
-static constexpr const char* PAUSE_COUNT_ATTR = "pause_count";
-static constexpr const char* SUPPORT_MATERIAL_ON_WIPE_TOWER_ATTR = "support_material_on_wipe_tower";
-static constexpr const char* MULTI_NOZZLE_DIAMETER_MODE_ATTR = "multi_nozzle_diameter_mode";
 static constexpr const char* SKIPPED_ATTR = "skipped";
 
 static constexpr const char* OBJECT_TYPE = "object";
@@ -443,10 +429,6 @@ static constexpr const char* PART_TYPE_KEY = "part_type";
 static constexpr const char* PRECISE_SEAM_TYPE_KEY = "precise_seam_type";
 // Preserve dormant settings without turning an older reader's modifier into an active override.
 static constexpr char PRECISE_SEAM_CONFIG_PREFIX[] = "precise_seam_config:";
-// Painted modifiers are stored as modifiers with prefixed settings, so older readers load them as inert modifiers.
-static constexpr const char* PAINTED_MODIFIER_DEPTH_KEY = "painted_modifier_depth";
-static constexpr const char* PAINTED_MODIFIER_HOST_KEY = "painted_modifier_host";
-static constexpr char PAINTED_MODIFIER_CONFIG_PREFIX[] = "painted_modifier_config:";
 static constexpr const char* MATRIX_KEY = "matrix";
 static constexpr const char* SOURCE_FILE_KEY = "source_file";
 static constexpr const char* SOURCE_OBJECT_ID_KEY = "source_object_id";
@@ -479,7 +461,6 @@ static constexpr const char *LINE_GAP_ATTR    = "line_gap";
 static constexpr const char *LINE_HEIGHT_ATTR = "line_height";
 static constexpr const char *BOLDNESS_ATTR    = "boldness";
 static constexpr const char *SKEW_ATTR        = "skew";
-static constexpr const char *ARC_RADIUS_ATTR  = "arc_radius";
 static constexpr const char *PER_GLYPH_ATTR   = "per_glyph";
 static constexpr const char *HORIZONTAL_ALIGN_ATTR  = "horizontal";
 static constexpr const char *VERTICAL_ALIGN_ATTR    = "vertical";
@@ -750,10 +731,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 {
     if (!result) return;
 
-    // Pauses in the sliced G-code, written to slice_info as pause_count (Bambu Studio does the same).
-    pause_count = int(std::count_if(result->custom_gcode_per_print_z.begin(), result->custom_gcode_per_print_z.end(),
-                                    [](const CustomGCode::Item &item) { return item.type == CustomGCode::PausePrint; }));
-
     PrintEstimatedStatistics &ps                            = result->print_statistics;
     std::vector<float>        m_filament_diameters          = result->filament_diameters;
     std::vector<float>        m_filament_densities          = result->filament_densities;
@@ -772,12 +749,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         info.id = it->first;
         info.used_g = used_filament_g;
         info.used_m = used_filament_m;
-        // Per-filament load and unload time and direct use, as Bambu Studio writes them into slice_info.
-        if (auto load_it = ps.load_time_per_filament.find(it->first); load_it != ps.load_time_per_filament.end())
-            info.total_load_time = load_it->second;
-        if (auto unload_it = ps.unload_time_per_filament.find(it->first); unload_it != ps.unload_time_per_filament.end())
-            info.total_unload_time = unload_it->second;
-        info.directly_used = true;
 
         // Stamp each filament's logical-nozzle assignment onto the saved 3mf so the device/monitor can
         // reconstruct it. This block runs for every print: reorder_extruders_for_minimum_flush_volume
@@ -889,7 +860,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             // One per texture displacement layer slot, indexed like `triangles` but stored only as far as the
             // slot's last painted triangle: empty when the slot has no paint, which is nearly every file.
             std::vector<std::string> texture_displacement[TEXTURE_DISPLACEMENT_MAX_LAYERS];
-            std::vector<std::string> painted_modifier;
             // BBS
             std::vector<std::string> face_properties;
 
@@ -912,7 +882,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 fuzzy_skin.clear();
                 for (std::vector<std::string> &slot : texture_displacement)
                     slot.clear();
-                painted_modifier.clear();
             }
         };
 
@@ -1199,7 +1168,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         bool m_load_model = false;
         bool m_load_aux = false;
         bool m_load_config = false;
-        bool m_keep_original_names = false;
         // backup & restore
         bool m_load_restore = false;
         std::string m_backup_path;
@@ -1525,8 +1493,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         m_load_aux = strategy & LoadStrategy::LoadAuxiliary;
         m_load_restore = strategy & LoadStrategy::Restore;
         m_load_config = strategy & LoadStrategy::LoadConfig;
-        // Project part metadata remains authoritative; the opt-in only fills missing CAD labels.
-        m_keep_original_names = (strategy & LoadStrategy::KeepOriginalNames) && !m_load_config;
         m_model = &model;
         m_unit_factor = 1.0f;
         m_curr_object = nullptr;
@@ -2294,7 +2260,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
             ObjectMetadata::VolumeMetadataList volumes;
             ObjectMetadata::VolumeMetadataList* volumes_ptr = nullptr;
-            bool imported_parts_hidden = false;
 
             // 2.4.x stored auto_drop on build items, shared by all instances of an object; any "off" wins
             const bool legacy_auto_drop = !m_items_auto_drop_off.count(object.first.second);
@@ -2309,9 +2274,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 for (const Metadata& metadata : obj_metadata->second.metadata) {
                     if (metadata.key == "name")
                         model_object->name = metadata.value;
-                    // This is model presentation state, never a print configuration option.
-                    else if (metadata.key == IMPORTED_PARTS_HIDDEN_KEY)
-                        imported_parts_hidden = metadata.value == "1";
                     //BBS: add module name
                     else if (metadata.key == "module")
                         model_object->module_name = metadata.value;
@@ -2355,8 +2317,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
             if (!_generate_volumes_new(*model_object, object_id_list, *volumes_ptr, config_substitutions))
                 return false;
-            // add_volume reveals edited objects, so restore persisted presentation after creation.
-            model_object->imported_parts_hidden = imported_parts_hidden;
 
             // Apply cut information for object if any was loaded
             // m_cut_object_ids are indexed by a 1 based model object index.
@@ -2835,7 +2795,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             const std::string& temp_path = model.get_backup_path();
 
             std::string dest_file = temp_path + std::string("/") + "_temp_3.config";;
-            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_file.c_str(), 0);
+            std::string dest_zip_file = encode_path(dest_file.c_str());
+            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_zip_file.c_str(), 0);
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", extract  %1% from 3mf %2%, ret %3%\n") % dest_file % stat.m_filename % res;
             if (res == 0) {
                 add_error("Error while extract project config file to file");
@@ -2871,7 +2832,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             else
                 return;*/
             std::string dest_file = m_backup_path + std::string("/") + "_temp_2.config";;
-            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_file.c_str(), 0);
+            std::string dest_zip_file = encode_path(dest_file.c_str());
+            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_zip_file.c_str(), 0);
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", extract  %1% from 3mf %2%, ret %3%\n") % dest_file % stat.m_filename % res;
             if (res == 0) {
                 add_error("Error while extract auxiliary file to file");
@@ -2992,7 +2954,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     boost::filesystem::create_directories(parent_full_path);
             }
             dest_file = dir.string() + std::string("/") + dest_file;
-            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_file.c_str(), 0);
+            std::string dest_zip_file = encode_path(dest_file.c_str());
+            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_zip_file.c_str(), 0);
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", extract  %1% from 3mf %2%, ret %3%\n") % dest_file % stat.m_filename % res;
             if (res == 0) {
                 add_error("Error while extract auxiliary file to file");
@@ -3015,7 +2978,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             // BBS: use backup path
             //aux directory from model
             boost::filesystem::path dest_path = boost::filesystem::path(m_backup_path + "/" + src_file);
-            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_path.string().c_str(), 0);
+            std::string dest_zip_file = encode_path(dest_path.string().c_str());
+            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_zip_file.c_str(), 0);
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", extract  %1% from 3mf %2%, ret %3%\n") % dest_path % stat.m_filename % res;
             if (res == 0) {
                 add_error("Error while extract file to temp directory");
@@ -3499,11 +3463,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                             type = static_cast<CustomGCode::Type>(tree.get<int>("<xmlattr>.type"));
                             extra = tree.get<std::string>("<xmlattr>.extra");
                         }
-                        CustomGCode::Item item{ print_z, type, extruder, color, extra };
-                        // Written for a code inside the layer; older versions run it before the layer.
-                        if (const auto length = tree.get_optional<double>("<xmlattr>.length"))
-                            item.position = CustomGCode::LayerPosition{ *length, tree.get<double>("<xmlattr>.x"), tree.get<double>("<xmlattr>.y") };
-                        m_model->plates_custom_gcodes[plate_id - 1].gcodes.push_back(std::move(item));
+                        m_model->plates_custom_gcodes[plate_id - 1].gcodes.push_back(CustomGCode::Item{ print_z, type, extruder, color, extra });
                     }
                 }
             };
@@ -4088,7 +4048,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     mask.resize(m_curr_object->geometry.triangles.size());
                     mask.back() = paint;
                 }
-            m_curr_object->geometry.painted_modifier.push_back(bbs_get_attribute_value_string(attributes, num_attributes, PAINTED_MODIFIER_ATTR));
             // BBS
             m_curr_object->geometry.face_properties.push_back(bbs_get_attribute_value_string(attributes, num_attributes, FACE_PROPERTY_ATTR));
         }
@@ -4744,31 +4703,17 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             else if (key == FILAMENT_VOL_MAP_ATTR) {
                 if (m_curr_plater){
                     auto filament_volume_map = get_vector_from_string(value);
-                    // A per-hotend map holds each hotend's own flow type, so it keeps every concrete flow type, and only a
-                    // value that names none becomes Standard.
-                    const ConfigOption *map_mode   = m_curr_plater->config.option("filament_map_mode");
-                    const bool          per_hotend = map_mode != nullptr && map_mode->getInt() == fmmNozzleManual;
                     for (size_t idx = 0; idx < filament_volume_map.size(); ++idx) {
-                        int &volume = filament_volume_map[idx];
-                        if (per_hotend) {
-                            if (volume < 0 || volume > nvtMaxNozzleVolumeType || volume == nvtHybrid)
-                                volume = nvtStandard;
-                            continue;
-                        }
                         // The map feeds per-filament slot resolution and grouping. Clamp any
                         // higher volume-type back to Standard(0) on load: Hybrid(2) is only an
                         // in-memory grouping seed that is never persisted, and TPU High Flow(3)
                         // is clamped with the same information loss on every load.
-                        if (volume > 1) {
-                            volume = 0;
+                        if (filament_volume_map[idx] > 1) {
+                            filament_volume_map[idx] = 0;
                         }
                     }
                     m_curr_plater->config.set_key_value("filament_volume_map", new ConfigOptionInts(filament_volume_map));
                 }
-            }
-            else if (key == FILAMENT_NOZZLE_MAP_ATTR) {
-                if (m_curr_plater)
-                    m_curr_plater->config.set_key_value("filament_nozzle_map", new ConfigOptionInts(get_vector_from_string(value)));
             }
             else if (key == GCODE_FILE_ATTR)
             {
@@ -4926,13 +4871,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             filament_info.group_id = parse_int_list(group_id);
             filament_info.nozzle_diameter = string_to_double_decimal_point(nozzle_diameter);
             filament_info.nozzle_volume_type = volume_type;
-            std::string directly_used = bbs_get_attribute_value_string(attributes, num_attributes, FILAMENT_DIRECTLY_USED_ATTR);
-            if (!directly_used.empty())
-                std::istringstream(directly_used) >> std::boolalpha >> filament_info.directly_used;
-            std::string total_load_time   = bbs_get_attribute_value_string(attributes, num_attributes, FILAMENT_TOTAL_LOAD_TIME_TAG);
-            std::string total_unload_time = bbs_get_attribute_value_string(attributes, num_attributes, FILAMENT_TOTAL_UNLOAD_TIME_TAG);
-            filament_info.total_load_time   = atof(total_load_time.c_str());
-            filament_info.total_unload_time = atof(total_unload_time.c_str());
             m_curr_plater->slice_filaments_info.push_back(filament_info);
         }
         return true;
@@ -5288,8 +5226,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
         //unsigned int geo_tri_count = (unsigned int)geometry.triangles.size();
         unsigned int renamed_volumes_count = 0;
-        // Painted modifiers and the index of their host volume, resolved once all volumes exist.
-        std::vector<std::pair<ModelVolume*, int>> painted_modifier_hosts;
 
         for (unsigned int index = 0; index < sub_objects.size(); index++)
         {
@@ -5452,7 +5388,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 volume->seam_facets.reserve(triangles_count);
                 volume->mmu_segmentation_facets.reserve(triangles_count);
                 volume->fuzzy_skin_facets.reserve(triangles_count);
-                volume->painted_modifier_facets.reserve(triangles_count);
                 for (size_t i=0; i<triangles_count; ++i) {
                     assert(i < sub_object->geometry.custom_supports.size());
                     assert(i < sub_object->geometry.custom_seam.size());
@@ -5466,8 +5401,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                         volume->mmu_segmentation_facets.set_triangle_from_string(i, sub_object->geometry.mmu_segmentation[i]);
                     if (!sub_object->geometry.fuzzy_skin[i].empty())
                         volume->fuzzy_skin_facets.set_triangle_from_string(i, sub_object->geometry.fuzzy_skin[i]);
-                    if (!sub_object->geometry.painted_modifier[i].empty())
-                        volume->painted_modifier_facets.set_triangle_from_string(i, sub_object->geometry.painted_modifier[i]);
                 }
                 volume->supported_facets.shrink_to_fit();
                 volume->seam_facets.shrink_to_fit();
@@ -5487,8 +5420,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     facets.shrink_to_fit();
                     facets.touch();
                 }
-                volume->painted_modifier_facets.shrink_to_fit();
-                volume->painted_modifier_facets.touch();
             }
 
             volume->set_type(volume_data->part_type);
@@ -5500,8 +5431,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
             // Apply the seam mode after all base-type metadata, regardless of XML key order.
             ModelVolumeType precise_seam_type = ModelVolumeType::INVALID;
-            std::optional<float> painted_modifier_depth;
-            int painted_modifier_host = -1;
             // apply the remaining volume's metadata
             for (const Metadata& metadata : volume_data->metadata) {
                 if (metadata.key == NAME_KEY)
@@ -5515,12 +5444,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     volume->set_type(ModelVolume::type_from_string(metadata.value));
                 else if (metadata.key == PRECISE_SEAM_TYPE_KEY)
                     precise_seam_type = ModelVolume::type_from_string(metadata.value);
-                else if (boost::starts_with(metadata.key, PRECISE_SEAM_CONFIG_PREFIX) || boost::starts_with(metadata.key, PAINTED_MODIFIER_CONFIG_PREFIX))
+                else if (boost::starts_with(metadata.key, PRECISE_SEAM_CONFIG_PREFIX))
                     continue; // Restore dormant settings only after the final volume type is known.
-                else if (metadata.key == PAINTED_MODIFIER_DEPTH_KEY)
-                    painted_modifier_depth = float(::atof(metadata.value.c_str()));
-                else if (metadata.key == PAINTED_MODIFIER_HOST_KEY)
-                    painted_modifier_host = ::atoi(metadata.value.c_str());
                 else if (metadata.key == SOURCE_FILE_KEY)
                     volume->source.input_file = metadata.value;
                 else if (metadata.key == SOURCE_OBJECT_ID_KEY)
@@ -5547,17 +5472,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             // Ignore seam metadata on other base types; legacy inline seam types still load above.
             if (volume->is_modifier() && is_precise_seam(precise_seam_type))
                 volume->set_type(precise_seam_type);
-            else if (volume->is_modifier() && painted_modifier_depth) {
-                volume->set_type(ModelVolumeType::PAINTED_MODIFIER);
-                volume->painted_modifier_depth = std::max(0.f, *painted_modifier_depth);
-                painted_modifier_hosts.emplace_back(volume, painted_modifier_host);
-                for (const Metadata& metadata : volume_data->metadata)
-                    if (boost::starts_with(metadata.key, PAINTED_MODIFIER_CONFIG_PREFIX)) {
-                        const std::string key = metadata.key.substr(sizeof(PAINTED_MODIFIER_CONFIG_PREFIX) - 1);
-                        if (!key.empty())
-                            volume->config.set_deserialize(key, metadata.value, config_substitutions);
-                    }
-            }
 
             // Unknown seam modes must remain inert modifiers, even when dormant settings are present.
             if (volume->is_precise_seam()) {
@@ -5571,8 +5485,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             }
 
             // this may happen for 3mf saved by 3rd part softwares
-            if (volume->name.empty() && m_keep_original_names)
-                volume->name = sub_object->name;
             if (volume->name.empty()) {
                 volume->name = object.name;
                 if (renamed_volumes_count > 0)
@@ -5580,11 +5492,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 ++renamed_volumes_count;
             }
         }
-
-        for (auto [volume, host_idx] : painted_modifier_hosts)
-            if (host_idx >= 0 && host_idx < int(object.volumes.size()) && object.volumes[host_idx]->is_model_part())
-                volume->painted_modifier_host = object.volumes[host_idx]->id();
-        object.sync_painted_modifiers();
 
         return true;
     }
@@ -6025,7 +5932,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     mask.resize(current_object->geometry.triangles.size());
                     mask.back() = paint;
                 }
-            current_object->geometry.painted_modifier.push_back(bbs_get_attribute_value_string(attributes, num_attributes, PAINTED_MODIFIER_ATTR));
             // BBS
             current_object->geometry.face_properties.push_back(bbs_get_attribute_value_string(attributes, num_attributes, FACE_PROPERTY_ATTR));
         }
@@ -6331,7 +6237,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         bool m_skip_auxiliary { false };    // skip normal axuiliary files
         bool m_minimal_published { false }; // published 3MF: omit the project config, the embedded preset files and the slicer tags
         bool m_use_loaded_id { false };        // whether to use loaded id for identify_id
-        Machine m_machine;
         bool m_share_mesh { false };        // whether to share mesh between objects
         std::string m_thumbnail_middle = PRINTER_THUMBNAIL_MIDDLE_FILE;
         std::string m_thumbnail_small  = PRINTER_THUMBNAIL_SMALL_FILE;
@@ -6436,7 +6341,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         m_minimal_published = store_params.strategy & SaveStrategy::MinimalPublished;
 
         m_use_loaded_id = store_params.strategy & SaveStrategy::UseLoadedId;
-        m_machine = store_params.machine;
 
         if (auto info = store_params.model->model_info) {
             if (auto iter = info->metadata_items.find("Thumbnail_Small"); iter != info->metadata_items.end())
@@ -7020,11 +6924,11 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         auto end = nocomp_exts + sizeof(nocomp_exts) / sizeof(nocomp_exts[0]);
         bool nocomp = std::find_if(nocomp_exts, end, [&path_in_zip](auto & ext) { return boost::algorithm::ends_with(path_in_zip, ext); }) != end;
 #if WRITE_ZIP_LANGUAGE_ENCODING
-        bool result = mz_zip_writer_add_file(&archive, path_in_zip.c_str(), src_file_path.c_str(), NULL, 0, nocomp ? MZ_NO_COMPRESSION : MZ_DEFAULT_LEVEL);
+        bool result = mz_zip_writer_add_file(&archive, path_in_zip.c_str(), encode_path(src_file_path.c_str()).c_str(), NULL, 0, nocomp ? MZ_NO_COMPRESSION : MZ_DEFAULT_LEVEL);
 #else
         std::string native_path = encode_path(path_in_zip.c_str());
         std::string extra = ZipUnicodePathExtraField::encode(path_in_zip, native_path);
-        bool result = mz_zip_writer_add_file_ex(&archive, native_path.c_str(), src_file_path.c_str(), NULL, 0, nocomp ? MZ_ZIP_FLAG_ASCII_FILENAME : MZ_DEFAULT_COMPRESSION,
+        bool result = mz_zip_writer_add_file_ex(&archive, native_path.c_str(), encode_path(src_file_path.c_str()).c_str(), NULL, 0, nocomp ? MZ_ZIP_FLAG_ASCII_FILENAME : MZ_DEFAULT_COMPRESSION,
                 extra.c_str(), extra.length(), extra.c_str(), extra.length());
 #endif
         if (!result) {
@@ -7485,8 +7389,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                                     && (shared_volume->seam_facets.equals(volume->seam_facets))
                                     && (shared_volume->mmu_segmentation_facets.equals(volume->mmu_segmentation_facets))
                                     && (shared_volume->fuzzy_skin_facets.equals(volume->fuzzy_skin_facets))
-                                    && same_texture_paint
-                                    && (shared_volume->painted_modifier_facets.equals(volume->painted_modifier_facets)))
+                                    && same_texture_paint)
                                 {
                                     auto data = iter->second.first;
                                     const_cast<_BBS_3MF_Exporter *>(this)->m_volume_paths.insert({volume, {data->sub_path, data->volumes_objectID.find(iter->second.second)->second}});
@@ -7913,15 +7816,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     output_buffer += TEXTURE_DISPLACEMENT_ATTRS[slot];
                     output_buffer += "=\"";
                     output_buffer += texture_paint;
-                    output_buffer += "\"";
-                }
-
-                std::string painted_modifier_data_string = volume->painted_modifier_facets.get_triangle_as_string(i);
-                if (!painted_modifier_data_string.empty()) {
-                    output_buffer += " ";
-                    output_buffer += PAINTED_MODIFIER_ATTR;
-                    output_buffer += "=\"";
-                    output_buffer += painted_modifier_data_string;
                     output_buffer += "\"";
                 }
 
@@ -8436,9 +8330,6 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                     stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"module\" " << VALUE_ATTR << "=\"" << xml_escape(obj->module_name) << "\"/>\n";
 
                 // stores object's config data
-                if (obj->imported_parts_hidden)
-                    stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << IMPORTED_PARTS_HIDDEN_KEY
-                           << "\" " << VALUE_ATTR << "=\"1\"/>\n";
                 for (const std::string& key : obj->config.keys()) {
                     stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << key << "\" " << VALUE_ATTR << "=\"" << obj->config.opt_serialize(key) << "\"/>\n";
                 }
@@ -8458,20 +8349,11 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                             stream << ID_ATTR << "=\"" << volume_id << "\" ";
 
                             // Older slicers must recognize the base type even when they ignore seam metadata.
-                            const ModelVolumeType stored_type = volume->is_precise_seam() || volume->is_painted_modifier() ? ModelVolumeType::PARAMETER_MODIFIER : volume->type();
+                            const ModelVolumeType stored_type = volume->is_precise_seam() ? ModelVolumeType::PARAMETER_MODIFIER : volume->type();
                             stream << SUBTYPE_ATTR << "=\"" << ModelVolume::type_to_string(stored_type) << "\">\n";
                             if (volume->is_precise_seam())
                                 stream << "      <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << PRECISE_SEAM_TYPE_KEY << "\" " << VALUE_ATTR << "=\"" <<
                                     ModelVolume::type_to_string(volume->type()) << "\"/>\n";
-                            if (volume->is_painted_modifier()) {
-                                stream << "      <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << PAINTED_MODIFIER_DEPTH_KEY << "\" " << VALUE_ATTR << "=\"" <<
-                                    volume->painted_modifier_depth << "\"/>\n";
-                                const ModelVolumePtrs &obj_volumes = obj_metadata.second.object->volumes;
-                                const ModelVolume     *host        = obj_metadata.second.object->painted_modifier_host(*volume);
-                                if (auto host_it = std::find(obj_volumes.begin(), obj_volumes.end(), host); host_it != obj_volumes.end())
-                                    stream << "      <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << PAINTED_MODIFIER_HOST_KEY << "\" " << VALUE_ATTR << "=\"" <<
-                                        (host_it - obj_volumes.begin()) << "\"/>\n";
-                            }
                             //stream << "    <" << PART_TAG << " " << ID_ATTR << "=\"" << it->second << "\" " << SUBTYPE_ATTR << "=\"" << ModelVolume::type_to_string(volume->type()) << "\">\n";
 
                             // stores volume's name
@@ -8522,8 +8404,8 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                             // stores volume's config data
                             for (const std::string& key : volume->config.keys()) {
                                 // Seam settings are inactive but must survive changing the helper back into a part/modifier.
-                                const std::string stored_key = volume->is_precise_seam()     ? PRECISE_SEAM_CONFIG_PREFIX + key :
-                                                               volume->is_painted_modifier() ? PAINTED_MODIFIER_CONFIG_PREFIX + key : key;
+                                const bool dormant = volume->is_precise_seam();
+                                const std::string stored_key = dormant ? PRECISE_SEAM_CONFIG_PREFIX + key : key;
                                 const std::string value = volume->config.opt_serialize(key);
                                 // Config serialization is C-style, not XML: escape active settings too, including tabs.
                                 stream << "      <" << METADATA_TAG << " "<< KEY_ATTR << "=\"" << stored_key << "\" " << VALUE_ATTR << "=\"" << xml_escape_double_quotes_attribute_value(value) << "\"/>\n";
@@ -8661,19 +8543,6 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                     for (int i = 0; i < volume_values.size(); ++i) {
                         stream << volume_values[i];
                         if (i != (volume_values.size() - 1))
-                            stream << " ";
-                    }
-                    stream << "\"/>\n";
-                }
-
-                // A per-hotend map names each filament's hotend; in the other modes the slicer writes this map.
-                ConfigOptionInts* filament_nozzle_maps_opt = plate_data->config.option<ConfigOptionInts>("filament_nozzle_map");
-                if (filament_map_mode_opt != nullptr && filament_map_mode_opt->getInt() == fmmNozzleManual && filament_nozzle_maps_opt != nullptr) {
-                    stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << FILAMENT_NOZZLE_MAP_ATTR << "\" " << VALUE_ATTR << "=\"";
-                    const std::vector<int>& nozzle_values = filament_nozzle_maps_opt->values;
-                    for (size_t i = 0; i < nozzle_values.size(); ++i) {
-                        stream << nozzle_values[i];
-                        if (i + 1 != nozzle_values.size())
                             stream << " ";
                     }
                     stream << "\"/>\n";
@@ -8923,12 +8792,10 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << TIMELAPSE_TYPE_ATTR << "\" " << VALUE_ATTR << "=\"" << timelapse_type << "\"/>\n";
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << SLICE_PREDICTION_ATTR << "\" " << VALUE_ATTR << "=\"" << plate_data->get_gcode_prediction_str() << "\"/>\n";
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << SLICE_WEIGHT_ATTR      << "\" " << VALUE_ATTR << "=\"" <<  plate_data->get_gcode_weight_str() << "\"/>\n";
-                stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << PAUSE_COUNT_ATTR << "\" " << VALUE_ATTR << "=\"" << plate_data->pause_count << "\"/>\n";
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << FIRST_LAYER_TIME_ATTR      << "\" " << VALUE_ATTR << "=\"" <<  plate_data->first_layer_time << "\"/>\n";
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << OUTSIDE_ATTR      << "\" " << VALUE_ATTR << "=\"" << std::boolalpha<< plate_data->toolpath_outside << "\"/>\n";
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << SUPPORT_USED_ATTR << "\" " << VALUE_ATTR << "=\"" << std::boolalpha<< plate_data->is_support_used << "\"/>\n";
                 stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << LABEL_OBJECT_ENABLED_ATTR << "\" " << VALUE_ATTR << "=\"" << std::boolalpha<< plate_data->is_label_object_enabled << "\"/>\n";
-                stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << SUPPORT_MATERIAL_ON_WIPE_TOWER_ATTR << "\" " << VALUE_ATTR << "=\"" << std::boolalpha << false << "\"/>\n";
                 // Report the plate's dynamic-map state from the grouping result. The result is present
                 // for the whole fleet (a static single-nozzle result too), so this if-branch is normally
                 // taken; is_support_dynamic_nozzle_map() is false for any non-dynamic (static /
@@ -8942,8 +8809,6 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                     bool has_filament_switcher = config.has("has_filament_switcher") ? config.opt_bool("has_filament_switcher") : false;
                     stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << HAS_FILAMENT_SWITCHER_ATTR << "\" " << VALUE_ATTR << "=\"" << std::boolalpha << has_filament_switcher << "\"/>\n";
                 }
-                stream << "    <" << METADATA_TAG << " " << KEY_ATTR << "=\"" << MULTI_NOZZLE_DIAMETER_MODE_ATTR << "\" " << VALUE_ATTR << "=\""
-                       << (multi_nozzle_diameter_mode_enabled(config) ? "1" : "0") << "\"/>\n";
 
                 std::vector<int> filament_maps = plate_data->filament_maps;
                 if (filament_maps.empty())
@@ -8966,7 +8831,7 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                 // reconstruct here from the (sorted) objects_and_instances list. identify_id is unchanged.
                 // BambuLab printers keep the raw object name.
                 const GCodeFlavor slice_gcode_flavor    = config.opt_enum<GCodeFlavor>("gcode_flavor");
-                const bool        use_gcode_object_name  = !m_machine.is_bambu() &&
+                const bool        use_gcode_object_name  = !GCodeProcessor::s_IsBBLPrinter &&
                     (slice_gcode_flavor == gcfKlipper || slice_gcode_flavor == gcfMarlinLegacy ||
                      slice_gcode_flavor == gcfMarlinFirmware || slice_gcode_flavor == gcfRepRapFirmware);
                 int gcode_object_index = -1;
@@ -9070,10 +8935,7 @@ bool _BBS_3MF_Exporter::_add_model_config_file_to_archive(mz_zip_archive& archiv
                            << FILAMENT_NOZZLE_DIAMETER_TAG << "=\"" << filament_nozzle_diameter << "\" "
                            << FILAMENT_NOZZLE_VOLUME_TYPE_TAG << "=\"" << filament_nozzle_volume_type << "\" "
                            << FILAMENT_USED_FOR_OBJECT << "=\"" << std::boolalpha << it->used_for_object << "\" "
-                           << FILAMENT_USED_FOR_SUPPORT << "=\"" << std::boolalpha << it->used_for_support << "\" "
-                           << FILAMENT_DIRECTLY_USED_ATTR << "=\"" << std::boolalpha << it->directly_used << "\" "
-                           << FILAMENT_TOTAL_LOAD_TIME_TAG << "=\"" << it->total_load_time << "\" "
-                           << FILAMENT_TOTAL_UNLOAD_TIME_TAG << "=\"" << it->total_unload_time << "\"/>\n";
+                           << FILAMENT_USED_FOR_SUPPORT << "=\"" << std::boolalpha << it->used_for_support << "\"/>\n";
                 }
 
                 // Mixed (virtual) filaments used by this plate. These are resolved to physical
@@ -9246,11 +9108,6 @@ bool _BBS_3MF_Exporter::_add_custom_gcode_per_print_z_file_to_archive(mz_zip_arc
                 code_tree.put("<xmlattr>.extruder", code.extruder);
                 code_tree.put("<xmlattr>.color", code.color);
                 code_tree.put("<xmlattr>.extra", code.extra);
-                if (code.position) {
-                    code_tree.put("<xmlattr>.length", code.position->length);
-                    code_tree.put("<xmlattr>.x", code.position->x);
-                    code_tree.put("<xmlattr>.y", code.position->y);
-                }
 
                 //BBS
                 std::string gcode = //code.type == CustomGCode::ColorChange ? config->opt_string("color_change_gcode")    :
@@ -9543,10 +9400,11 @@ private:
 
     ~_BBS_Backup_Manager() {
 #ifdef _WIN32
-        // In a DLL this runs after ExitProcess has killed the worker, possibly while it held m_mutex.
-        while (!m_mutex.try_lock())
-            if (m_thread.timed_join(boost::posix_time::milliseconds(1)))
-                return;
+        // Runs at DLL unload, after ExitProcess killed the worker, which may have died holding m_mutex.
+        if (!m_mutex.try_lock()) {
+            m_thread.detach();
+            return;
+        }
         m_mutex.unlock();
 #endif
         push_task({Exit});
@@ -10106,8 +9964,6 @@ void TextConfigurationSerialization::to_xml(std::stringstream &stream, const Tex
         stream << BOLDNESS_ATTR << "=\"" << *fp.boldness << "\" ";
     if (fp.skew.has_value())
         stream << SKEW_ATTR << "=\"" << *fp.skew << "\" ";
-    if (fp.arc_radius.has_value())
-        stream << ARC_RADIUS_ATTR << "=\"" << *fp.arc_radius << "\" ";
     if (fp.per_glyph)
         stream << PER_GLYPH_ATTR << "=\"" << 1 << "\" ";
     stream << HORIZONTAL_ALIGN_ATTR << "=\"" << bimap_cvt(horizontal_align_to_name, fp.align.first, dafault_type) << "\" ";
@@ -10182,9 +10038,6 @@ std::optional<TextConfiguration> TextConfigurationSerialization::read(const char
     float skew = bbs_get_attribute_value_float(attributes, num_attributes, SKEW_ATTR);
     if (std::fabs(skew) > std::numeric_limits<float>::epsilon())
         fp.skew = skew;
-    float arc_radius = bbs_get_attribute_value_float(attributes, num_attributes, ARC_RADIUS_ATTR);
-    if (std::isfinite(arc_radius) && std::fabs(arc_radius) > std::numeric_limits<float>::epsilon())
-        fp.arc_radius = arc_radius;
     int per_glyph = bbs_get_attribute_value_int(attributes, num_attributes, PER_GLYPH_ATTR);
     if (per_glyph == 1) fp.per_glyph = true;
 

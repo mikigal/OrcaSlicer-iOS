@@ -10,7 +10,6 @@
 #include "slic3r/Utils/Http.hpp"
 #include "slic3r/GUI/I18N.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
-#include "slic3r/GUI/DeviceCore/DevDefs.h"
 
 #include <boost/log/trivial.hpp>
 #include <boost/filesystem/operations.hpp>
@@ -136,8 +135,7 @@ bool CrealityPrintAgent::init_device_info(const std::string& dev_id, const std::
     if (const std::string display = CrealityPrint::model_display_name(device_info.model_name); !display.empty())
         device_info.model_name = "Creality " + display;
     // dev_ip stays bare: the CrealityPrint host is built from it.
-    device_info.port     = moonraker_port_for(model_code, port, use_ssl);
-    device_info.base_url = normalize_base_url(use_ssl, dev_ip, device_info.port);
+    device_info.base_url = normalize_base_url(use_ssl, dev_ip, moonraker_port_for(model_code, port, use_ssl));
     return true;
 }
 
@@ -169,8 +167,6 @@ std::string CrealityPrintAgent::match_filament_preset(const PresetCollection& fi
                                                       const std::string&      brand_name,
                                                       const std::string&      base_type)
 {
-    if (base_type.empty()) return {}; // a spool the printer could not name has no preset
-
     const std::string vendor_lower = to_lower(vendor);
     const std::string brand_lower  = to_lower(brand_name);
     const std::string type_lower   = to_lower(base_type);
@@ -286,8 +282,8 @@ std::string CrealityPrintAgent::normalize_filament_type(const std::string& filam
 //     { "id": int, "state": int, "type": int,    // type 0 = CFS, 1 = single-spool external
 //       "materials": [
 //         { "id": int, "state": int,             // state 1 = loaded
-//           "vendor": str, "type": str, "name": str, // all "" for an unknown RFID tag
-//           "color": "#dRRGGBB" }, ...
+//           "vendor": str, "type": str, "name": str,
+//           "color": "#0RRGGBB" }, ...
 //       ]}, ...
 //   ]}}
 bool CrealityPrintAgent::parse_cfs_response(const std::string&    response,
@@ -322,8 +318,8 @@ bool CrealityPrintAgent::parse_cfs_response(const std::string&    response,
     // would publish phantom slots for the gap. Renumber accepted boxes 0,1,2,...
     int cfs_count = 0;
     for (const auto& box : resp["boxsInfo"]["materialBoxs"]) {
-        const int box_st   = safe_json_int(box, "state");
-        const int box_type = safe_json_int(box, "type");
+        const int box_st   = box.value("state", 0);
+        const int box_type = box.value("type",  0);
         if (box_st != 1)   continue; // inactive boxes
         if (box_type != 0) continue; // non-CFS (external spool holder, handled separately by upload dialog)
 
@@ -340,36 +336,24 @@ bool CrealityPrintAgent::parse_cfs_response(const std::string&    response,
             //                                              selected as the active
             //                                              spool for printing,
             //                                          2 = loaded but not selected.
-            // We treat anything non-zero as loaded. A loaded spool with an unknown RFID
-            // tag reports only its colour, so only an entry with no colour either is blank.
-            const int s_state = safe_json_int(mat, "state");
-            const std::string s_vendor = safe_json_string(mat, "vendor");
-            const std::string s_type   = safe_json_string(mat, "type");
-            const std::string s_color  = safe_json_string(mat, "color");
-            if (s_state == 0)                                          continue; // explicitly empty
-            if (s_vendor.empty() && s_type.empty() && s_color.empty()) continue; // blank entry
+            // We treat anything non-zero as loaded. Belt-and-braces: also skip
+            // entries that look blank (no vendor and no type) regardless of state.
+            const int s_state = mat.value("state", 0);
+            const std::string s_vendor = mat.value("vendor", std::string());
+            const std::string s_type   = mat.value("type",   std::string());
+            if (s_state == 0)                       continue; // explicitly empty
+            if (s_vendor.empty() && s_type.empty()) continue; // blank entry — likely empty under a different state encoding
 
             CFSSlot s;
             s.box_id        = cfs_index;
-            s.slot_id       = safe_json_int(mat, "id");
+            s.slot_id       = mat.value("id",     0);
             s.vendor        = s_vendor;
-            s.brand_name    = safe_json_string(mat, "name");
+            s.brand_name    = mat.value("name",   "");
             s.filament_type = s_type;
-            s.color_hex     = s_color.empty() ? "#FFFFFF" : s_color;
+            s.color_hex     = mat.value("color",  "#FFFFFF");
 
-            // Percentage left on the spool. The CFS works it out from the spool length in the
-            // RFID tag: a holder with no tag (rfid all zeros) reports a default 100, and a tag
-            // the firmware cannot name gives an impossible length. Those, like a box that does
-            // not report a level, stay at -1 so the UI shows an unknown level.
-            const std::string s_rfid  = safe_json_string(mat, "rfid");
-            const bool        no_tag  = mat.contains("rfid") && s_rfid.find_first_not_of('0') == std::string::npos;
-            const bool        unnamed = s_vendor.empty() && s_type.empty();
-            if (const auto percent = mat.find("percent");
-                !no_tag && !unnamed && percent != mat.end() && percent->is_number())
-                s.remain = percent->get<int>();
-
-            // Creality reports colour as "#" + a digit + "RRGGBB". Drop the digit,
-            // as Creality Print does, to get a standard "#RRGGBB".
+            // Creality reports colour as "#0RRGGBB" (8 chars with a leading zero
+            // after '#'). Normalise to standard "#RRGGBB".
             if (s.color_hex.size() == 8 && s.color_hex[0] == '#')
                 s.color_hex = "#" + s.color_hex.substr(2);
 
@@ -383,7 +367,6 @@ bool CrealityPrintAgent::parse_cfs_response(const std::string&    response,
 
 bool CrealityPrintAgent::upload_gcode(const std::string& local_path,
                                       const std::string& filename,
-                                      const std::string& /*directory*/,
                                       const std::string& /*base_url*/,
                                       const std::string& api_key,
                                       OnUpdateStatusFn update_fn,
@@ -568,7 +551,6 @@ bool CrealityPrintAgent::fetch_filament_info(std::string dev_id, FilamentSyncMod
             tray.has_filament = true;
             tray.tray_type    = normalize_filament_type(s.filament_type);
             tray.tray_color   = s.color_hex;
-            tray.remain       = s.remain;
 
             if (bundle) {
                 tray.tray_info_idx = match_filament_preset(
@@ -579,9 +561,7 @@ bool CrealityPrintAgent::fetch_filament_info(std::string dev_id, FilamentSyncMod
         }
     }
 
-    // A CFS is a four-slot box like the AMS, and the AMS view draws each spool's level, which
-    // the AMS-Lite view does not.
-    build_ams_payload(box_count, max_slots - 1, trays, nullptr, DevAmsType::AMS);
+    build_ams_payload(box_count, max_slots - 1, trays);
     return true;
 }
 

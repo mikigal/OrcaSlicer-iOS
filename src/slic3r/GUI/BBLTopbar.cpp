@@ -24,7 +24,6 @@
 #include "wxExtensions.hpp"
 #include "Plater.hpp"
 #include "MainFrame.hpp"
-#include "SyntheticInput.hpp"
 #ifdef SLIC3R_CAD
 #include "CAD/DesignPanel.hpp"
 #endif
@@ -64,7 +63,7 @@ CenteredTitle::CenteredTitle(wxWindow* parent)
     Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
     Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
         wxBufferedPaintDC dc(this);
-        dc.SetBackground(wxBrush(StateColor::darkModeColorFor(wxColour("#3B4446"))));
+        dc.SetBackground(wxBrush(wxColour(38, 46, 48)));
         dc.Clear();
 
         dc.SetTextForeground(*wxWHITE);
@@ -120,9 +119,13 @@ public:
 
 void BBLTopbarArt::DrawBackground(wxDC& dc, wxWindow* wnd, const wxRect& rect)
 {
-    dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(wxBrush(StateColor::darkModeColorFor(wxColour("#3B4446"))));
+    dc.SetBrush(wxBrush(wxColour(38, 46, 48)));
+    wxRect clipRect = rect;
+    clipRect.y -= 8;
+    clipRect.height += 8;
+    dc.SetClippingRegion(clipRect);
     dc.DrawRectangle(rect);
+    dc.DestroyClippingRegion();
 }
 
 void BBLTopbarArt::DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& item, const wxRect& rect)
@@ -647,7 +650,7 @@ void BBLTopbar::ProcessToolClick(wxMouseEvent& event)
 void BBLTopbar::PopupToolMenu(int tool_id, wxMenu& menu)
 {
     SetToolSticky(tool_id, true);
-    popup_menu(*GetParent(), menu, wxPoint(GetToolRect(tool_id).GetLeft(), GetSize().GetHeight() - 2));
+    GetParent()->PopupMenu(&menu, wxPoint(GetToolRect(tool_id).GetLeft(), GetSize().GetHeight() - 2));
     // make sure the button is "un-stuck"
     SetToolSticky(tool_id, false);
 
@@ -759,13 +762,6 @@ void BBLTopbar::OnMouseMotion(wxMouseEvent& event)
 
 void BBLTopbar::OnMouseCaptureLost(wxMouseCaptureLostEvent& event)
 {
-}
-
-void BBLTopbar::sys_color_changed()
-{
-    wxSysColourChangedEvent evt;
-    evt.SetEventObject(this);
-    ProcessWindowEvent(evt);
 }
 
 wxAuiToolBarItem* BBLTopbar::FindToolByCurrentPosition()

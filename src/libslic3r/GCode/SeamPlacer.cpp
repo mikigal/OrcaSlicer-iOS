@@ -11,8 +11,6 @@
 #include "libslic3r/PrintBase.hpp"
 #include "PrintConfig.hpp"
 #include "libslic3r/libslic3r.h"
-#include "libslic3r/ParallelForFirstError.hpp"
-#include "libslic3r/RaycastTree.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/TriangleSelector.hpp"
 #include "tbb/parallel_for.h"
@@ -26,6 +24,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstddef>
+#include <igl/Hit.h>
 #include <optional>
 #include <cassert>
 #include <functional>
@@ -34,10 +33,8 @@
 #include <random>
 #include <algorithm>
 #include <limits>
-#include <map>
 #include <queue>
 #include <string>
-#include <tuple>
 #include <unordered_map>
 #include <vector>
 #include <utility>
@@ -57,9 +54,6 @@
 
 #include "libslic3r/Utils.hpp"
 #include "PreciseSeam.hpp"
-#include "PreciseSeamInternal.hpp"
-#include "libslic3r/Feature/FuzzySkin/FuzzySkin.hpp"
-#include "libslic3r/PerimeterGenerator.hpp"
 
 //#define DEBUG_FILES
 
@@ -162,7 +156,7 @@ Vec3f sample_power_cosine_hemisphere(const Vec2f &samples, float power) {
   return Vec3f(cos(term1) * term3, sin(term1) * term3, term2);
 }
 
-std::vector<float> raycast_visibility(const RaycastTree &raycasting_tree,
+std::vector<float> raycast_visibility(const AABBTreeIndirect::Tree<3, float> &raycasting_tree,
                                       const indexed_triangle_set &triangles,
                                       const TriangleSetSamples &samples,
                                       size_t negative_volumes_start_index,
@@ -191,7 +185,7 @@ std::vector<float> raycast_visibility(const RaycastTree &raycasting_tree,
                     [&triangles, &precomputed_sample_directions, model_contains_negative_parts, negative_volumes_start_index,
                      &raycasting_tree, &result, &samples, seam_position](tbb::blocked_range<size_t> r) {
                       // Maintaining hits memory outside of the loop, so it does not have to be reallocated for each query.
-                      std::vector<int> hits;
+                      std::vector<igl::Hit<float>> hits;
                       for (size_t s_idx = r.begin(); s_idx < r.end(); ++s_idx) {
                         result[s_idx] = 1.0f;
                         constexpr float decrease_step = 1.0f
@@ -211,27 +205,36 @@ std::vector<float> raycast_visibility(const RaycastTree &raycasting_tree,
                         for (const auto &dir : precomputed_sample_directions) {
                           Vec3f final_ray_dir = (f.to_world(dir));
                           if (!model_contains_negative_parts) {
-                            const Vec3f ray_origin = center + normal * 0.01f; // start above surface.
-                            const int hit = raycasting_tree.first_hit(ray_origin, final_ray_dir);
-                            if (hit >= 0 && its_face_normal(triangles, hit).dot(final_ray_dir) <= 0) {
+                            igl::Hit<float> hitpoint;
+                            // FIXME: This AABBTTreeIndirect query will not compile for float ray origin and
+                            // direction.
+                            Vec3d final_ray_dir_d = final_ray_dir.cast<double>();
+                            Vec3d ray_origin_d = (center + normal * 0.01f).cast<double>(); // start above surface.
+                            bool hit = AABBTreeIndirect::intersect_ray_first_hit(triangles.vertices,
+                                                                                 triangles.indices, raycasting_tree, ray_origin_d, final_ray_dir_d, hitpoint);
+                            if (hit && its_face_normal(triangles, hitpoint.id).dot(final_ray_dir) <= 0) {
                               result[s_idx] -= decrease_step;
                             }
                           } else { //TODO improve logic for order based boolean operations - consider order of volumes
                             bool casting_from_negative_volume = samples.triangle_indices[s_idx]
                                                                 >= negative_volumes_start_index;
 
-                            Vec3f ray_origin = center + normal * 0.01f; // start above surface.
+                            Vec3d ray_origin_d = (center + normal * 0.01f).cast<double>(); // start above surface.
                             if (casting_from_negative_volume) { // if casting from negative volume face, invert direction, change start pos
                               final_ray_dir = -1.0 * final_ray_dir;
-                              ray_origin = center - normal * 0.01f;
+                              ray_origin_d = (center - normal * 0.01f).cast<double>();
                             }
-                            raycasting_tree.all_hits(ray_origin, final_ray_dir, hits);
-                            if (!hits.empty()) {
+                            Vec3d final_ray_dir_d = final_ray_dir.cast<double>();
+                            bool some_hit = AABBTreeIndirect::intersect_ray_all_hits(triangles.vertices,
+                                                                                     triangles.indices, raycasting_tree,
+                                                                                     ray_origin_d, final_ray_dir_d, hits);
+                            if (some_hit) {
                               int counter = 0;
-                              // NOTE: the hits are summed as seen from the end of the ray, which is outside the model and the negative volumes.
-                              for (int hit : hits) {
-                                Vec3f face_normal = its_face_normal(triangles, hit);
-                                if (hit >= int(negative_volumes_start_index)) { //negative volume hit
+                              // NOTE: iterating in reverse, from the last hit for one simple reason: We know the state of the ray at that point;
+                              //  It cannot be inside model, and it cannot be inside negative volume
+                              for (int hit_index = int(hits.size()) - 1; hit_index >= 0; --hit_index) {
+                                Vec3f face_normal = its_face_normal(triangles, hits[hit_index].id);
+                                if (hits[hit_index].id >= int(negative_volumes_start_index)) { //negative volume hit
                                   counter -= sgn(face_normal.dot(final_ray_dir)); // if volume face aligns with ray dir, we are leaving negative space
                                                                                                // which in reverse hit analysis means, that we are entering negative space :) and vice versa
                                 } else {
@@ -367,10 +370,6 @@ struct GlobalModelInfo {
 
   // Slice each modifier once; both consumers share structured regions and source provenance.
   PreciseSeam::ModifierRegionsCache precise_seam_slices;
-  // XY compensation that moved the object's contours and hole walls away from the model, positive towards air.
-  // Walls between regions of one object are compensated differently by slicing; that is not modelled.
-  double precise_seam_contour_compensation = 0.;
-  double precise_seam_hole_compensation = 0.;
 
   bool is_enforced(const Vec3f &position, float radius) const {
     if (enforcers.empty()) {
@@ -391,18 +390,20 @@ struct GlobalModelInfo {
   }
 
   float calculate_point_visibility(const Vec3f &position) const {
+    std::vector<size_t> points = find_nearby_points(mesh_samples_tree, position, mesh_samples_radius);
+    if (points.empty()) {
+      return 1.0f;
+    }
+
     auto compute_dist_to_plane = [](const Vec3f &position, const Vec3f &plane_origin, const Vec3f &plane_normal) {
       Vec3f orig_to_point = position - plane_origin;
       return std::abs(orig_to_point.dot(plane_normal));
     };
 
-    // Accumulated in the order find_nearby_points() lists the samples, without collecting them first:
-    // this runs for every seam candidate.
-    bool  any_sample = false;
     float total_weight = 0;
     float total_visibility = 0;
-    visit_nearby_points(mesh_samples_tree, position, mesh_samples_radius, [&](size_t sample_idx) {
-      any_sample = true;
+    for (size_t i = 0; i < points.size(); ++i) {
+      size_t sample_idx = points[i];
 
       Vec3f sample_point = this->mesh_samples.positions[sample_idx];
       Vec3f sample_normal = this->mesh_samples.normals[sample_idx];
@@ -411,9 +412,10 @@ struct GlobalModelInfo {
       weight += (mesh_samples_radius - (position - sample_point).norm());
       total_visibility += weight * mesh_samples_visibility[sample_idx];
       total_weight += weight;
-    });
+    }
 
-    return any_sample ? total_visibility / total_weight : 1.0f;
+    return total_visibility / total_weight;
+
   }
 
 #ifdef DEBUG_FILES
@@ -471,26 +473,11 @@ struct GlobalModelInfo {
 //Extract perimeter polygons of the given layer
 Polygons extract_perimeter_polygons(const Layer *layer, std::vector<const LayerRegion*> &corresponding_regions_out,
                                    std::vector<std::optional<bool>> &boundary_types_out,
-                                   std::vector<const Polygon*> &untextured_out,
-                                   std::vector<double> &line_widths_out,
                                    bool has_precise_seam_modifiers) {
   Polygons polygons;
   const auto boundary_type = [](const ExtrusionEntity *entity) -> std::optional<bool> {
     if (!entity->is_loop()) return std::nullopt;
     return (static_cast<const ExtrusionLoop*>(entity)->loop_role() & elrHole) != 0;
-  };
-  // The centerline of a loop before fuzzy skin, where the noise changed it.
-  const auto untextured = [](const ExtrusionEntity *entity) -> const Polygon* {
-    return entity->is_loop() ? static_cast<const ExtrusionLoop*>(entity)->untextured.get() : nullptr;
-  };
-  // The width of a loop's own outer wall line, zero where unknown. Bridges lie on the same centerline with the
-  // overhang flow's width, which says nothing about the wall.
-  const auto line_width = [](const ExtrusionEntity *entity) -> double {
-    if (entity->is_loop())
-      for (const ExtrusionPath &path : static_cast<const ExtrusionLoop*>(entity)->paths)
-        if (path.role() == ExtrusionRole::erExternalPerimeter)
-          return path.width;
-    return 0.;
   };
   for (const LayerRegion *layer_region : layer->regions()) {
     for (const ExtrusionEntity *ex_entity : layer_region->perimeters.entities) {
@@ -498,8 +485,16 @@ Polygons extract_perimeter_polygons(const Layer *layer, std::vector<const LayerR
         const size_t collection_begin = polygons.size(); // The fallback below applies per collection, not per layer.
         for (const ExtrusionEntity *perimeter : static_cast<const ExtrusionEntityCollection*>(ex_entity)->entities) {
           ExtrusionRole role = perimeter->role();
-          if (perimeter->is_loop() && is_outer_wall(*static_cast<const ExtrusionLoop*>(perimeter)))
-            role = ExtrusionRole::erExternalPerimeter;
+          if (perimeter->is_loop()) {
+            for (const ExtrusionPath &path : static_cast<const ExtrusionLoop*>(perimeter)->paths) {
+              if (path.role() == ExtrusionRole::erExternalPerimeter) {
+                role = ExtrusionRole::erExternalPerimeter;
+              }
+            }
+            // A fully overhanging outer loop has no external paths but keeps inset_idx 0.
+            if (perimeter->inset_idx == 0)
+              role = ExtrusionRole::erExternalPerimeter;
+          }
 
           if (role == ExtrusionRole::erExternalPerimeter) {
             Points p;
@@ -507,8 +502,6 @@ Polygons extract_perimeter_polygons(const Layer *layer, std::vector<const LayerR
             polygons.emplace_back(std::move(p));
             corresponding_regions_out.push_back(layer_region);
             boundary_types_out.push_back(boundary_type(perimeter));
-            untextured_out.push_back(untextured(perimeter));
-            line_widths_out.push_back(line_width(perimeter));
           }
         }
         if (polygons.size() == collection_begin) {
@@ -517,8 +510,6 @@ Polygons extract_perimeter_polygons(const Layer *layer, std::vector<const LayerR
           polygons.emplace_back(std::move(p));
           corresponding_regions_out.push_back(layer_region);
           boundary_types_out.push_back(boundary_type(ex_entity));
-          untextured_out.push_back(nullptr);
-          line_widths_out.push_back(0.);
         }
       } else {
         Points p;
@@ -526,8 +517,6 @@ Polygons extract_perimeter_polygons(const Layer *layer, std::vector<const LayerR
         polygons.emplace_back(std::move(p));
         corresponding_regions_out.push_back(layer_region);
         boundary_types_out.push_back(boundary_type(ex_entity));
-        untextured_out.push_back(untextured(ex_entity));
-        line_widths_out.push_back(line_width(ex_entity));
       }
     }
   }
@@ -549,128 +538,9 @@ Polygons extract_perimeter_polygons(const Layer *layer, std::vector<const LayerR
     polygons.emplace_back(Points{ { 0, 0 } });
     corresponding_regions_out.push_back(nullptr);
     boundary_types_out.push_back(std::nullopt);
-    untextured_out.push_back(nullptr);
-    line_widths_out.push_back(0.);
   }
 
   return polygons;
-}
-
-// Whether a Precise Seam modifier on this layer comes within `reach` of the box, or, without a box, whether the layer
-// has any modifier region at all.
-bool precise_seam_modifier_near(const GlobalModelInfo &global_model_info, const Layer *layer,
-                                std::optional<BoundingBox> box = std::nullopt, coord_t reach = 0) {
-  if (box)
-    box->offset(reach);
-  // Modifier cache indices exclude raft layers, unlike Layer::id().
-  const size_t layer_id = layer->id() - layer->object()->slicing_parameters().raft_layers();
-  for (const auto &[volume, slices] : global_model_info.precise_seam_slices)
-    if (layer_id < slices.size())
-      for (const PreciseSeam::ModifierRegion &region : slices[layer_id])
-        if (region.bounds.defined && (!box || box->overlap(region.bounds)))
-          return true;
-  return false;
-}
-
-// Layers where Precise Seam measures how deep the centerline lies below the model surface instead of taking half
-// the line width: the first layers with elephant foot compensation and every layer of Arachne perimeters.
-struct LayerShiftMeasurement {
-  std::unique_ptr<AABBTreeLines::LinesDistancer<Line>> outline; // Set on a measured layer with modifier regions.
-  double elephant_foot = 0.; // Compensation of this layer, mm.
-  bool arachne = false;
-  bool several_regions = false;
-  // Which kinds of noisy loops without their smooth centerline are measured; fuzzy skin keeps the nominal shift.
-  bool contours = false;
-  bool holes = false;
-  // How far a point of a fuzzy skin contour or hole is expected to lie from its smooth centerline, scaled: an estimate
-  // from the settings (see PreciseSeam::detail::fuzzy_skin_window()), not a measured largest distance.
-  coord_t fuzzy_window_contours = 0;
-  coord_t fuzzy_window_holes = 0;
-};
-
-LayerShiftMeasurement layer_shift_measurement(const PrintObject *po, size_t layer_idx,
-                                              const GlobalModelInfo &global_model_info) {
-  LayerShiftMeasurement measurement;
-  const PrintObjectConfig &config = po->config();
-  const Layer *layer = po->get_layer(int(layer_idx));
-  // As PrintObject::slice_volumes() applies it: directly on the bed only, decreasing to zero over its layers.
-  const int foot_layers = config.elefant_foot_compensation_layers.value;
-  if (config.raft_layers.value == 0 && config.elefant_foot_compensation.value > 0. && int(layer_idx) < foot_layers)
-    measurement.elephant_foot = config.elefant_foot_compensation.value * (1. - double(layer_idx) / double(foot_layers));
-  // As LayerRegion::make_perimeters() chooses the generator.
-  measurement.arachne = config.wall_generator.value == PerimeterGeneratorType::Arachne && !po->print()->config().spiral_mode.value;
-  // Without a modifier region on the layer no loop is processed.
-  if (!precise_seam_modifier_near(global_model_info, layer))
-    return measurement;
-  // The fuzzy skin settings of every region, as FuzzySkin.cpp reads them.
-  std::vector<FuzzySkinConfig> fuzzy_regions;
-  for (const LayerRegion *region : layer->regions()) {
-    const PrintRegionConfig &region_config = region->region().config();
-    fuzzy_regions.push_back({region_config.fuzzy_skin.value, scaled<coord_t>(region_config.fuzzy_skin_thickness.value),
-                             scaled<coord_t>(region_config.fuzzy_skin_point_distance.value),
-                             region_config.fuzzy_skin_first_layer.value, region_config.fuzzy_skin_noise_type.value,
-                             region_config.fuzzy_skin_scale.value, region_config.fuzzy_skin_octaves.value,
-                             region_config.fuzzy_skin_persistence.value, region_config.fuzzy_skin_mode.value,
-                             region_config.fuzzy_skin_ripples_per_layer.value,
-                             region_config.fuzzy_skin_ripple_offset.value,
-                             region_config.fuzzy_skin_layers_between_ripple_offset.value, int(layer->id())});
-  }
-  measurement.fuzzy_window_contours = coord_t(
-      scale_(PreciseSeam::detail::fuzzy_skin_window(fuzzy_regions, layer->height, measurement.arachne, true)));
-  measurement.fuzzy_window_holes = coord_t(
-      scale_(PreciseSeam::detail::fuzzy_skin_window(fuzzy_regions, layer->height, measurement.arachne, false)));
-  // Only these layers are measured: skip the outline index elsewhere.
-  if (measurement.elephant_foot <= 0. && !measurement.arachne)
-    return measurement;
-  // Fuzzy skin moves the centerline off the smooth outline; measuring a noisy loop would pull some points back and
-  // leave others. Loops that keep their smooth centerline are measured on it.
-  measurement.contours = measurement.holes = true;
-  for (const FuzzySkinConfig &fuzzy : fuzzy_regions) {
-    measurement.contours = measurement.contours && !Feature::FuzzySkin::should_fuzzify(fuzzy, int(layer->id()), 0, true);
-    measurement.holes = measurement.holes && !Feature::FuzzySkin::should_fuzzify(fuzzy, int(layer->id()), 0, false);
-  }
-  measurement.outline = std::make_unique<AABBTreeLines::LinesDistancer<Line>>(to_lines(layer->lslices));
-  measurement.several_regions = layer->regions().size() > 1;
-  return measurement;
-}
-
-// The measured shift of one closed loop, or an empty profile where the constant shift of its line width applies.
-PreciseSeam::ShiftProfile measured_shift_profile(const Polygon &polygon, bool hole, double line_width,
-                                                 double compensation, const LayerRegion *region,
-                                                 const LayerShiftMeasurement &measurement,
-                                                 const GlobalModelInfo &global_model_info, bool smooth) {
-  if (!measurement.outline || (!smooth && !(hole ? measurement.holes : measurement.contours)))
-    return {};
-  const Layer *layer = region->layer();
-  const PrintObject *object = layer->object();
-  const Flow flow = region->flow(FlowRole::frExternalPerimeter);
-  const double width = flow.width();
-  const double spacing = flow.spacing();
-  // With several regions, slicing stores the outline of an elephant foot layer before a negative contour
-  // compensation, which it then applies to the perimeters. (A negative hole value has no effect there at all.)
-  const double excluded = measurement.elephant_foot > 0. && measurement.several_regions && !hole && compensation < 0. ?
-      compensation : 0.;
-  // Arachne splits a wall into two lines narrower than its minimum bead width before it falls back to one; the
-  // classic generator prints narrow loops slightly thinner.
-  const double narrowest = measurement.arachne ? 0.5 * width : width - 0.25 * spacing;
-  // A single Arachne line may be up to about 1.6 spacings wide. Arachne keeps a precise outer wall deeper by
-  // (w - s) / 2 where it prints one line.
-  const double widest = measurement.arachne ? 2. * width : width;
-  // The slicing resolution, by which the outline may differ from the contour perimeters were built on, and the
-  // snapping radius.
-  const double tolerance = object->print()->config().resolution.value + 1000. * SCALING_FACTOR;
-  const PreciseSeam::ShiftMeasurement shift_measurement{
-      *measurement.outline, line_width, compensation, compensation - excluded,
-      0.5 * narrowest - excluded - tolerance,
-      0.5 * widest + 0.5 * (width - spacing) + measurement.elephant_foot - excluded + tolerance};
-  // Far from every modifier the shift cannot matter; skip the measurement. The largest shift is the deepest accepted
-  // depth less the compensation in the outline, or the nominal one; a negative compensation makes it deeper. A
-  // compensation beyond the whole depth leaves no shift (the surface is the centerline), not a negative reach.
-  const double largest = std::max(std::max(shift_measurement.max_depth - shift_measurement.outline_compensation,
-                                           0.5 * width - compensation), 0.);
-  if (!precise_seam_modifier_near(global_model_info, layer, BoundingBox(polygon.points), coord_t(scale_(largest))))
-    return {};
-  return PreciseSeam::measure_shift_profile(polygon, hole, shift_measurement);
 }
 
 // Painted range of a loop along its length from its first vertex; `end` exceeds the loop length if the range
@@ -803,9 +673,7 @@ std::vector<PaintedInterval> exact_painted_intervals(const std::vector<Vec2d> &l
 void process_perimeter_polygon(const Polygon &orig_polygon, float z_coord, const LayerRegion *region,
                                const GlobalModelInfo &global_model_info, PrintObjectSeamData::LayerSeams &result,
                                PreciseSeam::PreciseSeamWarnings* warnings = nullptr,
-                               std::optional<bool> boundary_hole = std::nullopt,
-                               const LayerShiftMeasurement *shift_measurement = nullptr,
-                               const Polygon *untextured = nullptr, double line_width = 0.) {
+                               std::optional<bool> boundary_hole = std::nullopt) {
   if (orig_polygon.size() == 0) {
     return;
   }
@@ -821,51 +689,10 @@ void process_perimeter_polygon(const Polygon &orig_polygon, float z_coord, const
 
   std::optional<Point> seam_point;
   std::vector<PreciseSeam::WeakModifierSegment> weak_segments;
-  // Closed loops only: the G-code of an open extrusion (thin wall) does not depend on where its seam is.
-  if (layer != nullptr && boundary_hole.has_value() && (!strong_volumes.empty() || !weak_volumes.empty())) {
-    // Modifiers act where they cross the model surface the user sees: the centerline lies half a line width
-    // inside the printed wall, which XY compensation moved away from the model.
-    const bool hole = *boundary_hole;
-    double compensation = hole ? global_model_info.precise_seam_hole_compensation
-                               : global_model_info.precise_seam_contour_compensation;
-    // With several regions on a layer slicing never shrinks a hole: it clips the regions by the compensated
-    // islands, and clipping cannot add material. A negative hole setting then has no effect.
-    if (hole && compensation > 0. && layer->regions().size() > 1)
-      compensation = 0.;
-    // The classic generator prints narrow islands with a thinner line than the region's: the loop's own width
-    // tells how deep its centerline lies. An Arachne line varies along the loop and is measured instead.
-    const bool arachne = shift_measurement != nullptr && shift_measurement->arachne;
-    const double width = line_width > 0. && !arachne ? line_width : region->flow(FlowRole::frExternalPerimeter).width();
-    const coord_t shift = PreciseSeam::surface_shift(width, compensation);
-    // With fuzzy skin, modifiers are evaluated on the smooth centerline and the result is carried onto the noisy
-    // loop. Normalized as the loop is: no repeated points, counterclockwise.
-    Polygon smooth;
-    if (untextured != nullptr) {
-      smooth = *untextured;
-      smooth.points.erase(std::unique(smooth.points.begin(), smooth.points.end()), smooth.points.end());
-      while (smooth.size() > 1 && smooth.points.front() == smooth.points.back())
-        smooth.points.pop_back();
-      smooth.make_counter_clockwise();
-    }
-    const bool fuzzy = smooth.size() >= 3;
-    const Polygon &source = fuzzy ? smooth : polygon;
-    // Where the centerline is not at its nominal depth, the shift is measured against the layer outline.
-    PreciseSeam::ShiftProfile profile;
-    if (shift_measurement != nullptr)
-      profile = measured_shift_profile(source, hole, width, compensation, region, *shift_measurement, global_model_info, fuzzy);
+  if (layer != nullptr && (!strong_volumes.empty() || !weak_volumes.empty())) {
     // Share validation, bounds and clipping line across all modifiers while the polygon is unchanged.
     // A strong insertion ends processing; otherwise weak reads the same preparation before inserting.
-    // Built in place: the preparation borrows the polygons and is neither copied nor moved.
-    std::optional<PreciseSeam::PreparedPerimeter> preparation;
-    if (profile.empty())
-      preparation.emplace(source, shift, hole);
-    else
-      preparation.emplace(source, std::move(profile), hole);
-    if (fuzzy)
-      preparation->set_target(polygon, shift_measurement == nullptr ? 0 :
-                                       hole ? shift_measurement->fuzzy_window_holes :
-                                              shift_measurement->fuzzy_window_contours);
-    const PreciseSeam::PreparedPerimeter &prepared = *preparation;
+    const PreciseSeam::PreparedPerimeter prepared(polygon);
     seam_point = PreciseSeam::insert_strong_seam_point(
         strong_volumes, polygon, prepared, layer, global_model_info.precise_seam_slices, warnings);
     if (!seam_point.has_value())
@@ -1054,10 +881,8 @@ void process_perimeter_polygon(const Polygon &orig_polygon, float z_coord, const
 
   // Apply weak modifiers if no strong modifier was inserted
   if (!inserted_seam_position.has_value() && !weak_segments.empty()) {
-    // An Enforced zone ends at its inserted boundaries, as exactly as paint crossing the layer: alignment and
-    // Random must keep the seam inside it. Set here, after painting has typed the candidates by this flag.
-    if (PreciseSeam::apply_weak_modifiers_to_perimeter(weak_segments, result, perimeter, some_point_enforced, warnings))
-      perimeter.exact_enforced_ends = true;
+    PreciseSeam::apply_weak_modifiers_to_perimeter(
+        weak_segments, result, perimeter, some_point_enforced, warnings);
   }
 
   if (some_point_enforced) {
@@ -1235,10 +1060,8 @@ void compute_global_occlusion(GlobalModelInfo &result, const PrintObject *po,
 
   BOOST_LOG_TRIVIAL(debug)
       << "SeamPlacer: build AABB tree: start";
-  const auto aabb_tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(triangle_set.vertices,
+  auto raycasting_tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(triangle_set.vertices,
                                                                                      triangle_set.indices);
-  // ORCA: RaycastTree returns the same hits as the AABB tree and casts rays faster on long thin triangles.
-  const RaycastTree raycasting_tree(triangle_set, aabb_tree);
 
   throw_if_canceled();
   BOOST_LOG_TRIVIAL(debug)
@@ -1812,7 +1635,7 @@ Vec3f place_on_loop(const std::vector<SeamCandidate> &points, size_t index, cons
 void SeamPlacer::gather_seam_candidates(const PrintObject *po, const SeamPlacerImpl::GlobalModelInfo &global_model_info,
                                         PreciseSeam::PreciseSeamWarnings* warnings) {
   using namespace SeamPlacerImpl;
-  PrintObjectSeamData &seam_data = m_seam_per_object.at(po);
+  PrintObjectSeamData &seam_data = m_seam_per_object.emplace(po, PrintObjectSeamData { }).first->second;
   seam_data.layers.resize(po->layer_count());
 
   tbb::parallel_for(tbb::blocked_range<size_t>(0, po->layers().size()),
@@ -1824,20 +1647,14 @@ void SeamPlacer::gather_seam_candidates(const PrintObject *po, const SeamPlacerI
                         auto unscaled_z = layer->slice_z;
                         std::vector<const LayerRegion*> regions;
                         std::vector<std::optional<bool>> boundary_types;
-                        std::vector<const Polygon*> untextured;
-                        std::vector<double> line_widths;
                         //NOTE corresponding region ptr may be null, if the layer has zero perimeters
                         const bool has_precise_seam_modifiers = !global_model_info.precise_seam_strong_volumes.empty() ||
                                                                !global_model_info.precise_seam_weak_volumes.empty();
-                        Polygons polygons = extract_perimeter_polygons(layer, regions, boundary_types, untextured, line_widths, has_precise_seam_modifiers);
-                        // Built once per layer, only on layers with Precise Seam modifier regions.
-                        const LayerShiftMeasurement shift_measurement = has_precise_seam_modifiers ?
-                            layer_shift_measurement(po, layer_idx, global_model_info) : LayerShiftMeasurement{};
+                        Polygons polygons = extract_perimeter_polygons(layer, regions, boundary_types, has_precise_seam_modifiers);
                         for (size_t poly_index = 0; poly_index < polygons.size(); ++poly_index) {
                           process_perimeter_polygon(polygons[poly_index], unscaled_z,
                                                     regions[poly_index], global_model_info, layer_seams,
-                                                    warnings, boundary_types[poly_index], &shift_measurement,
-                                                    untextured[poly_index], line_widths[poly_index]);
+                                                    warnings, boundary_types[poly_index]);
                         }
                         auto functor = SeamCandidateCoordinateFunctor { layer_seams.points };
                         seam_data.layers[layer_idx].points_tree =
@@ -1851,7 +1668,7 @@ void SeamPlacer::gather_seam_candidates(const PrintObject *po, const SeamPlacerI
 void SeamPlacer::calculate_candidates_visibility(const PrintObject *po,
                                                  const SeamPlacerImpl::GlobalModelInfo &global_model_info) {
 
-  std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object.at(po).layers;
+  std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object[po].layers;
   tbb::parallel_for(tbb::blocked_range<size_t>(0, layers.size()),
                     [&layers, &global_model_info](tbb::blocked_range<size_t> r) {
                       for (size_t layer_idx = r.begin(); layer_idx < r.end(); ++layer_idx) {
@@ -1867,7 +1684,7 @@ void SeamPlacer::calculate_overhangs_and_layer_embedding(const PrintObject *po) 
   using namespace SeamPlacerImpl;
   using PerimeterDistancer = AABBTreeLines::LinesDistancer<Linef>;
 
-  std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object.at(po).layers;
+  std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object[po].layers;
   tbb::parallel_for(tbb::blocked_range<size_t>(0, layers.size()),
                     [po, &layers](tbb::blocked_range<size_t> r) {
                       std::unique_ptr<PerimeterDistancer> prev_layer_distancer;
@@ -2006,7 +1823,6 @@ std::optional<std::pair<size_t, size_t>> SeamPlacer::find_next_seam_in_layer(
 
 std::vector<std::pair<size_t, size_t>> SeamPlacer::find_seam_string(const PrintObject *po,
                                                                     std::pair<size_t, size_t> start_seam, const SeamPlacerImpl::SeamComparator &comparator,
-                                                                    NextSeams &next_seams,
                                                                     const SeamContour::Resolver *contours) const {
   const std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object.find(po)->second.layers;
   int layer_idx = start_seam.first;
@@ -2036,11 +1852,9 @@ std::vector<std::pair<size_t, size_t>> SeamPlacer::find_seam_string(const PrintO
     Vec3f projected_position = prev_position;
     projected_position.z() = float(po->get_layer(next_layer)->slice_z);
 
-    const auto [next_seam, is_new] = next_seams.try_emplace({prev_point_index.first, prev_point_index.second, step, max_distance});
-    if (is_new)
-      next_seam->second = find_next_seam_in_layer(layers, projected_position, next_layer, max_distance, comparator, contours,
-                                                  prev_point_index);
-    const std::optional<std::pair<size_t, size_t>> &maybe_next_seam = next_seam->second;
+    std::optional<std::pair<size_t, size_t>> maybe_next_seam = find_next_seam_in_layer(layers, projected_position,
+                                                                                       next_layer,
+                                                                                       max_distance, comparator, contours, prev_point_index);
 
     if (maybe_next_seam.has_value()) {
       // For old macOS (pre 10.14), std::optional does not have .value() method, so the code is using operator*() instead.
@@ -2090,7 +1904,7 @@ void SeamPlacer::align_seam_points(const PrintObject *po, const SeamPlacerImpl::
 #endif
 
   //gather vector of all seams on the print_object - pair of layer_index and seam__index within that layer
-  const std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object.at(po).layers;
+  const std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object[po].layers;
   // Share the largest nozzle diameter between contour bounds and corner protection.
   double max_nozzle_diameter = 0.0;
   for (double diameter : po->print()->config().nozzle_diameter.values)
@@ -2137,7 +1951,6 @@ void SeamPlacer::align_seam_points(const PrintObject *po, const SeamPlacerImpl::
   // Keeping the vectors outside, so with a bit of luck they will not get reallocated after couple of for loop iterations.
   std::vector<std::pair<size_t, size_t>> seam_string;
   std::vector<std::pair<size_t, size_t>> alternative_seam_string;
-  NextSeams next_seams;
   std::vector<Vec2f> observations;
   std::vector<float> observation_points;
   std::vector<float> weights;
@@ -2153,7 +1966,7 @@ void SeamPlacer::align_seam_points(const PrintObject *po, const SeamPlacerImpl::
       // This perimeter is already aligned, skip seam
       continue;
     } else {
-      seam_string = this->find_seam_string(po, { layer_idx, seam_index }, comparator, next_seams, contour_resolver.get());
+      seam_string = this->find_seam_string(po, { layer_idx, seam_index }, comparator, contour_resolver.get());
       size_t step_size = 1 + seam_string.size() / 20;
       for (size_t alternative_start = 0; alternative_start < seam_string.size(); alternative_start += step_size) {
         throw_if_canceled();
@@ -2162,7 +1975,7 @@ void SeamPlacer::align_seam_points(const PrintObject *po, const SeamPlacerImpl::
             layers[start_layer_idx].points[seam_string[alternative_start].second].perimeter.seam_index;
         alternative_seam_string = this->find_seam_string(po,
                                                          std::pair<size_t, size_t>(start_layer_idx, seam_idx), comparator,
-                                                         next_seams, contour_resolver.get());
+                                                         contour_resolver.get());
         if (alternative_seam_string.size() > seam_string.size()) {
           seam_string = std::move(alternative_seam_string);
         }
@@ -2266,8 +2079,6 @@ void SeamPlacer::align_seam_points(const PrintObject *po, const SeamPlacerImpl::
         perimeter.final_seam_position = final_position;
         perimeter.finalized = true;
       }
-      // The stored steps may lead to the perimeters just finalized.
-      next_seams.clear();
 
 #ifdef DEBUG_FILES
       auto randf = []() {
@@ -2309,33 +2120,7 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
   // Warning flags for Precise Seam processing — shared across all objects
   PreciseSeam::PreciseSeamWarnings precise_seam_warnings;
 
-  // The objects get their seams independently of each other, so they are processed concurrently. Their seam data
-  // and the usage tracking of their Precise Seam modifiers are created first: the objects only look them up.
-  struct ObjectSeams {
-    const PrintObject              *po;
-    PrintObjectSeamData            *seam_data;
-    std::vector<const ModelVolume*> precise_seam_strong_volumes;
-    std::vector<const ModelVolume*> precise_seam_weak_volumes;
-  };
-  std::vector<ObjectSeams> objects;
-  objects.reserve(print.objects().size());
   for (const PrintObject *po : print.objects()) {
-    ObjectSeams &object = objects.emplace_back(ObjectSeams{ po, &m_seam_per_object[po], {}, {} });
-    PreciseSeam::init_precise_seam_data(
-        object.precise_seam_strong_volumes,
-        object.precise_seam_weak_volumes,
-        object.seam_data->has_precise_seam_strong_volumes,
-        po->model_object());
-    // Workers only set the usage flags. Several print objects of one model object share volumes, and
-    // try_emplace keeps what earlier ones recorded.
-    for (const ModelVolume* vol : object.precise_seam_strong_volumes)
-        precise_seam_warnings.modifier_usage.try_emplace(vol);
-    for (const ModelVolume* vol : object.precise_seam_weak_volumes)
-        precise_seam_warnings.modifier_usage.try_emplace(vol);
-  }
-
-  auto place_seams = [this, &print, &throw_if_canceled_func, &precise_seam_warnings](ObjectSeams &object) {
-    const PrintObject *po = object.po;
     throw_if_canceled_func();
     SeamPosition configured_seam_preference = po->config().seam_position.value;
     SeamComparator comparator { configured_seam_preference };
@@ -2343,21 +2128,23 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
     {
       GlobalModelInfo global_model_info { };
       gather_enforcers_blockers(global_model_info, po);
-      global_model_info.precise_seam_strong_volumes = std::move(object.precise_seam_strong_volumes);
-      global_model_info.precise_seam_weak_volumes   = std::move(object.precise_seam_weak_volumes);
+      PreciseSeam::init_precise_seam_data(
+          global_model_info.precise_seam_strong_volumes,
+          global_model_info.precise_seam_weak_volumes,
+          m_seam_per_object[po].has_precise_seam_strong_volumes,
+          po->model_object());
 
       // Slice each Precise Seam modifier once per object; both consumers read the cache.
       for (const ModelVolume* vol : global_model_info.precise_seam_strong_volumes)
           global_model_info.precise_seam_slices[vol] = PreciseSeam::prepare_modifier_slices(po->slice_single_volume_regions(vol));
       for (const ModelVolume* vol : global_model_info.precise_seam_weak_volumes)
           global_model_info.precise_seam_slices[vol] = PreciseSeam::prepare_modifier_slices(po->slice_single_volume_regions(vol));
-      // Slicing skips XY compensation for multi-material painting with several filaments, as in
-      // PrintObject::slice_volumes(); a positive hole value enlarges holes, moving their walls into the material.
-      if (!global_model_info.precise_seam_slices.empty() &&
-          !(print.config().filament_diameter.size() > 1 && po->is_mm_painted())) {
-          global_model_info.precise_seam_contour_compensation = po->config().xy_contour_compensation.value;
-          global_model_info.precise_seam_hole_compensation = -po->config().xy_hole_compensation.value;
-      }
+      // Register usage tracking before the parallel phase; workers only set its flags. Several print
+      // objects of one model object share volumes, and try_emplace keeps what earlier ones recorded.
+      for (const ModelVolume* vol : global_model_info.precise_seam_strong_volumes)
+          precise_seam_warnings.modifier_usage.try_emplace(vol);
+      for (const ModelVolume* vol : global_model_info.precise_seam_weak_volumes)
+          precise_seam_warnings.modifier_usage.try_emplace(vol);
 
       throw_if_canceled_func();
       if (configured_seam_preference == spAligned || configured_seam_preference == spNearest || configured_seam_preference == spAlignedBack) {
@@ -2390,7 +2177,7 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
       BOOST_LOG_TRIVIAL(debug)
           << "SeamPlacer: pick_seam_point : start";
       //pick seam point
-      std::vector<PrintObjectSeamData::LayerSeams> &layers = object.seam_data->layers;
+      std::vector<PrintObjectSeamData::LayerSeams> &layers = m_seam_per_object[po].layers;
       tbb::parallel_for(tbb::blocked_range<size_t>(0, layers.size()),
                         [&layers, configured_seam_preference, comparator](tbb::blocked_range<size_t> r) {
                           for (size_t layer_idx = r.begin(); layer_idx < r.end(); ++layer_idx) {
@@ -2416,24 +2203,13 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
     }
 
     // Restore precise seam positions that were potentially modified
-    if (object.seam_data->has_precise_seam_strong_volumes) {
-      PreciseSeam::restore_precise_seam_positions(object.seam_data->layers);
+    if (m_seam_per_object[po].has_precise_seam_strong_volumes) {
+      PreciseSeam::restore_precise_seam_positions(m_seam_per_object[po].layers);
     }
 
 #ifdef DEBUG_FILES
-    debug_export_points(object.seam_data->layers, po->bounding_box(), comparator);
+    debug_export_points(m_seam_per_object[po].layers, po->bounding_box(), comparator);
 #endif
-  };
-
-  if (objects.size() == 1)
-    place_seams(objects.front());
-  else if (objects.size() > 1) {
-    // One object at a time, its serial steps (mesh decimation, building the search trees, aligning the seams)
-    // keep most of the cores idle. A few objects at once overlap them with the others' parallel steps; no more,
-    // as each holds its sampled mesh until it is done.
-    constexpr size_t max_objects_at_once = 4;
-    const size_t     objects_per_task    = (objects.size() + max_objects_at_once - 1) / max_objects_at_once;
-    parallel_for_first_error(objects.size(), objects_per_task, [&objects, &place_seams](size_t i) { place_seams(objects[i]); });
   }
 
   // Prepare one combined Precise Seam warning; G-code export issues it. Keep it single: separate
@@ -2449,13 +2225,6 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
               << " fragments discarded; first " << PreciseSeam::failed_fragment_log_limit
               << " logged (parallel processing order), " << (failed - PreciseSeam::failed_fragment_log_limit)
               << " omitted";
-      // Fuzzy skin degradations are log-only totals.
-      const size_t approximate = precise_seam_warnings.approximate_transfers.load(std::memory_order_relaxed);
-      const size_t reversed = precise_seam_warnings.reversed_zones.load(std::memory_order_relaxed);
-      if (approximate > 0 || reversed > 0)
-          BOOST_LOG_TRIVIAL(warning) << "[PreciseSeamFuzzySkin] " << approximate
-              << " points carried onto noisy loops without their surface line, " << reversed
-              << " weak zones reduced to one point after their boundaries reversed";
       // Recoveries are log-only: no user warning, but the same bounded detail and a total.
       const size_t recovered = precise_seam_warnings.recovered_fragments.load(std::memory_order_relaxed);
       if (recovered > PreciseSeam::failed_fragment_log_limit)
@@ -2529,10 +2298,10 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
       if (!no_effect.empty()) {
           const ModelVolume *first = no_effect.front();
           if (no_effect.size() == 1)
-              parts.push_back((boost::format(_u8L("modifier \"%1%\" of \"%2%\" had no effect on the seam"))
+              parts.push_back((boost::format(_u8L("modifier \"%1%\" of \"%2%\" had no effect on the seam (it might not reach the centerline of the printed perimeter)"))
                   % first->name % first->get_object()->name).str());
           else
-              parts.push_back((boost::format(_u8L("modifier \"%1%\" of \"%2%\" (%3% in total) had no effect on the seam"))
+              parts.push_back((boost::format(_u8L("modifier \"%1%\" of \"%2%\" (%3% in total) had no effect on the seam (it might not reach the centerline of the printed perimeter)"))
                   % first->name % first->get_object()->name % no_effect.size()).str());
       }
       if (!parts.empty()) {
@@ -2550,8 +2319,7 @@ void SeamPlacer::init(const Print &print, std::function<void(void)> throw_if_can
 }
 
 void SeamPlacer::place_seam(const Layer *layer, ExtrusionLoop &loop,
-                            const Point &last_pos, float& overhang,
-                            PlacedOuterWalls &placed_outer_walls, const ExtrusionLoop *next_loop) const {
+                            const Point &last_pos, float& overhang) const {
   using namespace SeamPlacerImpl;
   const PrintObject *po = layer->object();
   // Must not be called with supprot layer.
@@ -2615,13 +2383,6 @@ void SeamPlacer::place_seam(const Layer *layer, ExtrusionLoop &loop,
   Point seam_point = Point::new_scale(seam_position.x(), seam_position.y());
   overhang = layer_perimeters.points[seam_index].unsupported_dist;
 
-  const Perimeter *outer_wall = &layer_perimeters.points[closest_perimeter_point_index].perimeter;
-  const bool is_ccw = loop.is_counter_clockwise();
-  const auto placed_outer_wall = placed_outer_walls.find(outer_wall);
-  const bool follows_direction = placed_outer_wall != placed_outer_walls.end() && placed_outer_wall->second == is_ccw;
-  if (placed_outer_wall != placed_outer_walls.end() || is_outer_wall(loop))
-    placed_outer_walls[outer_wall] = is_ccw;
-
   if (loop.role() == ExtrusionRole::erPerimeter) { //Hopefully inner perimeter
     const SeamCandidate &perimeter_point = layer_perimeters.points[seam_index];
     ExtrusionLoop::ClosestPathPoint projected_point = loop.get_closest_path_and_point(seam_point, false);
@@ -2667,14 +2428,7 @@ void SeamPlacer::place_seam(const Layer *layer, ExtrusionLoop &loop,
       //fix depth, it is sometimes strongly underestimated
       depth = std::max(loop.paths[projected_point.path_idx].width, depth);
       // Whole laps end where they started; dropping them keeps the walk below one lap. The walk measures in XY.
-      const float lap = static_cast<float>(unscale<double>(loop.polygon().length()));
-      depth = std::fmod(depth, lap);
-      // Each wall starts ahead of the previous one, in the direction that one was printed. The exception is an outer
-      // wall printed the other way: the nozzle turns at the end of the inner wall, where a blob stays hidden.
-      const bool turns_before_outer_wall = placed_outer_wall == placed_outer_walls.end() && next_loop != nullptr &&
-                                           is_outer_wall(*next_loop) && next_loop->polygon().is_counter_clockwise() != is_ccw;
-      if (!follows_direction && !turns_before_outer_wall)
-        depth = lap - depth;
+      depth = std::fmod(depth, static_cast<float>(unscale<double>(loop.polygon().length())));
 
       while (depth > 0.0f) {
         auto next_point = get_next_loop_point(projected_point);

@@ -90,7 +90,6 @@
 #define BBL_JSON_KEY_HOTEND_MODEL               "hotend_model"
 #define BBL_JSON_KEY_DEFAULT_MATERIALS          "default_materials"
 #define BBL_JSON_KEY_NOT_SUPPORT_BED_TYPE       "not_support_bed_type"
-#define BBL_JSON_KEY_DEFAULT_BED_TYPE           "default_bed_type"
 #define BBL_JSON_KEY_MODEL_ID                   "model_id"
 
 // Orca extension
@@ -161,7 +160,6 @@ public:
         std::vector<PrinterVariant> variants;
         std::vector<std::string>	default_materials;
         std::vector<std::string>    not_support_bed_types;
-        std::string                 default_bed_type;
         // Vendor & Printer Model specific print bed model & texture.
         std::string 			 	bed_model;
         std::string 				bed_texture;
@@ -181,8 +179,7 @@ public:
 
         const PrinterVariant* variant(const std::string &name) const { return const_cast<PrinterModel*>(this)->variant(name); }
 
-        // All fields but default_bed_type (VendorCacheFile appends it), declaration order — keep in sync;
-        // bump CACHE_VERSION on change.
+        // All fields, declaration order — keep in sync; bump CACHE_VERSION on change.
         template<class Archive>
         void serialize(Archive& ar)                                     // PrinterModel
         {
@@ -432,7 +429,6 @@ public:
     bool has_lidar(PresetBundle *preset_bundle);
     bool is_custom_defined();
 
-    // This preset's default_bed_type, or its printer model's when the preset sets none.
     BedType get_default_bed_type(PresetBundle *preset_bundle);
     bool has_cali_lines(PresetBundle* preset_bundle);
 
@@ -484,9 +480,6 @@ protected:
 
     Preset() = default;
 };
-
-void extend_parent_extruders_to_child(DynamicPrintConfig& parent_config, const DynamicPrintConfig& child_config, Preset::Type type);
-void pad_printer_variant_vectors(DynamicPrintConfig &config);
 
 bool is_compatible_with_print  (const PresetWithVendorProfile &preset, const PresetWithVendorProfile &active_print, const PresetWithVendorProfile &active_printer);
 bool is_compatible_with_printer(const PresetWithVendorProfile &preset, const PresetWithVendorProfile &active_printer, const DynamicPrintConfig *extra_config);
@@ -709,11 +702,6 @@ public:
     // All presets are marked as not modified and the new preset is activated.
     //BBS: add project embedded preset logic
     void            save_current_preset(const std::string &new_name, bool detach = false, bool save_to_project = false, Preset* _curr_preset = nullptr);
-    // Runs on the config save_current_preset is about to store, with the selected (saved) preset's
-    // config for context, so values derived from others stay in step whichever dialog saves. The GUI
-    // installs it (plugin_hooks::install); without one, configs are saved as they are.
-    using BeforeSaveFn = std::function<void(Preset::Type type, DynamicPrintConfig &config, const DynamicPrintConfig &selected)>;
-    static void     set_before_save_fn(BeforeSaveFn fn) { s_before_save_fn = std::move(fn); }
     // Insert a standalone user preset holding the full resolved config (no inheritance,
     // no vendor links): the libslic3r equivalent of "Detach from parent". Takes a
     // resolved config, clears parent/vendor/alias metadata, stamps filament_settings_id.
@@ -738,9 +726,6 @@ public:
     // returns true if the preset was deleted successfully.
     // When force=true, bypasses the can_overwrite() check (used for bundle preset cleanup).
     bool            delete_preset(const std::string& name, bool force = false);
-    // If delete_preset() deleted the selected preset, selects the one it inherits from, else the first visible one.
-    // Returns whether it did.
-    bool            replace_deleted_selection();
 
     // Verify and correct the sync metadata for the preset to ensure proper cloud synchronization.
     void check_and_fix_syncinfo(Preset& preset, const std::string& user_id);
@@ -981,8 +966,6 @@ protected:
     void            set_custom_preset_alias(Preset &preset);
 
 private:
-    static BeforeSaveFn s_before_save_fn;
-
     // A preset file and its .info as read from disk, std::nullopt for one that is missing.
     struct PresetFilesOnDisk
     {

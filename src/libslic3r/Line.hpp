@@ -322,8 +322,7 @@ BoundingBox get_extents(const Lines &lines);
 } // namespace Slic3r
 
 // start Boost
-#include <boost/polygon/isotropy.hpp>
-#include <boost/polygon/segment_concept.hpp>
+#include <boost/polygon/polygon.hpp>
 namespace boost { namespace polygon {
     template <>
     struct geometry_concept<Slic3r::Line> { typedef segment_concept type; };

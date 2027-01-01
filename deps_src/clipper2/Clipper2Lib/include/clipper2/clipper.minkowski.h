@@ -11,10 +11,12 @@
 #define CLIPPER_MINKOWSKI_H
 
 #include "clipper2/clipper.core.h"
-#include "clipper2/clipper.engine.h"
 
-namespace Clipper2Lib
-{
+#ifdef USINGZ
+namespace Clipper2Lib_Z {
+#else
+namespace Clipper2Lib {
+#endif
 
   namespace detail
   {
@@ -61,7 +63,7 @@ namespace Clipper2Lib
             quad.emplace_back(tmp[i][h]);
             quad.emplace_back(tmp[i][j]);
             quad.emplace_back(tmp[g][j]);
-          }
+          };
           if (!IsPositive(quad))
             std::reverse(quad.begin(), quad.end());
           result.emplace_back(std::move(quad));

@@ -9,7 +9,6 @@
 #include "Print.hpp"
 #include "BeltTransform.hpp"
 #include "FilamentMixer.hpp"
-#include "MachineTopology.hpp"
 #include "Slicing.hpp"
 #include "libslic3r.h"
 #include "PrintConfig.hpp"
@@ -19,9 +18,7 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <boost/log/trivial.hpp>
-#include <boost/format.hpp>
 #include <cassert>
 #include <cfloat>
 #include <utility>
@@ -37,7 +34,6 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <mutex>
-#include "FilamentGroupUtils.hpp"
 #include "MultiNozzleUtils.hpp"
 #include "ObjectID.hpp"
 #include "PlaceholderParser.hpp"
@@ -125,9 +121,6 @@ static inline void model_volume_list_copy_configs(ModelObject &model_object_dst,
         mv_dst.mmu_segmentation_facets.assign(mv_src.mmu_segmentation_facets);
         assert(mv_dst.fuzzy_skin_facets.id() == mv_src.fuzzy_skin_facets.id());
         mv_dst.fuzzy_skin_facets.assign(mv_src.fuzzy_skin_facets);
-        assert(mv_dst.painted_modifier_facets.id() == mv_src.painted_modifier_facets.id());
-        mv_dst.painted_modifier_facets.assign(mv_src.painted_modifier_facets);
-        mv_dst.painted_modifier_depth = mv_src.painted_modifier_depth;
         //FIXME what to do with the materials?
         // mv_dst.m_material_id = mv_src.m_material_id;
         ++ i_src;
@@ -630,8 +623,7 @@ private:
 static inline bool model_volume_solid_or_modifier(const ModelVolume &mv)
 {
     ModelVolumeType type = mv.type();
-    return type == ModelVolumeType::MODEL_PART || type == ModelVolumeType::NEGATIVE_VOLUME || type == ModelVolumeType::PARAMETER_MODIFIER ||
-           type == ModelVolumeType::PAINTED_MODIFIER;
+    return type == ModelVolumeType::MODEL_PART || type == ModelVolumeType::NEGATIVE_VOLUME || type == ModelVolumeType::PARAMETER_MODIFIER;
 }
 
 static inline Transform3f trafo_for_bbox(const Transform3d &object_trafo, const Transform3d &volume_trafo)
@@ -849,10 +841,10 @@ bool verify_update_print_object_regions(
         // Remember whether a given modifier ModelVolume was visited already.
         auto it_model_volume_modifier_last = model_volumes.end();
         for (PrintObjectRegions::VolumeRegion &region : layer_range.volume_regions)
-            if (region.model_volume->is_model_part() || region.model_volume->is_region_modifier()) {
+            if (region.model_volume->is_model_part() || region.model_volume->is_modifier()) {
                 auto it_model_volume = lower_bound_by_predicate(model_volumes.begin(), model_volumes.end(), [&region](const ModelVolume *l){ return l->id() < region.model_volume->id(); });
                 assert(it_model_volume != model_volumes.end() && (*it_model_volume)->id() == region.model_volume->id());
-                if (region.model_volume->is_region_modifier() && it_model_volume != it_model_volume_modifier_last) {
+                if (region.model_volume->is_modifier() && it_model_volume != it_model_volume_modifier_last) {
                     // A modifier ModelVolume is visited for the first time.
                     // A visited modifier may not have had parent volume_regions created overlapping with some model parts or modifiers,
                     // if the visited modifier did not modify their properties. Now the visited modifier's configuration may have changed,
@@ -864,7 +856,7 @@ bool verify_update_print_object_regions(
                     for (int parent_region_id = next_region_id - 1; parent_region_id >= 0; -- parent_region_id) {
                         const PrintObjectRegions::VolumeRegion &parent_region = layer_range.volume_regions[parent_region_id];
                         assert(parent_region.model_volume != region.model_volume);
-                        if (parent_region.model_volume->is_model_part() || parent_region.model_volume->is_region_modifier()) {
+                        if (parent_region.model_volume->is_model_part() || parent_region.model_volume->is_modifier()) {
                             // volume_regions are produced in decreasing order of parent volume_regions ids.
                             // Some regions may not have been generated the last time by generate_print_object_regions().
                             assert(next_region_id == int(layer_range.volume_regions.size()) ||
@@ -1193,14 +1185,14 @@ static PrintObjectRegions* generate_print_object_regions(
                         // Add a negative (subtractor) volume. Such volume has neither region nor parent volume assigned.
                         layer_range.volume_regions.push_back({ &volume, -1, nullptr, bbox });
                     } else {
-                        assert(volume.is_region_modifier());
+                        assert(volume.is_modifier());
                         // Modifiers may be chained one over the other. Check for overlap, merge DynamicPrintConfigs.
                         bool added = false;
                         int  parent_model_part_id = -1;
                         for (int parent_region_id = int(layer_range.volume_regions.size()) - 1; parent_region_id >= 0; -- parent_region_id) {
                             const PrintObjectRegions::VolumeRegion &parent_region = layer_range.volume_regions[parent_region_id];
                             const ModelVolume                      &parent_volume = *parent_region.model_volume;
-                            if (parent_volume.is_model_part() || parent_volume.is_region_modifier())
+                            if (parent_volume.is_model_part() || parent_volume.is_modifier())
                                 if (PrintObjectRegions::BoundingBox parent_bbox = find_modifier_volume_extents(layer_range, parent_region_id); parent_bbox.intersects(*bbox)) {
                                     // Only create new region for a modifier, which actually modifies config of it's parent.
                                     if (PrintRegionConfig config = region_config_from_model_volume(parent_region.region->config(), nullptr, volume, num_extruders, variant_index);
@@ -1225,7 +1217,7 @@ static PrintObjectRegions* generate_print_object_regions(
         for (unsigned int painted_extruder_id : painting_extruders)
             for (int parent_region_id = 0; parent_region_id < int(layer_range.volume_regions.size()); ++ parent_region_id)
                 if (const PrintObjectRegions::VolumeRegion &parent_region = layer_range.volume_regions[parent_region_id];
-                    parent_region.model_volume->is_model_part() || parent_region.model_volume->is_region_modifier()) {
+                    parent_region.model_volume->is_model_part() || parent_region.model_volume->is_modifier()) {
                     PrintRegionConfig cfg = parent_region.region->config();
                     cfg.outer_wall_filament_id.value = painted_extruder_id;
                     cfg.inner_wall_filament_id.value = painted_extruder_id;
@@ -1249,7 +1241,7 @@ static PrintObjectRegions* generate_print_object_regions(
             // FuzzySkinPaintedRegion can override different parts of the Layer than PaintedRegions,
             // so FuzzySkinPaintedRegion has to point to both VolumeRegion and PaintedRegion.
             for (int parent_volume_region_id = 0; parent_volume_region_id < int(layer_range.volume_regions.size()); ++parent_volume_region_id) {
-                if (const PrintObjectRegions::VolumeRegion &parent_volume_region = layer_range.volume_regions[parent_volume_region_id]; parent_volume_region.model_volume->is_model_part() || parent_volume_region.model_volume->is_region_modifier()) {
+                if (const PrintObjectRegions::VolumeRegion &parent_volume_region = layer_range.volume_regions[parent_volume_region_id]; parent_volume_region.model_volume->is_model_part() || parent_volume_region.model_volume->is_modifier()) {
                     PrintRegionConfig cfg = parent_volume_region.region->config();
                     if (cfg.fuzzy_skin.value != FuzzySkinType::Disabled_fuzzy) cfg.fuzzy_skin.value = FuzzySkinType::All;
                     layer_range.fuzzy_skin_painted_regions.push_back({FuzzySkinParentType::VolumeRegion, parent_volume_region_id, get_create_region(std::move(cfg))});
@@ -1324,7 +1316,7 @@ void Print::update_shrinkage_compensation(size_t num_extruders, std::vector<int>
         if (append_painted_everywhere_extruders(object_config, *model_object, extruders))
             continue;
         std::vector<const ModelVolume*> modifiers;
-        std::copy_if(model_object->volumes.begin(), model_object->volumes.end(), std::back_inserter(modifiers), [](const ModelVolume *mv) { return mv->is_region_modifier(); });
+        std::copy_if(model_object->volumes.begin(), model_object->volumes.end(), std::back_inserter(modifiers), [](const ModelVolume *mv) { return mv->is_modifier(); });
         for (const ModelVolume *part : model_object->volumes) {
             if (! part->is_model_part())
                 continue;
@@ -1438,9 +1430,6 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
             if (auto* map_opt = new_full_config.option<ConfigOptionInts>(key); map_opt && map_opt->values.size() > diameter_opt->values.size())
                 map_opt->values.resize(diameter_opt->values.size());
 
-    // A printer whose lanes each feed a fixed toolhead prints with that wiring as its plan.
-    apply_lane_feeds(new_full_config);
-
     // A value outside [1, nozzle count] means nozzle 1. Normalize it here so the slicing engine
     // (Extruder::extruder_id(), the machine envelope, the variant expansion and the snapshot below)
     // only sees in-range values. This works on this print's copy of the config; readers of the
@@ -1467,17 +1456,6 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
     // Filled only when the filament arrays are rebuilt from a persisted selector result below;
     // print_config_diffs then keys the retract overrides per expanded slot.
     std::vector<int> dynamic_slot_indices;
-
-    // The expansion below reads these through get_at(), so none may be empty.
-    new_full_config.size_empty_expansion_inputs();
-
-    // The readers cut one filaments x filaments block per nozzle out of the flush matrix without checking its shape.
-    if (const t_config_option_keys repaired = new_full_config.size_flush_volumes_matrix(); !repaired.empty()) {
-        std::string keys;
-        for (const std::string &key : repaired)
-            keys += (keys.empty() ? "" : ", ") + key;
-        BOOST_LOG_TRIVIAL(warning) << "The flush volumes did not match the printer's nozzles and the project's filaments; resized: " << keys;
-    }
 
     different_extruder = new_full_config.support_different_extruders(extruder_count);
     extruder_volume_type_count = new_full_config.get_extruder_nozzle_volume_count(extruder_count, nozzle_volume_types);
@@ -1555,9 +1533,6 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
         }
     }
 
-    // Orca: variant expansion has run, so all per-N counts are final - enforce here.
-    new_full_config.enforce_cardinality();
-
     auto opt_filament_map = new_full_config.option<ConfigOptionInts>("filament_map");
     std::vector<int> filament_maps = opt_filament_map ? opt_filament_map->values : std::vector<int>();
 
@@ -1621,8 +1596,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
 
             if (old_filament_map.size() == new_filament_map.size())
             {
-                // New lanes change the topology in this apply(), so the map must change with it.
-                bool same_map = print_diff_set.find("lane_feeds") == print_diff_set.end();
+                bool same_map = true;
                 for (size_t index = 0; index < old_filament_map.size(); index++)
                 {
                     if ((old_filament_map[index] == new_filament_map[index])
@@ -1706,31 +1680,9 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
     // Grab the lock for the Print / PrintObject milestones.
 	std::scoped_lock<std::mutex> lock(this->state_mutex());
 
-    // The device-owned AMS inventory, the filaments loaded at each rack hotend, reported capabilities and the keys the
-    // static PrintConfig lacks feed filament grouping, so a change to any of them invalidates the grouping steps.
-    bool device_state_changed = false;
-    for (const char *key : {"has_filament_switcher", "default_nozzle_volume_type", "ams_nozzle_idx"})
-        device_state_changed |= std::find(full_config_diff.begin(), full_config_diff.end(), key) != full_config_diff.end();
-    if (m_extruder_filament_info_pending) {
-        device_state_changed |= FilamentGroupUtils::machine_filaments_changed(m_extruder_filament_info, m_pending_extruder_filament_info);
-        m_extruder_filament_info = std::move(m_pending_extruder_filament_info);
-        m_extruder_filament_info_pending = false;
-    }
-    if (m_nozzle_loaded_filament_info_pending) {
-        device_state_changed |= !(m_nozzle_loaded_filament_info == m_pending_nozzle_loaded_filament_info);
-        m_nozzle_loaded_filament_info         = std::move(m_pending_nozzle_loaded_filament_info);
-        m_nozzle_loaded_filament_info_pending = false;
-    }
-    if (m_reported_capabilities_pending) {
-        if (!(m_reported_capabilities == m_pending_reported_capabilities)) {
-            device_state_changed = true;
-            m_reported_capabilities = std::move(m_pending_reported_capabilities);
-            m_reports_capabilities  = m_reported_capabilities.has_value();
-            m_takes_filament_mapping = m_reported_capabilities && m_reported_capabilities->takes_filament_mapping;
-        }
-        m_reported_capabilities_pending = false;
-    }
-    if (device_state_changed) {
+    // The device's filament switcher state feeds filament grouping, so a change to it
+    // invalidates the grouping steps.
+    if (std::find(full_config_diff.begin(), full_config_diff.end(), "has_filament_switcher") != full_config_diff.end()) {
         // Both steps are attempted on purpose, and the status escalates only when one was actually
         // taken back, so a print that is already invalid stays UNCHANGED.
         const bool wipe_tower_invalidated = this->invalidate_step(psWipeTower);
@@ -1789,21 +1741,6 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
         m_config.apply_only(new_full_config, print_diff, true);
         m_config.apply(filament_overrides);
     }
-
-    // Slicing reads the hardware from the topology, so it is built from the config apply has just installed. A slice
-    // that nothing here invalidated may still be reading the old one, so a changed topology is swapped in whole.
-    auto topology = std::make_shared<const MachineTopology>(
-        describe_topology(m_config, m_full_print_config, m_reported_capabilities ? &*m_reported_capabilities : nullptr));
-    if (!(*topology == *this->topology()))
-        std::atomic_store(&m_topology, std::shared_ptr<const MachineTopology>(std::move(topology)));
-
-    // Whether filament_map assigns the tools decides which nozzle prints a filament, so an object that has started
-    // slicing is sliced again when that answer changes.
-    if (this->filament_map_assigns_tools() != m_map_assigns_tools_sliced.load())
-        for (PrintObject *object : m_objects)
-            // Reads the step states unguarded, since apply() holds the state mutex.
-            if (object->is_step_started_unguarded(posSlice) || object->is_step_done_unguarded(posSlice))
-                update_apply_status(object->invalidate_all_steps());
 
     ModelObjectStatusDB model_object_status_db;
 
@@ -1914,8 +1851,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
     PrintObjectStatusDB print_object_status_db(m_objects);
 
     // 3) Synchronize ModelObjects & PrintObjects.
-    const std::initializer_list<ModelVolumeType> solid_or_modifier_types { ModelVolumeType::MODEL_PART, ModelVolumeType::NEGATIVE_VOLUME, ModelVolumeType::PARAMETER_MODIFIER,
-                                                                         ModelVolumeType::PAINTED_MODIFIER };
+    const std::initializer_list<ModelVolumeType> solid_or_modifier_types { ModelVolumeType::MODEL_PART, ModelVolumeType::NEGATIVE_VOLUME, ModelVolumeType::PARAMETER_MODIFIER };
     const std::initializer_list<ModelVolumeType> precise_seam_types {
         ModelVolumeType::PRECISE_SEAM_CENTER, ModelVolumeType::PRECISE_SEAM_LEFT,
         ModelVolumeType::PRECISE_SEAM_RIGHT,  ModelVolumeType::PRECISE_SEAM_ENFORCED,
@@ -1935,8 +1871,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
         bool solid_or_modifier_differ   = model_volume_list_changed(model_object, model_object_new, solid_or_modifier_types) ||
                                           model_mmu_segmentation_data_changed(model_object, model_object_new) ||
                                           (model_object_new.is_mm_painted() && num_extruders_changed) ||
-                                          model_fuzzy_skin_data_changed(model_object, model_object_new) ||
-                                          model_painted_modifier_data_changed(model_object, model_object_new);
+                                          model_fuzzy_skin_data_changed(model_object, model_object_new);
         bool supports_differ            = model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_BLOCKER) ||
                                           model_volume_list_changed(model_object, model_object_new, ModelVolumeType::SUPPORT_ENFORCER);
         bool precise_seam_differ        = model_volume_list_changed(model_object, model_object_new, precise_seam_types);
@@ -2020,7 +1955,6 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
             //FIXME What to do with m_material_id?
 			model_volume_list_copy_configs(model_object /* dst */, model_object_new /* src */, ModelVolumeType::MODEL_PART);
 			model_volume_list_copy_configs(model_object /* dst */, model_object_new /* src */, ModelVolumeType::PARAMETER_MODIFIER);
-			model_volume_list_copy_configs(model_object /* dst */, model_object_new /* src */, ModelVolumeType::PAINTED_MODIFIER);
 			// Synchronize Precise Seam modifier volumes
 			model_volume_list_copy_configs(model_object /* dst */, model_object_new /* src */, precise_seam_types);
             layer_height_ranges_copy_configs(model_object.layer_config_ranges /* dst */, model_object_new.layer_config_ranges /* src */);
@@ -2391,28 +2325,6 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
     {
         object->update_slicing_parameters();
         m_support_used |= object->config().enable_support;
-    }
-
-    // Orca: see precise_z_height_overridden(). The objects it applies to are sliced again when it flips.
-    {
-        const auto precise_z_height = [](const PrintObject *object) { return object->config().precise_z_height.value; };
-        const auto custom_layering  = [](const PrintObject *object) { return object->model_object()->has_custom_layering(); };
-        const auto other_height     = [this](const PrintObject *object) {
-            return std::abs(object->slicing_parameters().object_print_z_height() - m_objects.front()->slicing_parameters().object_print_z_height()) > EPSILON;
-        };
-        const bool overridden = this->has_wipe_tower() &&
-            std::any_of(m_objects.begin(), m_objects.end(), precise_z_height) &&
-            std::any_of(m_objects.begin(), m_objects.end(), custom_layering) &&
-            std::any_of(m_objects.begin(), m_objects.end(), other_height);
-        if (overridden != m_precise_z_height_overridden) {
-            m_precise_z_height_overridden = overridden;
-            for (PrintObject *object : m_objects)
-                if (precise_z_height(object)) {
-                    update_apply_status(object->invalidate_step(posSlice));
-                    // invalidate_step() drops the slicing parameters, and validate() reads them before slicing.
-                    object->update_slicing_parameters();
-                }
-        }
     }
 
 #ifdef _DEBUG

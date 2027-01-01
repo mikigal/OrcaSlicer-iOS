@@ -177,11 +177,6 @@ public:
         ORCA_PY_AGENT_OVERRIDE(int, start_local_print, params, update_fn, cancel_fn);
     }
 
-    bool supports_upload_directories() const override
-    {
-        ORCA_PY_AGENT_OVERRIDE_DEFAULT(bool, supports_upload_directories);
-    }
-
     FilamentSyncMode get_filament_sync_mode() const override
     {
         ORCA_PY_AGENT_OVERRIDE_DEFAULT(FilamentSyncMode, get_filament_sync_mode);
@@ -195,11 +190,6 @@ public:
     std::string get_camera_url() const override
     {
         ORCA_PY_AGENT_OVERRIDE_DEFAULT(std::string, get_camera_url);
-    }
-
-    std::string get_printer_web_url(const std::string& dev_id) const override
-    {
-        ORCA_PY_AGENT_OVERRIDE_DEFAULT(std::string, get_printer_web_url, dev_id);
     }
 
     bool fetch_filament_info(std::string dev_id, FilamentSyncMode sync_mode) override

@@ -1,7 +1,6 @@
 #include "AuiMgr.hpp"
 
 #include "GUI_App.hpp"
-#include "Mcp/WindowNames.hpp"
 #ifdef __WXGTK__
 #include "LinuxDisplayBackend.hpp"
 #endif
@@ -14,8 +13,6 @@
 #include <wx/gdicmn.h>
 #include <wx/toplevel.h>
 #include <wx/frame.h>
-
-#include <cstddef>
 
 namespace Slic3r { namespace GUI {
 
@@ -59,45 +56,10 @@ public:
     }
 };
 
-class CustomDockArt : public wxAuiDefaultDockArt
-{
-public:
-    void DrawSash(wxDC& dc, wxWindow* window, int orientation, const wxRect& rect) override
-    {
-        dc.SetPen(*wxTRANSPARENT_PEN);
-        dc.SetBrush(m_sashBrush);   // set by wxAUI_DOCKART_SASH_COLOUR
-        dc.DrawRectangle(rect);
-    }
-
-    void DrawCaption(wxDC& dc, wxWindow* window, const wxString& text, const wxRect& rect, wxAuiPaneInfo& pane) override
-    {
-        wxAuiDefaultDockArt::DrawCaption(dc, window, text, rect, pane);
-
-#ifndef __LINUX__ // dragging titlebar not allowed on linux. so dots not needed
-        const int g  = window->FromDIP(8); // gap
-        const int r  = window->FromDIP(2); // radius
-        const int cx = rect.x + rect.width  / 2;
-        const int cy = rect.y + rect.height / 2;
-
-        // the base call draws the text at x + 3 and leaves the caption font selected
-        const int text_end = rect.x + window->FromDIP(3) + dc.GetTextExtent(text).x;
-        if (text_end + g > cx - g - r)
-            return; // title would reach the dots
-
-        const bool is_dark = wxGetApp().dark_mode();
-        dc.SetBrush(wxBrush(wxColour(is_dark ? "#787878" : "#999999")));
-        dc.SetPen(*wxTRANSPARENT_PEN);
-        for (int i = -1; i <= 1; i++)
-            dc.DrawCircle(cx + i * g, cy, r);
-#endif
-    }
-};
-
 } // namespace
 
 void AuiMgr::init(wxWindow* window)
 {
-    SetArtProvider(new CustomDockArt());
     SetManagedWindow(window);
     SetDockSizeConstraint(1, 1);
 #ifdef __WXGTK__
@@ -105,9 +67,7 @@ void AuiMgr::init(wxWindow* window)
     if (is_running_on_wayland())
         SetFlags(GetFlags() & ~wxAUI_MGR_ALLOW_FLOATING);
 #endif
-    GetArtProvider()->SetMetric(wxAUI_DOCKART_CAPTION_SIZE, 16);
-    GetArtProvider()->SetMetric(wxAUI_DOCKART_PANE_BORDER_SIZE, 0); // Dont use additional border on docked windows
-    GetArtProvider()->SetMetric(wxAUI_DOCKART_SASH_SIZE, 6);
+    GetArtProvider()->SetMetric(wxAUI_DOCKART_CAPTION_SIZE, 18);
     GetArtProvider()->SetMetric(wxAUI_DOCKART_GRADIENT_TYPE, wxAUI_GRADIENT_NONE);
     apply_color_mode();
 }
@@ -115,10 +75,11 @@ void AuiMgr::init(wxWindow* window)
 void AuiMgr::apply_color_mode()
 {
     const bool     is_dark    = wxGetApp().dark_mode();
-    GetArtProvider()->SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_COLOUR,      is_dark ? wxColour("#2D2D31") : wxColour("#F9F9F9")); // Titlebar
-    GetArtProvider()->SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, is_dark ? wxColour("#EFEFF0") : wxColour("#262E30"));
-    GetArtProvider()->SetColour(wxAUI_DOCKART_SASH_COLOUR,                  is_dark ? wxColour("#242428") : wxColour("#D4D4D4")); // Resize bar
-    //GetArtProvider()->SetColour(wxAUI_DOCKART_BORDER_COLOUR, is_dark ? *wxBLACK : wxColour(165, 165, 165));
+    const wxColour sash_color = is_dark ? wxColour(38, 46, 48) : wxColour(206, 206, 206);
+    GetArtProvider()->SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_COLOUR, sash_color);
+    GetArtProvider()->SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, *wxWHITE);
+    GetArtProvider()->SetColour(wxAUI_DOCKART_SASH_COLOUR, sash_color);
+    GetArtProvider()->SetColour(wxAUI_DOCKART_BORDER_COLOUR, is_dark ? *wxBLACK : wxColour(165, 165, 165));
 }
 
 void AuiMgr::track_docked_size(wxWindow* window)
@@ -134,21 +95,6 @@ void AuiMgr::track_docked_size(wxWindow* window)
     });
 }
 
-void AuiMgr::set_docked_width(wxWindow* window, int width)
-{
-    wxAuiPaneInfo& pane = GetPane(window);
-    if (!pane.IsOk())
-        return;
-    pane.BestSize(width, pane.best_size.GetHeight());
-    // A dock keeps its size from layout to layout; one of size 0 takes its panes' best size at the next.
-    for (std::size_t i = 0; i < m_docks.size(); ++i) {
-        wxAuiDockInfo& dock = m_docks[i];
-        if (dock.dock_direction == pane.dock_direction && dock.dock_layer == pane.dock_layer && dock.dock_row == pane.dock_row)
-            dock.size = 0;
-    }
-    Update();
-}
-
 wxAuiPaneInfo AuiMgr::sidebar_pane_info()
 {
     return wxAuiPaneInfo()
@@ -162,12 +108,7 @@ wxAuiPaneInfo AuiMgr::sidebar_pane_info()
 
 wxAuiFloatingFrame* AuiMgr::CreateFloatingFrame(wxWindow* parent, const wxAuiPaneInfo& pane)
 {
-    auto* frame = new FloatFrame(parent, this, pane);
-    // A pane kept from the automation (the Run Script panel) floats in a window kept from it too, which captures then
-    // leave out as they leave out the person's own dialogs.
-    if (pane.window != nullptr && pane.window->GetName() == Mcp::kHiddenFromAutomation)
-        frame->SetName(Mcp::kHiddenFromAutomation);
-    return frame;
+    return new FloatFrame(parent, this, pane);
 }
 
 }} // namespace Slic3r::GUI

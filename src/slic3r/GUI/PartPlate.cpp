@@ -33,7 +33,6 @@
 #include "libslic3r/ParameterUtils.hpp"
 #include <imgui.h>
 #include "libslic3r/Format/bbs_3mf.hpp"
-#include "libslic3r/MachineTopology.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/LocalesUtils.hpp"
 #include <cstdlib>
@@ -90,7 +89,6 @@
 
 #include "I18N.hpp"
 #include "GUI_App.hpp"
-#include "FilamentMapPanel.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "BackgroundSlicingProcess.hpp"
@@ -120,7 +118,6 @@
 #include "libslic3r/SLA/Pad.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "slic3r/GUI/GLCanvas3D.hpp"
-#include "slic3r/GUI/GCodeViewer.hpp"
 #include "slic3r/GUI/GLModel.hpp"
 #include <nlohmann/json.hpp>
 
@@ -477,7 +474,7 @@ std::string PartPlate::get_effective_imex_mode() const
     std::string mode = get_imex_mode();
     if (mode != kImexPrimaryMode)
         return mode;
-    // wxGetApp() is not available headless -- see refresh_imex_layout_key, which guards on the
+    // wxGetApp() is not available headless -- see build_imex_cache_key, which guards on the
     // same thing. Nothing calls this from the CLI today; this keeps that from being fatal.
     if (!m_plater)
         return mode;
@@ -497,14 +494,16 @@ void PartPlate::set_imex_mode(const std::string& mode)
         m_config.set_key_value("imex_parallel_mode", new ConfigOptionString(mode));
     }
     update_slice_result_valid_state(false);
-    m_imex_layout_key.reset(); // force zone and ghost rebuild
+    m_imex_zones_mode_cache = "\x01"; // force zone rebuild
+    m_imex_ghost_cache_key = "\x01";  // force ghost rebuild
 }
 
 void PartPlate::reset_imex_mode()
 {
     m_config.erase("imex_parallel_mode");
     update_slice_result_valid_state(false);
-    m_imex_layout_key.reset();
+    m_imex_zones_mode_cache = "\x01";
+    m_imex_ghost_cache_key  = "\x01";
 }
 
 std::map<int,int> PartPlate::get_imex_head_filament_map() const
@@ -658,29 +657,8 @@ void PartPlate::calc_exclude_triangles(const ExPolygon &poly)
 {
     m_exclude_triangles.reset();
 
-    // ORCA improved logging of exclude area
-    const size_t count    = m_exclude_area.size();
-    const bool   is_valid = is_valid_bed_exclude_area(m_exclude_area);
-    const bool   drawn    = init_model_from_poly(m_exclude_triangles, poly, GROUND_Z);
-
-    if (drawn && is_valid)
-        BOOST_LOG_TRIVIAL(info)    << __FUNCTION__ << ": "
-                                   << "configured with " << count << " points";
-    else if (drawn)
-        BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": "
-                                   << count << " points do not form a simple polygon; exclude area drawn as is";
-    else if (count <= 1) // Empty, or the single-point default "0x0".
-        BOOST_LOG_TRIVIAL(info)    << __FUNCTION__ << ": "
-                                   << "not configured or has 1 point, exclude area not drawn";
-    else if (count < 3)
-        BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": "
-                                   << "has " << count << " points, at least 3 are needed to form an area; exclude area not drawn";
-    else if (!is_valid)
-        BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": "
-                                   << count << " points not forming an area or a simple polygon; exclude area not drawn";
-    else
-        BOOST_LOG_TRIVIAL(error)   << __FUNCTION__ << ": "
-                                   << "failed to triangulate a valid area with " << count << " points";
+    if (!init_model_from_poly(m_exclude_triangles, poly, GROUND_Z))
+		BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ":Unable to create exclude triangles\n";
 }
 
 // Forward declaration (defined later in this file)
@@ -702,6 +680,7 @@ void PartPlate::calc_imex_zones()
     m_imex_margin_overlay.clear();
     m_imex_primary_zone_box = std::nullopt;
     m_imex_head_zone_centers.clear();
+    m_imex_primary_head = -1;
 
     if (!wxGetApp().preset_bundle)
         return;
@@ -718,6 +697,7 @@ void PartPlate::calc_imex_zones()
     const ImexZoneLayout layout = compute_imex_zone_layout(printer_cfg, get_imex_mode(),
                                                            process_mode, get_extents(m_shape));
 
+    m_imex_primary_head         = layout.primary_head;
     m_imex_head_zone_centers    = layout.head_zone_centers;
     m_imex_primary_zone_box     = layout.primary_zone_box;
     m_imex_secondary_zone_boxes = layout.secondary_zone_boxes;
@@ -759,32 +739,62 @@ void PartPlate::calc_imex_zones()
         push_zone_fill(m_imex_margin_overlay, b.min.x(), b.max.x(), b.min.y(), b.max.y());
 }
 
-void PartPlate::refresh_imex_layout_key()
+// Build a cache key from the current IDEX/IQEX config options, or "" if IDEX/IQEX is off.
+// Reads per-plate mode from m_config first, falling back to the process preset.
+//
+// Inputs that contribute to the key (any change must invalidate the IMEX zone cache):
+//   - active_mode (per-plate or process-preset fallback)
+//   - imex_tools_per_gantry, imex_gantry_count                  (grid shape)
+//   - imex_tool_layout                                          (which corner tool 0 occupies)
+//   - imex_nozzle_clearance_x, imex_nozzle_clearance_y          (zone widths / collision strips)
+//   - imex_carriage_margin                                       (zone shrink)
+//   - the active mode's tool roster and its Primary head        (same name, different roster)
+//   - imex_firmware_managed_zones                               (suppresses ghost generation)
+//
+// IMPORTANT: if you add a printer config option that affects zone geometry, ghost transforms,
+// or collision strips, it MUST be incorporated here — otherwise ghost meshes and zone overlays
+// will go stale silently after a config change. Float values are scaled by 10 before integer
+// cast so 0.1 mm steps invalidate the cache; if you add a float option needing finer precision,
+// adjust the scale.
+std::string PartPlate::build_imex_cache_key() const
 {
     // CLI / headless slice: no GUI_App is initialized, so `wxGetApp()` returns
     // memory that segfaults on member access. `m_plater` is set only by the GUI
-    // construction path; treat its absence as "IMEX off". Same guard pattern used
-    // by calc_imex_ghosts.
-    const DynamicPrintConfig* printer_cfg = nullptr;
-    if (m_plater && wxGetApp().preset_bundle) {
-        const DynamicPrintConfig& cfg     = wxGetApp().preset_bundle->printers.get_edited_preset().config;
-        const auto*               is_imex = cfg.option<ConfigOptionBool>("is_imex");
-        if (is_imex != nullptr && is_imex->value)
-            printer_cfg = &cfg;
-    }
-    // With IMEX off the key ignores the mode, so don't resolve it.
-    if (!update_imex_layout_key(m_imex_layout_key, printer_cfg, printer_cfg != nullptr ? get_effective_imex_mode() : std::string()))
-        return;
-
-    ++m_imex_layout_key_version;
-    m_imex_zones_stale = true;
-    m_imex_active_mode = {};
-    if (m_imex_layout_key->s.imex && m_imex_layout_key->mode != kImexPrimaryMode) {
-        // A mode missing from the table, or past the end of a short imex_mode_active_tools, gets
-        // empty tools, which declare no Primary, so the mode stays unresolved.
-        m_imex_active_mode.tools   = find_imex_mode(*printer_cfg, m_imex_layout_key->mode).active_tools;
-        m_imex_active_mode.primary = imex_primary_tool_for_mode(m_imex_active_mode.tools);
-    }
+    // construction path; treat its absence as "no IMEX state to compute" and
+    // return an empty key. Same guard pattern used by calc_imex_ghosts.
+    if (!m_plater || !wxGetApp().preset_bundle)
+        return "";
+    const DynamicPrintConfig& printer_cfg = wxGetApp().preset_bundle->printers.get_edited_preset().config;
+    auto* is_imex_opt = printer_cfg.option<ConfigOptionBool>("is_imex");
+    if (!is_imex_opt || !is_imex_opt->value)
+        return "";
+    std::string active_mode = get_effective_imex_mode();
+    // Mode NAME alone is not printer identity: two presets can define the same mode
+    // name with different tool rosters/primary, and imex_firmware_managed_zones
+    // suppresses ghost generation entirely. Both shape the baked zone/ghost set, so
+    // key them directly (previously caught only incidentally, via the ghost key's
+    // since-removed pem entry).
+    std::string active_tools;
+    int         primary_phys = -1;
+    resolve_active_mode_tools(active_tools, primary_phys); // empty on failure — keyed as such
+    // imex_tool_layout decides which physical corner tool 0 occupies (flip_x / flip_y inside
+    // compute_imex_zone_layout), so every zone rectangle, collision strip and ghost offset moves
+    // when it changes while every other keyed field stays put. Without it the key is identical
+    // across a layout change and the baked zones go stale; that this currently appears to work is
+    // incidental -- some other path happens to rebuild -- not something to rely on.
+    // Geometry values go through imex_cfg_* so the key is built from the same numbers
+    // compute_imex_zone_layout() lays out with; a literal here could key on a value the layout
+    // never used.
+    return active_mode
+         + "|" + std::to_string(imex_cfg_int(printer_cfg, "imex_tools_per_gantry"))
+         + "x" + std::to_string(imex_cfg_int(printer_cfg, "imex_gantry_count"))
+         + "|ly" + std::to_string((int)imex_cfg_enum<ImexToolLayout>(printer_cfg, "imex_tool_layout"))
+         + "|cw" + std::to_string((int)(imex_cfg_float(printer_cfg, "imex_nozzle_clearance_x") * 10))
+         + "|ch" + std::to_string((int)(imex_cfg_float(printer_cfg, "imex_nozzle_clearance_y") * 10))
+         + "|mg" + std::to_string((int)(imex_cfg_float(printer_cfg, "imex_carriage_margin") * 10))
+         + "|t" + active_tools
+         + "|p" + std::to_string(primary_phys)
+         + "|fw" + (imex_cfg_bool(printer_cfg, "imex_firmware_managed_zones") ? "1" : "0");
 }
 
 // Reposition the IMEX mode icon without requiring a full set_shape() rebuild.
@@ -797,9 +807,10 @@ void PartPlate::refresh_imex_icon()
     if (!m_plater) return;
     PresetBundle* preset = wxGetApp().preset_bundle;
     if (!preset) return;
+    bool dual_bbl = preset->is_bbl_vendor() && preset->get_printer_extruder_count() == 2;
     auto* is_imex_opt = preset->printers.get_edited_preset().config.option<ConfigOptionBool>("is_imex");
     if (is_imex_opt && is_imex_opt->value) {
-        int imex_slot = m_shows_filament_map_icon ? 7 : 6;
+        int imex_slot = dual_bbl ? 7 : 6;
         calc_vertex_for_icons(imex_slot, m_imex_mode_icon);
         calc_vertex_for_imex_warn_badge(imex_slot, m_imex_warn_icon);
 
@@ -814,69 +825,67 @@ void PartPlate::refresh_imex_icon()
     }
 }
 
-// Places the filament map icon and the icons below it, which move up a slot on a printer that does not show it.
-void PartPlate::place_filament_map_icons()
-{
-    calc_vertex_for_icons(m_shows_filament_map_icon ? 5 : 6, m_plate_filament_map_icon);
-    calc_vertex_for_icons(m_shows_filament_map_icon ? 6 : 5, m_move_front_icon);
-    auto* is_imex_opt = wxGetApp().preset_bundle->printers.get_edited_preset().config.option<ConfigOptionBool>("is_imex");
-    if (is_imex_opt && is_imex_opt->value) {
-        int imex_slot = m_shows_filament_map_icon ? 7 : 6;
-        calc_vertex_for_icons(imex_slot, m_imex_mode_icon);
-        calc_vertex_for_imex_warn_badge(imex_slot, m_imex_warn_icon);
-    }
-}
-
-// Shows or hides the filament map icon when the selected printer's answer changes. The answer can depend on what the
-// printer reports, which the print has only after its apply(), so set_shape() is too early to ask: it also runs while
-// a project load has no plates to ask.
-void PartPlate::refresh_filament_map_icon()
-{
-    const bool shows = selected_printer_shows_filament_map();
-    if (shows == m_shows_filament_map_icon)
-        return;
-    m_shows_filament_map_icon = shows;
-    place_filament_map_icons();
-
-    // Placing an icon destroys the MeshRaycaster that SceneRaycaster holds by raw pointer, so register them all again.
-    if (GLCanvas3D *canvas = m_plater->get_view3D_canvas3D()) {
-        for (int idx = 0; idx < int(GRABBER_COUNT); ++idx)
-            canvas->remove_raycasters_for_picking(SceneRaycaster::EType::Bed, picking_id_component(idx));
-        register_raycasters_for_picking(*canvas);
-    }
-}
-
 // Ensure zone geometry (secondary boxes, collision strips, visual meshes) is up to date.
+// Called before any collision check AND before rendering so both paths share the same data.
 void PartPlate::ensure_imex_zones()
 {
     // CLI / headless slice: no GUI_App, no plater, no IMEX state to track. Bail out
     // before touching `wxGetApp()` (which segfaults without a GUI_App) — placement
     // checks reach this from the headless 3MF-load path through `check_outside`.
     if (!m_plater) return;
-    refresh_imex_layout_key();
-    rebuild_stale_imex_zones();
+    std::string cache_key = build_imex_cache_key();
+    if (cache_key != m_imex_zones_mode_cache) {
+        m_imex_zones_mode_cache = cache_key;
+        calc_imex_zones();
+    }
 }
 
-void PartPlate::rebuild_stale_imex_zones()
+std::string PartPlate::build_imex_ghost_cache_key() const
 {
-    if (!m_plater || !m_imex_zones_stale) return;
-    m_imex_zones_stale = false;
-    calc_imex_zones();
+    // Ghost shape depends on: mode topology (same inputs as zone key) + set of
+    // objects on plate + each primary instance's transform. Filament routing and
+    // colors are deliberately NOT keyed: ghost RGB is restamped live every frame
+    // by update_imex_ghost_colors, so color-only changes never need a mesh rebuild.
+    std::string k = build_imex_cache_key();
+    if (k.empty()) return "";  // ghost-off when zones-off
+
+    k += "|obj";
+    for (const auto& oi : obj_to_instance_set)
+        k += std::to_string(oi.first) + "." + std::to_string(oi.second) + ",";
+    return k;
 }
 
 void PartPlate::ensure_imex_ghosts()
 {
-    // Ghost meshes depend on: mode topology (the layout key) + set of objects on
-    // plate. Instance transforms are applied live by update_imex_ghost_transforms.
-    // Filament routing and colors are deliberately NOT keyed: ghost RGB is restamped
-    // live every frame by update_imex_ghost_colors, so color-only changes never need
-    // a mesh rebuild. With IMEX off there are no ghosts, whatever the plate holds.
-    if (m_imex_ghost_layout_version == m_imex_layout_key_version &&
-        (!m_imex_layout_key || !m_imex_layout_key->s.imex || m_imex_ghost_objects == obj_to_instance_set))
-        return;
-    m_imex_ghost_layout_version = m_imex_layout_key_version;
-    m_imex_ghost_objects        = obj_to_instance_set;
-    calc_imex_ghosts();
+    std::string key = build_imex_ghost_cache_key();
+    if (key != m_imex_ghost_cache_key) {
+        m_imex_ghost_cache_key = key;
+        calc_imex_ghosts();
+    }
+}
+
+bool PartPlate::resolve_active_mode_tools(std::string& out_tools_str, int& out_primary_phys) const
+{
+    if (!wxGetApp().preset_bundle) return false;
+    const DynamicPrintConfig& printer_cfg = wxGetApp().preset_bundle->printers.get_edited_preset().config;
+    auto* is_imex_opt = printer_cfg.option<ConfigOptionBool>("is_imex");
+    if (!is_imex_opt || !is_imex_opt->value) return false;
+
+    const std::string active_mode = get_effective_imex_mode();
+    if (active_mode == kImexPrimaryMode) return false;
+
+    const ImexMode mode = find_imex_mode(printer_cfg, active_mode);
+    if (!mode.found()) return false;
+
+    // Also the ragged case: a tools array too short to reach this row hands back an empty
+    // string, which has no declared primary, which is the same "no zones here" answer the
+    // explicit bounds check used to give.
+    const int primary_phys = imex_primary_tool_for_mode(mode.active_tools);
+    if (primary_phys < 0) return false;
+
+    out_tools_str    = mode.active_tools;
+    out_primary_phys = primary_phys;
+    return true;
 }
 
 // Ghost opacity, stamped together with RGB by update_imex_ghost_colors every
@@ -889,10 +898,9 @@ void PartPlate::calc_imex_ghosts()
     if (!m_plater || !m_model) return;
     if (obj_to_instance_set.empty()) return;
 
-    const ImexActiveMode& active = m_imex_active_mode;
-    if (!active.resolved()) return;
-    const std::string& active_tools_str = active.tools;
-    const int          primary_phys     = active.primary;
+    std::string active_tools_str;
+    int primary_phys = -1;
+    if (!resolve_active_mode_tools(active_tools_str, primary_phys)) return;
 
     // IMEX firmware-managed zones: the slicer emits a centered single-half slice and the
     // firmware fans copies/mirrors out from there — placement is not slicer-authoritative.
@@ -905,8 +913,9 @@ void PartPlate::calc_imex_ghosts()
         return;
 
     // Zone centers are the basis for ghost placement; make sure they exist before
-    // we read them.
-    rebuild_stale_imex_zones();
+    // we read them. render_imex_zones already ensures this, but ghost rebuild can
+    // also be driven from mode/preset invalidation paths that don't touch zones.
+    ensure_imex_zones();
 
     const auto heads = parse_imex_active_tools(active_tools_str);
 
@@ -1044,13 +1053,13 @@ void PartPlate::update_imex_ghost_transforms(
 {
     if (m_imex_ghost_volumes.empty() || !m_plater || !m_model) return;
 
+    std::string active_tools_str;
+    int primary_phys = -1;
+    if (!resolve_active_mode_tools(active_tools_str, primary_phys)) return;
+
     // Reuse zone-center-derived offsets (same source calc_imex_ghosts uses), so
     // update and rebuild paths always agree on where each ghost belongs.
     ensure_imex_zones();
-    const ImexActiveMode& active = m_imex_active_mode;
-    if (!active.resolved()) return;
-    const std::string& active_tools_str = active.tools;
-    const int          primary_phys     = active.primary;
     auto center_for = [&](int phys) -> Vec2d {
         auto it = m_imex_head_zone_centers.find(phys);
         return (it == m_imex_head_zone_centers.end()) ? Vec2d::Zero() : it->second;
@@ -1283,11 +1292,11 @@ bool PartPlate::has_imex_multimaterial_conflict() const
     // which the raw key's single default entry does not describe.
     const ConfigOptionInts pem = effective_physical_extruder_map(*pb);
 
-    // The active mode's roster, as refresh_imex_layout_key() resolved it. Print::validate()
+    // Resolve the active mode's tools string from the printer config. Print::validate()
     // resolves the same name the same way and keeps going on an empty result -- the mixed
     // filament rule below does not depend on the roster -- so this must too, or the badge
     // goes quiet on exactly the plates the slicer refuses.
-    const std::string& active_tools_str = m_imex_active_mode.tools;
+    const std::string active_tools_str = find_imex_mode(printer_cfg, mode).active_tools;
 
     // Convert PartPlate's 1-based extruder list to the 0-based form the helper expects.
     //
@@ -1319,7 +1328,7 @@ void PartPlate::render_imex_zones(bool force_default_color)
     if (force_default_color)
         return;
 
-    rebuild_stale_imex_zones();
+    ensure_imex_zones();
     ensure_imex_ghosts();
 
     // Read visualization theme from printer config.
@@ -2633,8 +2642,9 @@ void PartPlate::render_icons(bool bottom, bool only_name, int hover_id)
                     render_icon_texture(m_lock_icon.model, m_partplate_list->m_lockopen_texture);
             }
 
-            refresh_filament_map_icon();
-            if (m_shows_filament_map_icon) {
+            PresetBundle* preset = wxGetApp().preset_bundle;
+            bool dual_bbl = (preset->is_bbl_vendor() && preset->get_printer_extruder_count() == 2);
+            if (dual_bbl) {
                 if (hover_id == PLATE_FILAMENT_MAP_ID){
                     render_icon_texture(m_plate_filament_map_icon.model, m_partplate_list->m_plate_set_filament_map_hovered_texture);
                     set_hover_tooltip(_u8L("Filament grouping"));
@@ -2661,8 +2671,11 @@ void PartPlate::render_icons(bool bottom, bool only_name, int hover_id)
                 auto* is_imex_opt = pb ? pb->printers.get_edited_preset().config.option<ConfigOptionBool>("is_imex") : nullptr;
                 if (is_imex_opt && is_imex_opt->value) {
                     // The icon shows the mode the plate slices as, the one its ghosts follow.
-                    const ImexActiveMode& active = m_imex_active_mode;
-                    const size_t kind = size_t(active.resolved() ? imex_mode_kind(active.tools) : ImexModeKind::Primary);
+                    std::string  active_tools;
+                    int          primary_phys = -1;
+                    const size_t kind = size_t(resolve_active_mode_tools(active_tools, primary_phys) ?
+                                                   imex_mode_kind(active_tools) :
+                                                   ImexModeKind::Primary);
                     // Both the mode name and the conflict warning describe the same hovered icon,
                     // and set_hover_tooltip records one string per frame, so they are composed here.
                     std::string hover_tip;
@@ -3026,12 +3039,13 @@ void PartPlate::register_raycasters_for_picking(GLCanvas3D &canvas)
 		register_model_for_picking(canvas, m_plate_name_edit_icon, picking_id_component(6));
     register_model_for_picking(canvas, m_move_front_icon, picking_id_component(7));
 
-    // Only register the filament map button for printers that show the filament map dialog.
-    if (m_shows_filament_map_icon)
+    // Only register filament map button for H2D (dual-extruder Bambu Lab) printers
+    PresetBundle* preset = wxGetApp().preset_bundle;
+    bool dual_bbl = (preset && preset->is_bbl_vendor() && preset->get_printer_extruder_count() == 2);
+    if (dual_bbl)
         register_model_for_picking(canvas, m_plate_filament_map_icon, picking_id_component(PLATE_FILAMENT_MAP_ID));
 
     // Register IDEX/IQEX mode icon only when IDEX/IQEX is active and geometry is initialized.
-    PresetBundle* preset = wxGetApp().preset_bundle;
     if (preset) {
         auto* is_imex_opt = preset->printers.get_edited_preset().config.option<ConfigOptionBool>("is_imex");
         if (is_imex_opt && is_imex_opt->value && m_imex_mode_icon.mesh_raycaster)
@@ -3085,7 +3099,7 @@ static void append_volume_and_layer_range_filaments(const ModelObject& object, i
             std::replace(volume_extruders.begin(), volume_extruders.end(), own_filament, 1);
         filaments.insert(filaments.end(), volume_extruders.begin(), volume_extruders.end());
         // Only parts and modifiers make print regions, so another volume's feature filaments never print.
-        if (mv->is_model_part() || mv->is_region_modifier())
+        if (mv->is_model_part() || mv->is_modifier())
             append_feature_filaments(mv->config, filament_count, filaments);
     }
     for (const auto& [range, config] : object.layer_config_ranges) {
@@ -3132,9 +3146,6 @@ std::vector<int> PartPlate::get_extruders(bool conside_custom_gcode, const Dynam
 	int glb_internal_solid_extr = print_wide_filament(glb_config, "internal_solid_filament_id", filament_count, stale_feature_extr);
 	int glb_top_surface_extr = print_wide_filament(glb_config, "top_surface_filament_id", filament_count, stale_feature_extr);
 	int glb_bottom_surface_extr = print_wide_filament(glb_config, "bottom_surface_filament_id", filament_count, stale_feature_extr);
-	// PresetBundle::full_config() and the slicer both reset a print-wide brim filament id past the last slot to the default.
-	const int glb_brim_extr = print_wide_filament(glb_config, "brim_filament_id", filament_count, 0);
-	const bool glb_brim = glb_config.option("brim_type")->getInt() != int(BrimType::btNoBrim);
 	bool glb_support = glb_config.opt_bool("enable_support");
     glb_support |= glb_config.opt_int("raft_layers") > 0;
 
@@ -3234,13 +3245,6 @@ std::vector<int> PartPlate::get_extruders(bool conside_custom_gcode, const Dynam
 		else if (glb_bottom_surface_extr != 0)
 			plate_extruders.push_back(glb_bottom_surface_extr);
 
-		const ConfigOption* brim_type_opt = mo->config.option("brim_type");
-		if (brim_type_opt != nullptr ? brim_type_opt->getInt() != int(BrimType::btNoBrim) : glb_brim) {
-			const ConfigOption* brim_opt = mo->config.option("brim_filament_id");
-			// The slicer resets an object's brim filament id past the last slot to the default.
-			if (const int brim_extr = brim_opt != nullptr ? brim_opt->getInt() : glb_brim_extr; brim_extr != 0 && brim_extr <= filament_count)
-				plate_extruders.push_back(brim_extr);
-		}
 	}
 
 	if (conside_custom_gcode) {
@@ -3298,9 +3302,6 @@ std::vector<int> PartPlate::get_extruders_under_cli(bool conside_custom_gcode, D
 	int glb_internal_solid_extr = print_wide_filament(full_config, "internal_solid_filament_id", filament_count, 1);
 	int glb_top_surface_extr = print_wide_filament(full_config, "top_surface_filament_id", filament_count, 1);
 	int glb_bottom_surface_extr = print_wide_filament(full_config, "bottom_surface_filament_id", filament_count, 1);
-	// The slicer resets a print-wide brim filament id past the last slot to the default.
-	const int glb_brim_extr = print_wide_filament(full_config, "brim_filament_id", filament_count, 0);
-	const bool glb_brim = full_config.option("brim_type")->getInt() != int(BrimType::btNoBrim);
 
     bool glb_support = full_config.opt_bool("enable_support");
     glb_support |= full_config.opt_int("raft_layers") > 0;
@@ -3406,14 +3407,6 @@ std::vector<int> PartPlate::get_extruders_under_cli(bool conside_custom_gcode, D
 				plate_extruders.push_back(printed_filament(obj_bottom_surface_extr, filament_count));
 			else if (glb_bottom_surface_extr != 0)
 				plate_extruders.push_back(glb_bottom_surface_extr);
-
-			const ConfigOption* brim_type_opt = object->config.option("brim_type");
-			if (brim_type_opt != nullptr ? brim_type_opt->getInt() != int(BrimType::btNoBrim) : glb_brim) {
-				const ConfigOption* brim_opt = object->config.option("brim_filament_id");
-				// The slicer resets an object's brim filament id past the last slot to the default.
-				if (const int brim_extr = brim_opt != nullptr ? brim_opt->getInt() : glb_brim_extr; brim_extr != 0 && brim_extr <= filament_count)
-					plate_extruders.push_back(brim_extr);
-			}
         }
     }
 
@@ -3575,17 +3568,15 @@ std::vector<int> PartPlate::get_effective_exclusion_filament_maps(
     if (extruder_count == 0)
         return result;
 
-    std::vector<int> configured_map = get_real_filament_maps(g_config);
+    const std::vector<int> configured_map = get_real_filament_maps(g_config);
     const FilamentMapMode map_mode = get_real_filament_map_mode(g_config);
-    const bool assigns_tools = selected_printer_assigns_tools();
+    PresetBundle *preset_bundle = wxGetApp().preset_bundle;
+    const bool is_bambu = preset_bundle != nullptr && preset_bundle->is_bbl_vendor();
     const bool automatic = is_auto_filament_map_mode(map_mode);
-    // The printer's lanes fix the toolhead of their filaments, whatever the project's map says.
-    const PresetBundle *preset_bundle = wxGetApp().preset_bundle;
-    const bool lanes_fix_map = preset_bundle != nullptr && apply_lane_feeds(preset_bundle->printers.get_edited_preset().config, configured_map);
-    const bool automatic_map_resolved = lanes_fix_map || !automatic || !get_filament_maps().empty();
+    const bool automatic_map_resolved = !automatic || !get_filament_maps().empty();
     for (size_t filament_id = 0; filament_id < filament_count; ++filament_id) {
         const int extruder_id = bed_exclusion_extruder_for_filament(
-            filament_id, configured_map, map_mode, assigns_tools, automatic_map_resolved, extruder_count);
+            filament_id, configured_map, map_mode, is_bambu, automatic_map_resolved, extruder_count);
         if (extruder_id >= 0)
             result[filament_id] = extruder_id + 1;
     }
@@ -3655,9 +3646,6 @@ std::map<int, size_t> PartPlate::get_object_filament_extruders(
         if (active && !object.config.has(key) && process_config.has(key) && process_config.opt_int(key) > 0)
             filament_ids.emplace(process_config.opt_int(key));
     }
-
-    if (has_brim && effective_int("brim_filament_id") > 0)
-        filament_ids.emplace(effective_int("brim_filament_id"));
 
     const bool has_support = effective_bool("enable_support") || effective_int("raft_layers") > 0;
     if (has_support) {
@@ -3821,12 +3809,8 @@ bool PartPlate::check_mixture_of_pla_and_petg(const DynamicPrintConfig &config)
     std::vector<int> used_filaments = get_extruders(true); // 1-based
     if (!used_filaments.empty()) {
         const auto *filament_types = config.option<ConfigOptionStrings>("filament_type");
-        const auto *is_support     = config.option<ConfigOptionBools>("filament_is_support");
         for (auto filament_idx : used_filaments) {
             int filament_id = filament_idx - 1;
-            // A support filament such as Support for PLA/PETG takes the type of its base filament
-            if (is_support && is_support->get_at(filament_id))
-                continue;
             if (filament_id < (int)filament_types->values.size()) {
                 const std::string &filament_type = filament_types->values[filament_id];
                 if (filament_type == "PLA") {
@@ -5265,7 +5249,7 @@ bool PartPlate::set_shape(const Pointfs& shape, const Pointfs& exclude_areas, co
 
 			const BoundingBox& pp_bbox = poly.contour.bounding_box();
 			calc_gridlines(poly, pp_bbox);
-			m_imex_zones_stale = true; // force rebuild on next render
+			m_imex_zones_mode_cache = "\x01"; // force rebuild on next render
 			calc_imex_zones();
 
 			calc_vertex_for_icons(0, m_del_icon);
@@ -5274,7 +5258,19 @@ bool PartPlate::set_shape(const Pointfs& shape, const Pointfs& exclude_areas, co
 			calc_vertex_for_icons(3, m_lock_icon);
 			calc_vertex_for_icons(4, m_plate_settings_icon);
 			// ORCA also change bed_icon_count number in calc_vertex_for_icons() after adding or removing icons for circular shaped beds that uses vertical alingment for icons
-			place_filament_map_icons();
+			bool dual_bbl = false;
+			PresetBundle* preset = wxGetApp().preset_bundle;
+			dual_bbl = (preset->is_bbl_vendor() && preset->get_printer_extruder_count() == 2);
+			calc_vertex_for_icons(dual_bbl ? 5 : 6, m_plate_filament_map_icon);
+			calc_vertex_for_icons(dual_bbl ? 6 : 5, m_move_front_icon);
+			{
+				auto* is_imex_opt = preset->printers.get_edited_preset().config.option<ConfigOptionBool>("is_imex");
+				if (is_imex_opt && is_imex_opt->value) {
+					int imex_slot = dual_bbl ? 7 : 6;
+					calc_vertex_for_icons(imex_slot, m_imex_mode_icon);
+					calc_vertex_for_imex_warn_badge(imex_slot, m_imex_warn_icon);
+				}
+			}
 
 			calc_vertex_for_number(0, false, m_plate_idx_icon);
 			// calc vertex for plate name
@@ -5374,8 +5370,6 @@ bool PartPlate::intersects(const BoundingBoxf3& bb) const
 
 void PartPlate::render(const Transform3d& view_matrix, const Transform3d& projection_matrix, bool bottom, bool only_body, bool force_background_color, HeightLimitMode mode, int hover_id, bool render_cali, bool show_grid, bool hide_chrome)
 {
-    refresh_imex_layout_key();
-
     glsafe(::glEnable(GL_DEPTH_TEST));
 
     GLShaderProgram *shader = wxGetApp().get_shader("flat");
@@ -5919,12 +5913,6 @@ void PartPlate::on_extruder_count_changed(int extruder_count)
         std::vector<int> f_map = wxGetApp().plater()->get_global_filament_map();
         std::fill(f_map.begin(), f_map.end(), 1);
         wxGetApp().plater()->set_global_filament_map(f_map);
-        // A project's plates load before its printer is selected, so a map per rack hotend, with every filament on the one
-        // tool, can already be the new printer's own.
-        const std::vector<int> plate_map = get_filament_maps();
-        if (get_filament_map_mode() == fmmNozzleManual && selected_printer_has_one_tool_rack() &&
-            std::all_of(plate_map.begin(), plate_map.end(), [](int tool) { return tool == 1; }))
-            return;
         // clear filament map and mode in single extruder mode
         clear_filament_map();
         //clear_filament_map_mode();
@@ -5933,31 +5921,8 @@ void PartPlate::on_extruder_count_changed(int extruder_count)
     }
 }
 
-// Puts the filaments added to a plate's custom rack map from index first on a hotend of the rack.
-static void place_new_filaments_on_hotends(PartPlate &plate, size_t first)
-{
-    std::vector<int> nozzle_map = plate.get_filament_nozzle_maps();
-    std::vector<int> volume_map = plate.get_filament_volume_maps();
-    if (first >= nozzle_map.size() || !selected_printer_has_one_tool_rack())
-        return;
-    std::vector<int> unplaced = nozzle_map;
-    std::fill(unplaced.begin() + static_cast<std::ptrdiff_t>(first), unplaced.end(), -1);
-    const CustomRackMap map = custom_rack_map(plate, std::move(unplaced), true);
-    if (volume_map.size() != nozzle_map.size())
-        volume_map.assign(map.volume_map.begin(), map.volume_map.begin() + static_cast<std::ptrdiff_t>(nozzle_map.size()));
-    for (size_t idx = first; idx < nozzle_map.size(); ++idx)
-        if (map.nozzle_map[idx] >= 0) {
-            nozzle_map[idx] = map.nozzle_map[idx];
-            volume_map[idx] = map.volume_map[idx];
-        }
-    plate.set_filament_nozzle_maps(nozzle_map);
-    plate.set_filament_volume_maps(volume_map);
-}
-
 void PartPlate::set_filament_count(int filament_count)
 {
-    const size_t old_count = m_config.has("filament_nozzle_map") ? m_config.option<ConfigOptionInts>("filament_nozzle_map")->values.size() : 0;
-
     if (m_config.has("filament_map")) {
         std::vector<int>& filament_maps = m_config.option<ConfigOptionInts>("filament_map")->values;
         filament_maps.resize(filament_count, 1);
@@ -5972,9 +5937,6 @@ void PartPlate::set_filament_count(int filament_count)
         std::vector<int>& filament_volume_map = m_config.option<ConfigOptionInts>("filament_volume_map")->values;
         filament_volume_map.resize(filament_count, static_cast<int>(NozzleVolumeType::nvtStandard));
     }
-
-    if (get_filament_map_mode() == fmmNozzleManual)
-        place_new_filaments_on_hotends(*this, old_count);
 }
 
 void PartPlate::on_filament_added()
@@ -6004,9 +5966,6 @@ void PartPlate::on_filament_added()
 
         filament_volume_map.push_back(volume_type);
     }
-
-    if (get_filament_map_mode() == fmmNozzleManual && m_config.has("filament_nozzle_map"))
-        place_new_filaments_on_hotends(*this, m_config.option<ConfigOptionInts>("filament_nozzle_map")->values.size() - 1);
 }
 
 void PartPlate::on_filament_deleted(int filament_count, int filament_id)
@@ -6154,7 +6113,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_del_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_close_dark.svg" : "plate_close.svg");
-		if (!m_del_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_del_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6162,7 +6121,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_del_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_close_hover_dark.svg" : "plate_close_hover.svg");
-		if (!m_del_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_del_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6171,7 +6130,7 @@ void PartPlateList::generate_icon_textures()
 	// if (m_move_front_texture.get_id() == 0)
     {
         file_name = path + (m_is_dark ? "plate_move_front_dark.svg" : "plate_move_front.svg");
-        if (!m_move_front_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+        if (!m_move_front_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
             BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
         }
     }
@@ -6179,7 +6138,7 @@ void PartPlateList::generate_icon_textures()
     // if (m_move_front_hovered_texture.get_id() == 0)
     {
         file_name = path + (m_is_dark ? "plate_move_front_hover_dark.svg" : "plate_move_front_hover.svg");
-        if (!m_move_front_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+        if (!m_move_front_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
             BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
         }
     }
@@ -6187,7 +6146,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_arrange_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_arrange_dark.svg" : "plate_arrange.svg");
-		if (!m_arrange_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_arrange_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6195,7 +6154,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_arrange_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_arrange_hover_dark.svg" : "plate_arrange_hover.svg");
-		if (!m_arrange_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_arrange_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6203,7 +6162,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_orient_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_orient_dark.svg" : "plate_orient.svg");
-		if (!m_orient_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_orient_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6211,7 +6170,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_orient_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_orient_hover_dark.svg" : "plate_orient_hover.svg");
-		if (!m_orient_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_orient_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6219,7 +6178,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_locked_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_locked_dark.svg" : "plate_locked.svg");
-		if (!m_locked_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_locked_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6227,7 +6186,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_locked_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_locked_hover_dark.svg" : "plate_locked_hover.svg");
-		if (!m_locked_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_locked_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6235,7 +6194,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_lockopen_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_unlocked_dark.svg" : "plate_unlocked.svg");
-		if (!m_lockopen_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_lockopen_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6243,7 +6202,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_lockopen_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_unlocked_hover_dark.svg" : "plate_unlocked_hover.svg");
-		if (!m_lockopen_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_lockopen_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6251,21 +6210,21 @@ void PartPlateList::generate_icon_textures()
 	//if (m_bedtype_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_settings_dark.svg" : "plate_settings.svg");
-		if (!m_plate_settings_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_plate_settings_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
 
 	{
         file_name = path + (m_is_dark ? "plate_set_filament_map_dark.svg" : "plate_set_filament_map.svg");
-        if (!m_plate_set_filament_map_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+        if (!m_plate_set_filament_map_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
             BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
         }
     }
 
 	{
         file_name = path + (m_is_dark ? "plate_set_filament_map_hover_dark.svg" : "plate_set_filament_map_hover.svg");
-        if (!m_plate_set_filament_map_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+        if (!m_plate_set_filament_map_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
             BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
         }
     }
@@ -6273,7 +6232,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_bedtype_changed_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_settings_changed_dark.svg" : "plate_settings_changed.svg");
-		if (!m_plate_settings_changed_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_plate_settings_changed_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6281,7 +6240,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_bedtype_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_settings_hover_dark.svg" : "plate_settings_hover.svg");
-		if (!m_plate_settings_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_plate_settings_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6289,7 +6248,7 @@ void PartPlateList::generate_icon_textures()
 	//if (m_bedtype_changed_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_settings_changed_hover_dark.svg" : "plate_settings_changed_hover.svg");
-		if (!m_plate_settings_changed_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_plate_settings_changed_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6297,14 +6256,14 @@ void PartPlateList::generate_icon_textures()
 	// if (m_plate_name_edit_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_name_edit_dark.svg" : "plate_name_edit.svg");
-		if (!m_plate_name_edit_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_plate_name_edit_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 			BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		 }
 	}
     // if (m_plate_name_edit_hovered_texture.get_id() == 0)
 	{
 		file_name = path + (m_is_dark ? "plate_name_edit_hover_dark.svg" : "plate_name_edit_hover.svg");
-		if (!m_plate_name_edit_hovered_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+		if (!m_plate_name_edit_hovered_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
 		BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(":load file %1% failed") % file_name;
 		}
 	}
@@ -6312,7 +6271,7 @@ void PartPlateList::generate_icon_textures()
     // IMEX multi-material conflict warning badge
     {
         file_name = path + "obj_warning.svg";
-        if (!m_imex_warn_texture.load_from_svg_file(file_name, true, false, true, icon_size)) {
+        if (!m_imex_warn_texture.load_from_svg_file(file_name, true, false, false, icon_size)) {
             BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(":load file %1% failed (IMEX warn badge)") % file_name;
         }
     }
@@ -6325,7 +6284,7 @@ void PartPlateList::generate_icon_textures()
             for (const bool hovered : { false, true }) {
                 file_name = path + "plate_imex_" + kind_names[kind] + "_mode" + (hovered ? "_hover" : "") + (m_is_dark ? "_dark.svg" : ".svg");
                 GLTexture& texture = hovered ? m_imex_mode_hovered_textures[kind] : m_imex_mode_textures[kind];
-                if (!texture.load_from_svg_file(file_name, true, false, true, icon_size))
+                if (!texture.load_from_svg_file(file_name, true, false, false, icon_size))
                     BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << boost::format(":load file %1% failed (IDEX/IQEX mode icon)") % file_name;
             }
     }
@@ -7046,7 +7005,7 @@ int PartPlateList::select_plate(int index)
 	// BBS: erase unnecessary snapshot
 	if (get_curr_plate_index() != index && m_intialized) {
 		if (m_plater)
-			m_plater->take_plate_selection_snapshot();
+			m_plater->take_snapshot("select partplate!");
 	}
 
 	std::vector<PartPlate *>::iterator it = m_plate_list.begin();
@@ -7060,11 +7019,6 @@ int PartPlateList::select_plate(int index)
 	//BBS
 	if(m_model)
 		m_model->curr_plate_index = index;
-
-    if (previous_index != index && m_intialized && m_plater != nullptr) {
-        if (GLCanvas3D* canvas = m_plater->get_preview_canvas3D())
-            canvas->get_gcode_viewer().reset_gcode_text_view();
-    }
 
 	//BBS update bed origin
 	if (m_intialized && m_plater) {

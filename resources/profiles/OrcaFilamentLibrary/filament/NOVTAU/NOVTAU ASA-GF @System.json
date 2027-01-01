@@ -1,9 +1,0 @@
-{
-	"type": "filament",
-	"name": "NOVTAU ASA-GF @System",
-	"inherits": "NOVTAU ASA-GF @base",
-	"from": "system",
-	"setting_id": "ciTVri3kv9KqXcia",
-	"instantiation": "true",
-	"compatible_printers": []
-}

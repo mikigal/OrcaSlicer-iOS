@@ -2,10 +2,8 @@
 #include "Config.hpp"
 #include "Exception.hpp"
 #include "Flow.hpp"
-#include "PortableRandom.hpp"
 #include "PrintConfig.hpp"
 #include "Point.hpp"
-#include "SourceDateEpoch.hpp"
 #include "Utils.hpp"
 #include "I18N.hpp"
 #include "format.hpp"
@@ -43,7 +41,6 @@
 #include <cstring>
 #include <ctime>
 #include <iomanip>
-#include <optional>
 #include <random>
 #include <set>
 #include <memory>
@@ -122,12 +119,9 @@ PlaceholderParser::PlaceholderParser(const DynamicConfig *external_config) : m_e
 
 void PlaceholderParser::update_timestamp(DynamicConfig &config)
 {
-    // ORCA_SOURCE_DATE_EPOCH replaces the clock, read as UTC, so that an export can be repeated.
-    const std::optional<std::time_t> fixed_time = source_date_epoch();
-    time_t rawtime = fixed_time.value_or(0);
-    if (!fixed_time)
-        time(&rawtime);
-    struct tm* timeinfo = fixed_time ? gmtime(&rawtime) : localtime(&rawtime);
+    time_t rawtime;
+    time(&rawtime);
+    struct tm* timeinfo = localtime(&rawtime);
 
     {
         std::ostringstream ss;
@@ -725,9 +719,9 @@ namespace client
             throw_if_not_numeric(param1);
             throw_if_not_numeric(param2);
             if (param1.type() == TYPE_DOUBLE || param2.type() == TYPE_DOUBLE)
-                param1.set_d_lite(portable::random_between(rng, param1.as_d(), param2.as_d()));
+                param1.set_d_lite(std::uniform_real_distribution<>(param1.as_d(), param2.as_d())(rng));
             else
-                param1.set_i_lite(portable::random_between(rng, param1.as_i(), param2.as_i()));
+                param1.set_i_lite(std::uniform_int_distribution<>(param1.as_i(), param2.as_i())(rng));
         }
 
         // Store the result into param1.

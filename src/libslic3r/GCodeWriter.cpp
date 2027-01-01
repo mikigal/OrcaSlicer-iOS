@@ -35,6 +35,10 @@
 #include <math.h>
 #include <memory>
 
+#ifdef __APPLE__
+    #include <boost/spirit/include/karma.hpp>
+#endif
+
 #define FLAVOR_IS(val) this->config.gcode_flavor == val
 #define FLAVOR_IS_NOT(val) this->config.gcode_flavor != val
 
@@ -793,7 +797,7 @@ std::string GCodeWriter::toolchange_prefix() const
     // Orca: the manual-filament-change tag must stay ahead of the flavor selection so
     // MMU manual-change handling keeps working.
     if (config.manual_filament_change)
-        return ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Manual_Tool_Change, m_is_bbl_printers) + "T";
+        return ";" + GCodeProcessor::reserved_tag(GCodeProcessor::ETags::Manual_Tool_Change) + "T";
     return FLAVOR_IS(gcfMakerWare) ? "M135 T" :
            FLAVOR_IS(gcfSailfish)  ? "M108 T" : "T";
 }
@@ -1601,13 +1605,6 @@ std::string GCodeWriter::set_fan(unsigned int speed) const
 }
 
 //BBS: set additional fan speed for BBS machine only
-std::string GCodeWriter::set_additional_fan(unsigned int speed, bool sync_second_fan)
-{
-    const std::string gcode = set_additional_fan(speed);
-    // The second auxiliary fan of Bambu Lab printers is fan 10. Without it, it stays off while the auxiliary fan runs.
-    return sync_second_fan ? gcode + "M106 P10" + gcode.substr(std::string("M106 P2").size()) : gcode;
-}
-
 std::string GCodeWriter::set_additional_fan(unsigned int speed)
 {
     std::ostringstream gcode;
@@ -1699,8 +1696,14 @@ void GCodeFormatter::emit_axis(const char axis, const double v, size_t digits) {
 
     char *base_ptr = this->ptr_err.ptr;
     auto  v_int    = int64_t(std::round(v * pow_10[digits]));
+    // Older stdlib on macOS doesn't support std::from_chars at all, so it is used boost::spirit::karma::generate instead of it.
+    // That is a little bit slower than std::to_chars but not much.
+#ifdef __APPLE__
+    boost::spirit::karma::generate(this->ptr_err.ptr, boost::spirit::karma::int_generator<int64_t>(), v_int);
+#else
     // this->buf_end minus 1 because we need space for adding the extra decimal point.
     this->ptr_err = std::to_chars(this->ptr_err.ptr, this->buf_end - 1, v_int);
+#endif
     size_t writen_digits = (this->ptr_err.ptr - base_ptr) - (v_int < 0 ? 1 : 0);
     if (writen_digits < digits) {
         // Number is smaller than 10^digits, so that we will pad it with zeros.

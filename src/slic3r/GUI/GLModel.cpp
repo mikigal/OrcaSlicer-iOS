@@ -448,8 +448,7 @@ void GLModel::init_from(const indexed_triangle_set& its)
                                         wxGetApp().app_config->get_bool(SETTING_OPENGL_PHONG_SMOOTH_NORMALS);
 
     if (smooth_normals_enabled) {
-        // Mesh files often keep three decimals.
-        const std::vector<Vec3f> corner_normals = its_smooth_corner_normals(its, 5.0, 0.001);
+        const std::vector<Vec3f> corner_normals = its_smooth_corner_normals(its, 5.0);
 
         unsigned int vertices_counter = 0;
         for (uint32_t i = 0; i < its.indices.size(); ++i) {

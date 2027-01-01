@@ -48,7 +48,6 @@
 #include "libslic3r/PresetBundle.hpp"
 #include "GUI_App.hpp"
 #include "Plater.hpp"
-#include "SyntheticInput.hpp"
 #include "Tab.hpp"
 
 #define FTS_FUZZY_MATCH_IMPLEMENTATION
@@ -632,8 +631,7 @@ void SearchDialog::Dismiss()
         return;
     }
 #endif
-    // Reads automation's pointer while it holds one where it clicked.
-    const wxPoint pos = GUI::get_mouse_state().GetPosition();
+    auto pos = wxGetMousePosition();
     if (!m_event_tag->GetScreenRect().Contains(pos) && !this->GetScreenRect().Contains(pos) && !m_search_item_tag->GetScreenRect().Contains(pos)) {
         Die();
     }
@@ -880,8 +878,7 @@ void SearchObjectDialog::Dismiss()
         return;
     }
 #endif
-    // Reads automation's pointer while it holds one where it clicked.
-    const wxPoint pos = GUI::get_mouse_state().GetPosition();
+    auto pos = wxGetMousePosition();
     if (!search_line->GetScreenRect().Contains(pos) && !this->GetScreenRect().Contains(pos)) {
         Die();
     }

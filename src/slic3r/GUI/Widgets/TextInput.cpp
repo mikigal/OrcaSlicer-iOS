@@ -40,7 +40,7 @@ TextInput::TextInput()
     , text_color(std::make_pair(0x6B6B6B, (int) StateColor::Disabled),
                  std::make_pair(0x262E30, (int) StateColor::Normal))
 {
-    input_corner_radius = true;
+    radius = 0;
     border_width = 1;
     border_color = StateColor(std::make_pair(0xDBDBDB, (int) StateColor::Disabled), std::make_pair(0x009688, (int) StateColor::Hovered),
                               std::make_pair(0xDBDBDB, (int) StateColor::Normal));
@@ -70,15 +70,6 @@ void TextInput::Create(wxWindow *     parent,
 {
         text_ctrl = nullptr;
     StaticBox::Create(parent, wxID_ANY, pos, size, style);
-    if (style & wxBORDER_NONE) {
-        // The enclosing control owns the shape of a borderless input.
-        // If there is no enclosing box and rounded corners are wanted,
-        // the caller can set them explicitly with SetCornerRadius().
-        radius = 0;
-        input_corner_radius = false;
-    } else {
-        apply_input_corner_radius();
-    }
     wxWindow::SetLabel(label);
     assert((style & wxRIGHT) == 0);
     style &= ~wxALIGN_MASK;
@@ -91,13 +82,7 @@ void TextInput::Create(wxWindow *     parent,
 #endif
 
     text_ctrl->SetFont(Label::Body_14);
-    wxSize best_size = text_ctrl->GetBestSize();
-#ifdef __WXGTK__
-    // ORCA: wx asks GTK for the entry height, and before the style is revalidated GTK still reports the theme
-    // padding, border and default font instead of the CSS from RemoveInputBorder() and Body_14.
-    best_size.y = Slic3r::GUI::GetInputTextHeight(text_ctrl);
-#endif
-    text_ctrl->SetInitialSize(best_size);
+    text_ctrl->SetInitialSize(text_ctrl->GetBestSize());
     text_ctrl->SetBackgroundColour(background_color.colorForStates(state_handler.states()));
     text_ctrl->SetForegroundColour(text_color.colorForStates(state_handler.states()));
     state_handler.attach_child(text_ctrl);
@@ -117,6 +102,12 @@ void TextInput::Create(wxWindow *     parent,
         this->icon = ScalableBitmap(this, icon.ToStdString(), 16);
     }
     messureSize();
+}
+
+void TextInput::SetCornerRadius(double radius)
+{
+    this->radius = radius;
+    Refresh();
 }
 
 void TextInput::SetLabel(const wxString& label)
@@ -187,7 +178,6 @@ void TextInput::Rescale()
         this->icon.msw_rescale();
     if (!this->icon_1.name().empty())
         this->icon_1.msw_rescale();
-    apply_input_corner_radius();
     messureSize();
     Refresh();
 }

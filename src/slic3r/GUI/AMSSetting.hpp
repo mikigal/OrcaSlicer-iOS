@@ -25,16 +25,14 @@
 
 #define AMS_SETTING_DEF_COLOUR wxColour(255, 255, 255)
 #define AMS_SETTING_GREY800 wxColour(50, 58, 61)
-#define AMS_SETTING_GREY700 wxColour(54, 54, 54) // #363636
+#define AMS_SETTING_GREY700 wxColour(107, 107, 107)
 #define AMS_SETTING_GREY200 wxColour(248, 248, 248)
-#define AMS_SETTING_BODY_WIDTH FromDIP(370)
+#define AMS_SETTING_BODY_WIDTH FromDIP(380)
 #define AMS_SETTING_BUTTON_SIZE wxSize(FromDIP(150), FromDIP(24))
 #define AMS_F1_SUPPORT_INSERTION_UPDATE_DEFAULT std::string("00.00.07.89")
 
 class AnimaIcon;
 class ComboBox;
-class LabeledCheckBox;
-
 namespace Slic3r { namespace GUI {
 
 class AMSSettingTypePanel;
@@ -82,23 +80,27 @@ protected:
 
     wxPanel *     m_panel_body;
     wxPanel*      m_panel_Insert_material;
-    LabeledCheckBox* m_checkbox_Insert_material_auto_read;
+    CheckBox *    m_checkbox_Insert_material_auto_read;
+    wxStaticText *m_title_Insert_material_auto_read;
     Label* m_tip_Insert_material_line1;
     Label* m_tip_Insert_material_line2;
     Label* m_tip_Insert_material_line3;
 
-    LabeledCheckBox* m_checkbox_starting_auto_read;
+    CheckBox *    m_checkbox_starting_auto_read;
     wxStaticText *m_title_starting_auto_read;
     Label* m_tip_starting_line1;
     Label* m_tip_starting_line2;
 
-    LabeledCheckBox* m_checkbox_remain;
+    CheckBox *    m_checkbox_remain;
+    wxStaticText *m_title_remain;
     Label* m_tip_remain_line1;
 
-    LabeledCheckBox* m_checkbox_switch_filament;
+    CheckBox* m_checkbox_switch_filament;
+    wxStaticText* m_title_switch_filament;
     Label* m_tip_switch_filament_line1;
 
-    LabeledCheckBox* m_checkbox_air_print;
+    CheckBox* m_checkbox_air_print;
+    wxStaticText* m_title_air_print;
     Label* m_tip_air_print_line;
 
     wxStaticText *m_tip_ams_img;

@@ -1,9 +1,0 @@
-{
-	"type": "filament",
-	"name": "NOVTAU PETG Glow @System",
-	"inherits": "NOVTAU PETG Glow @base",
-	"from": "system",
-	"setting_id": "U3ihYnjozxfG89Tr",
-	"instantiation": "true",
-	"compatible_printers": []
-}

@@ -2,7 +2,6 @@
 #define slic3r_GUI_TickCode_hpp_
 
 #include "libslic3r/CustomGCode.hpp"
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -20,8 +19,6 @@ struct TickCode
     int         extruder = 0;
     std::string color;
     std::string extra;
-    // The moves slider's codes: where a stored code runs. Empty for one added since, which runs after its move.
-    std::optional<CustomGCode::LayerPosition> position {};
 };
 
 class TickCodeInfo

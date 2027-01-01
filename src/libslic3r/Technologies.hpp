@@ -22,6 +22,9 @@
 #define ENABLE_PROJECT_DIRTY_STATE_DEBUG_WINDOW 0
 
 
+// Enable rendering of objects using environment map
+#define ENABLE_ENVIRONMENT_MAP 0
+
 // Enable rendering markers for options in preview as fixed screen size points
 #define ENABLE_FIXED_SCREEN_SIZE_POINT_MARKERS 1
 

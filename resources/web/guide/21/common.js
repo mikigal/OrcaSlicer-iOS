@@ -281,7 +281,7 @@ function CreateVendorBlock(vendorName)
 			'		<a>' + alt + '</a>' +
 			'		<div class="BannerBtns" onClick="ChooseVendor('+"\'"+vendorName+"\'"+')">'+
 			'			<div class="modelCount"></div>' +
-			'			<input type="checkbox" class="VendorCheckbox CheckBoxCtrl"/>'+
+			'			<input type="checkbox" class="VendorCheckbox"/>'+
 			'		</div>'+	
 			'	</div>' +
 			'	<div class="PrinterArea">	' +
@@ -443,8 +443,16 @@ function OnExitFilter() {
 	return nTotal;
 }
 
-function ShowNotice(nShow) {
-  	$("#NoticeMask").toggleClass("visible", nShow != 0);
+function ShowNotice( nShow )
+{
+	if(nShow==0) {
+		$("#NoticeMask").hide();
+		$("#NoticeBody").hide();
+	}
+	else {
+		$("#NoticeMask").show();
+		$("#NoticeBody").show();
+	}
 }
 
 // SNAPPY SCROLLING WITHOUT LAGS

@@ -6,7 +6,10 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <boost/thread.hpp>
+#include <boost/filesystem/fstream.hpp>
 #include <boost/filesystem/path.hpp>
+#include <boost/filesystem.hpp>
 
 namespace Slic3r {
 
@@ -50,10 +53,6 @@ struct FilamentInfo
     std::vector<int> group_id;
     double      nozzle_diameter{0.0};
     std::string nozzle_volume_type;
-    // Bambu Studio slice_info: whether the plate prints this filament itself, and its load / unload time (s).
-    bool        directly_used{true};
-    double      total_load_time{0.0};
-    double      total_unload_time{0.0};
 
     /*for new ams mapping*/
     std::string ams_id;

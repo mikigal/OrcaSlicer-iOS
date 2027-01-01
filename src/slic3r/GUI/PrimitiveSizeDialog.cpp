@@ -7,9 +7,9 @@
 #include "MainFrame.hpp"
 #include "MsgDialog.hpp"
 #include "Widgets/Button.hpp"
+#include "Widgets/CheckBox.hpp"
 #include "Widgets/DialogButtons.hpp"
 #include "Widgets/Label.hpp"
-#include "Widgets/LabeledCheckBox.hpp"
 #include "Widgets/TextInput.hpp"
 #include "libslic3r/LocalesUtils.hpp"
 
@@ -49,10 +49,6 @@ PrimitiveSizeDialog::PrimitiveSizeDialog(wxWindow* parent, const wxString& title
 {
     SetBackgroundColour(*wxWHITE);
     SetFont(Label::Body_14);
-    // The sizes it opens with, which a dialog ended with OK without its button (a pre-answered
-    // one) returns.
-    for (const Field& field : fields)
-        m_values.push_back(field.value);
 
     auto grid = new wxFlexGridSizer(2, FromDIP(8), FromDIP(20));
     for (size_t i = 0; i < fields.size(); ++i) {
@@ -103,11 +99,20 @@ bool PrimitiveSizeDialog::save_as_default() const { return m_save_default->GetVa
 
 bool PrimitiveSizeDialog::dont_show_again() const { return m_dont_show->GetValue(); }
 
-LabeledCheckBox* PrimitiveSizeDialog::add_checkbox(wxSizer* sizer, const wxString& label, const wxString& tooltip)
+::CheckBox* PrimitiveSizeDialog::add_checkbox(wxSizer* sizer, const wxString& label, const wxString& tooltip)
 {
-    auto checkbox = new LabeledCheckBox(this, label);
+    auto checkbox = new ::CheckBox(this);
+    auto text     = new wxStaticText(this, wxID_ANY, label);
     checkbox->SetToolTip(tooltip);
-    sizer->Add(checkbox, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
+    text->SetToolTip(tooltip);
+    auto toggle = [checkbox](wxMouseEvent&) { checkbox->SetValue(!checkbox->GetValue()); };
+    text->Bind(wxEVT_LEFT_DOWN, toggle);
+    text->Bind(wxEVT_LEFT_DCLICK, toggle);
+
+    auto row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(checkbox, 0, wxALIGN_CENTER_VERTICAL);
+    row->Add(text, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
+    sizer->Add(row, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
     return checkbox;
 }
 

@@ -13,7 +13,6 @@
 #include "ComboBox.hpp"
 #include "StaticBox.hpp"
 #include "WebView.hpp"
-#include "WebViewHostDialog.hpp"
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include "libslic3r/PresetBundle.hpp"
@@ -288,9 +287,6 @@ void seedExtruderNozzleStats(PresetBundle *preset_bundle)
 {
     if (!preset_bundle)
         return;
-    s_nozzle_stats_from_machine = false;
-    if (preset_bundle->restore_nozzle_counts())
-        return;
     auto *max_nozzle_count   = preset_bundle->printers.get_edited_preset().config.option<ConfigOptionIntsNullable>("extruder_max_nozzle_count");
     auto *nozzle_volume_type = preset_bundle->project_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type");
 
@@ -299,29 +295,16 @@ void seedExtruderNozzleStats(PresetBundle *preset_bundle)
         NozzleVolumeType type = nvtStandard;
         if (nozzle_volume_type && eid < (int) nozzle_volume_type->values.size())
             type = NozzleVolumeType(nozzle_volume_type->values[eid]);
-        if (type == nvtHybrid) {
-            // A Hybrid extruder whose profile gives its positions different flow types starts with those.
-            const std::vector<NozzleVolumeType> slots = get_default_nozzle_volume_slots(preset_bundle->printers.get_edited_preset().config, eid);
-            if (std::any_of(slots.begin(), slots.end(), [&slots](NozzleVolumeType t) { return t != slots.front(); })) {
-                std::map<NozzleVolumeType, int> counts;
-                for (NozzleVolumeType t : slots)
-                    ++counts[t == nvtHybrid ? nvtStandard : t];
-                bool first = true;
-                for (const auto &[t, count] : counts) {
-                    setExtruderNozzleCount(preset_bundle, eid, t, count, first);
-                    first = false;
-                }
-                continue;
-            }
-            // Otherwise there is no per-type breakdown to draw on, so it starts as all-Standard.
+        // A fresh seed has no per-type breakdown to draw on, so a Hybrid extruder starts as all-Standard.
+        if (type == nvtHybrid)
             type = nvtStandard;
-        }
         int count = 1;
         if (max_nozzle_count && eid < (int) max_nozzle_count->values.size() &&
             max_nozzle_count->values[eid] != ConfigOptionIntsNullable::nil_value())
             count = max_nozzle_count->values[eid];
         setExtruderNozzleCount(preset_bundle, eid, type, count, true);
     }
+    s_nozzle_stats_from_machine = false;
 }
 
 void onNozzleVolumeTypeSwitch(PresetBundle *preset_bundle, int extruder_id, NozzleVolumeType type)
@@ -378,24 +361,14 @@ void manuallySetNozzleCount(int extruder_id)
     ManualNozzleCountDialog dialog(wxGetApp().plater(), volume_type, standard_count, highflow_count, e3d_count,
                                    max_nozzle_count->values[extruder_id], force_no_zero, supported_types);
     if (dialog.ShowModal() == wxID_OK) {
-        const std::vector<int> flushing_types = preset_bundle->flushing_volume_types();
         if (volume_type == nvtHybrid) {
-            // An extruder is treated as holding every type in its counts, even one with a count of 0.
-            bool first = true;
-            for (NozzleVolumeType type : {nvtStandard, nvtHighFlow, nvtE3DHighFlow}) {
-                const int count = dialog.GetNozzleCount(type);
-                if (count == 0)
-                    continue;
-                setExtruderNozzleCount(preset_bundle, extruder_id, type, count, first);
-                first = false;
-            }
+            setExtruderNozzleCount(preset_bundle, extruder_id, nvtStandard, dialog.GetNozzleCount(nvtStandard), true);
+            setExtruderNozzleCount(preset_bundle, extruder_id, nvtHighFlow, dialog.GetNozzleCount(nvtHighFlow), false);
+            setExtruderNozzleCount(preset_bundle, extruder_id, nvtE3DHighFlow, dialog.GetNozzleCount(nvtE3DHighFlow), false);
         } else {
             setExtruderNozzleCount(preset_bundle, extruder_id, volume_type, dialog.GetNozzleCount(volume_type), true);
         }
         updateNozzleCountDisplay(preset_bundle, extruder_id, volume_type);
-        preset_bundle->remember_nozzle_counts();
-        if (wxGetApp().app_config->get("auto_calculate_flush") == "all" && preset_bundle->flushing_volume_types() != flushing_types)
-            wxGetApp().plater()->sidebar().auto_calc_flushing_volumes(-1, extruder_id);
         wxGetApp().plater()->update();
     }
 }
@@ -704,13 +677,6 @@ NozzleListTable::NozzleListTable(wxWindow* parent) : wxPanel(parent,wxID_ANY,wxD
     // macOS/Linux, so the page is loaded only after the Bind below and behind that registration.
     m_web_view = WebView::CreateWebView(this, wxEmptyString);
     m_web_view->EnableContextMenu(false);
-    // The page themes on data-orca-theme, stamped at document start by the user script.
-    m_web_view->AddUserScript(wxString::FromUTF8(WebViewHostDialog::theme_user_script()));
-    // Re-theme in place on a theme change: a reload would drop the measured height and the
-    // selection and make the table flash.
-    m_web_view->Bind(EVT_WEBVIEW_RECREATED, [this](wxCommandEvent&) {
-        WebView::RunScript(m_web_view, wxString::FromUTF8(WebViewHostDialog::theme_apply_script()));
-    });
 
     auto sizer = new wxBoxSizer(wxVERTICAL);
     sizer->AddStretchSpacer(0);
@@ -811,6 +777,8 @@ NozzleListTable::NozzleListTable(wxWindow* parent) : wxPanel(parent,wxID_ANY,wxD
 
     fs::path filepath = fs::path(resources_dir()) / "web/flush/NozzleListTable.html";
     wxString url = file_url_from_path(filepath);
+    if (wxGetApp().dark_mode())
+        url += "?dark=1";
     // Queue behind CreateWebView's own deferred "wx" add on macOS/Linux: the page posts "init"
     // from DOMContentLoaded, so it must load only once the bridge can receive that message.
     wxWebView* web_view = m_web_view;
@@ -835,12 +803,14 @@ void NozzleListTable::RequestTableMeasurement(const wxString& script)
 wxString NozzleListTable::BuildTableObjStr()
 {
     json obj;
+    obj["darkmode"] = wxGetApp().dark_mode();
     obj["data"] = json::array();
     for(size_t idx = 0; idx < m_nozzle_options.size(); ++idx){
         const auto& option = m_nozzle_options[idx];
         json json_opt;
         json_opt["diameter"] = option.diameter;
         json_opt["is_selected"] = idx == m_selected_idx;
+        json_opt["darkmode"] = wxGetApp().dark_mode();
 
         json extruders = json::object();
         for (const auto& [extruderId, nozzleInfo] : option.extruder_nozzle_stats) {

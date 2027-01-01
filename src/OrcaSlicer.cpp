@@ -103,7 +103,6 @@
 #include "libslic3r/Model.hpp"
 #include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Platform.hpp"
-#include "libslic3r/Machine.hpp"
 #include "libslic3r/Print.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/SLAPrint.hpp"
@@ -170,10 +169,7 @@ using json = nlohmann::json;
 #endif
 
 #ifdef SLIC3R_GUI
-    #include "slic3r/GUI/CommandCatalog.hpp"
     #include "slic3r/GUI/GUI_Init.hpp"
-    #include "slic3r/GUI/Mcp/McpStdioBridge.hpp"
-    #include "slic3r/GUI/NativeCommands.hpp"
     // BBLPrinterAgent::from_orca_filament_id(); the map and its lookups live in libslic3r_gui,
     // which only a SLIC3R_GUI build links (see target_link_libraries(OrcaSlicer libslic3r_gui)
     // in CMakeLists).
@@ -1236,15 +1232,6 @@ int CLI::run(int argc, char **argv)
     // Save the thread ID of the main thread.
     save_main_thread_id();
 
-#ifdef SLIC3R_GUI
-    // The stdio bridge is a plain pipe to a running GUI instance; it needs none of the setup below.
-    for (int i = 1; i < argc; ++i)
-        if (std::strcmp(argv[i], "--mcp-stdio") == 0)
-            return Slic3r::GUI::Mcp::run_stdio_bridge(argc, argv, []() -> const Slic3r::GUI::CommandCatalog& {
-                return Slic3r::GUI::NativeCommands::instance();
-            });
-#endif
-
 #ifdef __WXGTK__
     // ------------------------------------------------------------------
     // Linux backend selection — runtime, based on GDK_BACKEND env var.
@@ -1390,13 +1377,6 @@ int CLI::run(int argc, char **argv)
         boost::nowide::cerr << "setup params error" << std::endl;
         return CLI_INVALID_PARAMS;
     }
-    // Read before the GUI branch below so that --debug applies in GUI mode too. setup() has
-    // defaulted every CLI option by now, so only m_given_option_keys says whether one was given,
-    // and nothing enforces the 0 to 5 range the option documents.
-    if (const ConfigOptionInt *opt_debug = m_config.opt<ConfigOptionInt>("debug");
-        opt_debug && m_given_option_keys.count("debug") > 0)
-        set_command_line_logging_level((unsigned int) std::clamp(opt_debug->value, 0, 5));
-
     BOOST_LOG_TRIVIAL(info) << "finished setup params, argc="<< argc << std::endl;
     std::string temp_path = per_user_temp_dir(wxFileName::GetTempDir().utf8_str().data(), per_user_temp_id());
     // Some consumers write into the temp root directly, so create it up front.
@@ -1533,14 +1513,6 @@ int CLI::run(int argc, char **argv)
     }
 
     bool start_gui = m_actions.empty() && !downward_check;
-    // --run runs its file in the GUI, so it is refused where no GUI starts rather than left unrun.
-    if (!start_gui && m_given_option_keys.count("run") > 0) {
-        std::string flag = m_actions.empty() ? std::string("downward_check") : m_actions.front();
-        std::replace(flag.begin(), flag.end(), '_', '-');
-        boost::nowide::cerr << "--run cannot be combined with --" << flag << std::endl;
-        record_exit_reson(outfile_dir, CLI_INVALID_PARAMS, 0, cli_errors[CLI_INVALID_PARAMS], sliced_info);
-        flush_and_exit(CLI_INVALID_PARAMS);
-    }
     if (start_gui) {
         BOOST_LOG_TRIVIAL(info) << "no action, start gui directly" << std::endl;
 #ifdef SLIC3R_GUI
@@ -1584,22 +1556,6 @@ int CLI::run(int argc, char **argv)
         //BBS: remove GCodeViewer as separate APP logic
         //params.start_as_gcodeviewer = start_as_gcodeviewer;
 
-        // --mcp-port opens the endpoint as --mcp does, whatever its value. Every option has a value after setup(),
-        // so whether it was given is read from the options the command line named.
-        if (const auto *opt = m_config.opt<ConfigOptionBool>("mcp"))
-            params.mcp.enable = opt->value;
-        if (m_given_option_keys.count("mcp_port") > 0)
-            params.mcp.enable = true;
-        if (const auto *opt = m_config.opt<ConfigOptionInt>("mcp_port"))
-            params.mcp.port = opt->value;
-        // Resolved now: the GUI moves the working directory to <data_dir>/log before the replay or script runs.
-        if (m_given_option_keys.count("run") > 0) {
-            params.mcp.run_file = resolve_cli_input_path(m_config.opt_string("run"));
-            params.mcp.run_out  = resolve_cli_input_path(m_config.opt_string("outputdir"));
-        }
-        params.unrestricted_scripts = m_config.opt_bool("unrestricted_scripts");
-        params.cad                  = m_config.opt_bool("cad");
-
         BOOST_LOG_TRIVIAL(info) << "begin to launch OrcaSlicer GUI soon";
         return Slic3r::GUI::GUI_Run(params);
 #else // SLIC3R_GUI
@@ -1610,14 +1566,16 @@ int CLI::run(int argc, char **argv)
 #endif // SLIC3R_GUI
     }
 
-    // --debug is applied above, so this applies only the option's own default.
+    // Setup logging for CLI
     const ConfigOptionInt* opt_loglevel = m_config.opt<ConfigOptionInt>("debug");
-    if (opt_loglevel && m_given_option_keys.count("debug") == 0) {
+    if (opt_loglevel) {
         set_logging_level(opt_loglevel->value);
     }
-    // An empty name makes boost::log write a "00000.log" into the working directory.
+    else {
+        set_logging_level(2);
+    }
     const ConfigOptionString* opt_logfile = m_config.opt<ConfigOptionString>("logfile");
-    if (opt_logfile && !opt_logfile->value.empty()) {
+    if (opt_logfile) {
         set_logging_file(opt_logfile->value);
     }
 
@@ -1637,7 +1595,7 @@ int CLI::run(int argc, char **argv)
     std::vector<NozzleVolumeType> current_nozzle_volume_type, new_nozzle_volume_type;
     std::string new_printer_name, current_printer_name, new_process_name, current_process_name, current_printer_system_name, current_process_system_name, new_process_system_name, new_printer_system_name, printer_model_id, current_printer_model, printer_model, new_default_process_name;
     std::vector<std::string> upward_compatible_printers, new_print_compatible_printers, current_print_compatible_printers, current_different_settings;
-    std::vector<std::string> current_filaments_name, current_filaments_system_name, current_inherits_group, new_extruder_variants, current_print_extruder_variants, new_printer_extruder_variants;
+    std::vector<std::string> current_filaments_name, current_filaments_system_name, current_inherits_group, current_extruder_variants, new_extruder_variants, current_print_extruder_variants, new_printer_extruder_variants;
     DynamicPrintConfig load_process_config, load_machine_config;
     //ORCA: full configs of the "current" (3MF-embedded) process/printer presets, kept so that
     //      compatible_printers_condition can be evaluated for them below. Previously only the
@@ -1912,8 +1870,19 @@ int CLI::run(int argc, char **argv)
                     current_printer_variant_count = config.option<ConfigOptionStrings>("printer_extruder_variant", true)->values.size();
                     current_print_variant_count = config.option<ConfigOptionStrings>("print_extruder_variant", true)->values.size();
                     current_is_multi_extruder = current_extruder_count > 1;
-                    // Sized by the rule the new types follow, so types the project keeps compare equal.
-                    current_nozzle_volume_type = nozzle_volume_types_per_nozzle(config, current_extruder_count);
+                    //if (current_is_multi_extruder || (current_printer_variant_count > 1)) {
+                        auto opt_nozzle_volume_type = dynamic_cast<const ConfigOptionEnumsGeneric*>(config.option("nozzle_volume_type"));
+                        // Sized by the rule the new types follow, so types the project keeps compare equal.
+                        current_nozzle_volume_type = nozzle_volume_types_per_nozzle(config, current_extruder_count);
+                        const std::vector<ExtruderType> current_extruder_types = extruder_types_per_nozzle(config, current_extruder_count);
+
+                        current_extruder_variants.resize(current_extruder_count, "");
+                        for (int e_index = 0; e_index < current_extruder_count; e_index++)
+                        {
+                            NozzleVolumeType nozzle_volume_type = opt_nozzle_volume_type?(NozzleVolumeType)(opt_nozzle_volume_type->get_at(e_index)) : nvtStandard;
+                            current_extruder_variants[e_index] = get_extruder_variant_string(current_extruder_types[e_index], nozzle_volume_type);
+                        }
+                    //}
 
                     BOOST_LOG_TRIVIAL(info) << boost::format("current_printer_name %1%, current_process_name %2%")%current_printer_name %current_process_name;
                     ConfigOptionStrings* option_strings = config.option<ConfigOptionStrings>("inherits_group");
@@ -3272,29 +3241,6 @@ int CLI::run(int argc, char **argv)
     std::vector<std::string>& inherits_group = m_print_config.option<ConfigOptionStrings>("inherits_group", true)->values;
     inherits_group.resize(filament_count + 2, std::string());
     different_settings.resize(filament_count + 2, std::string());
-    // More filaments loaded than the project defines: the project grows to the loaded count, so
-    // every per-filament table from here on covers the loaded slots. The two slot lists above and
-    // compatible_machine_expression_group keep the printer in their last slot, so the new filament
-    // slots go in before it.
-    const int project_defined_filament_count = filament_count;
-    if (filament_count < load_filament_count) {
-        // An empty --load-filaments entry keeps the project's filament in that slot, so past the project's count
-        // it has nothing to keep; only --load-defaultfila fills such a slot, and then it is in load_filaments_index.
-        for (int slot = filament_count + 1; slot <= load_filament_count; slot++) {
-            if (std::find(load_filaments_index.begin(), load_filaments_index.end(), slot) == load_filaments_index.end()) {
-                boost::nowide::cerr << boost::format("--load-filaments slot %1% is empty, but the project defines only %2% filaments, so there is none to keep in it") % slot % filament_count << std::endl;
-                record_exit_reson(outfile_dir, CLI_INVALID_PARAMS, 0, cli_errors[CLI_INVALID_PARAMS], sliced_info);
-                flush_and_exit(CLI_INVALID_PARAMS);
-            }
-        }
-        BOOST_LOG_TRIVIAL(info) << boost::format("%1% filaments loaded on a project with %2%, growing the project to %1%") % load_filament_count % filament_count;
-        inherits_group.insert(inherits_group.begin() + filament_count + 1, load_filament_count - filament_count, std::string());
-        different_settings.insert(different_settings.begin() + filament_count + 1, load_filament_count - filament_count, std::string());
-        if (auto *machine_expressions = m_print_config.option<ConfigOptionStrings>("compatible_machine_expression_group");
-            machine_expressions != nullptr && machine_expressions->values.size() == size_t(filament_count + 2))
-            machine_expressions->values.insert(machine_expressions->values.begin() + filament_count + 1, load_filament_count - filament_count, std::string());
-        filament_count = load_filament_count;
-    }
     if (!is_bbl_3mf && !different_process_setting.empty()) {
         different_settings[0] = different_process_setting;
     }
@@ -3637,31 +3583,26 @@ int CLI::run(int argc, char **argv)
                 max_self_index = std::max(max_self_index, v);
                 min_self_index = std::min(min_self_index, v);
             }
-            // A project saved with fewer filaments than are now loaded has grown to the loaded
-            // count above; its own layout is checked against the count it was saved with, and
-            // the loaded filaments are appended below.
-            if (max_self_index > project_defined_filament_count || min_self_index < 1 || max_self_index < project_defined_filament_count
-                || (int) filament_self_index_opt->values.size() < project_defined_filament_count) {
+            // And a project saved with FEWER filaments than are now loaded (a
+            // one-filament project sliced with two --load-filaments) leaves the tables half filled:
+            // the variant matching below then reads past filament_extruder_variant and
+            // set_with_restore_2 throws an uncaught size error. Regenerate in that case too.
+            if (max_self_index > filament_count || min_self_index < 1 || max_self_index < filament_count
+                || (int) filament_self_index_opt->values.size() < filament_count) {
                 BOOST_LOG_TRIVIAL(warning) << boost::format("filament_self_index range [%1%, %2%] (size %4%) is invalid for filament_count %3%, regenerating")
-                        % min_self_index % max_self_index % project_defined_filament_count % filament_self_index_opt->values.size();
+                        % min_self_index % max_self_index % filament_count % filament_self_index_opt->values.size();
                 need_regenerate_self_index = true;
             }
         }
         if (need_regenerate_self_index) {
             filament_self_index_opt = m_print_config.option<ConfigOptionInts>("filament_self_index", true);
             std::vector<int>& filament_self_indice = filament_self_index_opt->values;
-            filament_self_indice.resize(project_defined_filament_count);
-            for (int index = 0; index < project_defined_filament_count; index++)
+            filament_self_indice.resize(filament_count);
+            for (int index = 0; index < filament_count; index++)
                 filament_self_indice[index] = index + 1;
         }
 
         std::vector<int> old_self_indice= filament_self_index_opt->values;
-        // A filament loaded beyond the project's count gets one variant of its own, appended after
-        // the project's layout so the project's filaments keep their variant groups. Only this copy
-        // grows: normalize_filament_values_to_variants below lays the project's per-variant values
-        // out by its own filament_self_index, and the config's index is rebuilt after the loop.
-        for (int index = project_defined_filament_count + 1; index <= filament_count; index++)
-            old_self_indice.push_back(index);
         int old_self_indice_size = old_self_indice.size();
         int k = -1, current_filament = 0;
         for (size_t i = 0; i < old_self_indice_size; i++) {
@@ -4140,18 +4081,6 @@ int CLI::run(int argc, char **argv)
         BOOST_LOG_TRIVIAL(warning) << boost::format("no filament colors found in projects");
     }
 
-    // The matrix can still be sized for another filament count: the one a project's presets shipped, the
-    // schema default (a 4x4 table) the defaults merge adds, or one computed above for fewer colours than
-    // filaments. G-code export rejects a matrix that is not filaments^2 x extruders, so bring it to the
-    // loaded counts the way the GUI does, keeping the pairs it had. One filament needs no matrix.
-    const ConfigOptionFloats *filament_diameter_option = m_print_config.option<ConfigOptionFloats>("filament_diameter");
-    if (filament_count > 1 && filament_diameter_option && filament_diameter_option->values.size() == static_cast<size_t>(filament_count)) {
-        for (const char *key : { "flush_volumes_matrix", "flush_volumes_vector", "flush_multiplier" })
-            if (!m_print_config.has(key))
-                m_print_config.set_key_value(key, print_config_def.get(key)->default_value->clone());
-        resize_flush_volumes_matrix(m_print_config, static_cast<size_t>(filament_count), static_cast<size_t>(new_extruder_count));
-    }
-
     //BBS: set default to ptFFF
     if (printer_technology == ptUnknown)
         printer_technology = ptFFF;
@@ -4194,7 +4123,7 @@ int CLI::run(int argc, char **argv)
                 object->config.assign_config(std::move(object_config));
             }
             for (ModelVolume* v : object->volumes) {
-                if (v->is_model_part() || v->is_region_modifier()) {
+                if (v->is_model_part() || v->is_modifier()) {
                     DynamicPrintConfig volume_config = v->config.get();
                     if (!volume_config.empty()) {
                         /* if (current_extruder_count < new_extruder_count)
@@ -7139,7 +7068,7 @@ int CLI::run(int argc, char **argv)
                                 is_bbl_vendor_preset = (current_printer_system_name.compare(0, 9, "Bambu Lab") == 0);
                             BOOST_LOG_TRIVIAL(info) << boost::format("new_printer_name: %1%, current_printer_system_name %2%, is_bbl_vendor_preset %3%")%new_printer_name %current_printer_system_name %is_bbl_vendor_preset;
                         }
-                        (dynamic_cast<Print*>(print))->set_machine(Machine::from_bambu_flag(is_bbl_vendor_preset));
+                        (dynamic_cast<Print*>(print))->is_BBL_printer() = is_bbl_vendor_preset;
 
                         std::vector<StringObjectException> warnings;
                         print_fff->set_check_multi_filaments_compatibility(!allow_mix_temp);
@@ -7190,7 +7119,6 @@ int CLI::run(int argc, char **argv)
                         else {
                             if (pre_check && (partplate_list.get_plate_count() > 1)) //continue to next plate directly
                                 continue;
-                            m_sliced_machine = Machine::from_bambu_flag(is_bbl_vendor_preset);
                             try {
                                 std::string outfile_final;
                                 BOOST_LOG_TRIVIAL(info) << "start Print::process for partplate "<<index+1 << std::endl;
@@ -8113,10 +8041,6 @@ int CLI::run(int argc, char **argv)
             calibration_thumbnails.push_back(calibration_data);*/
 
             PlateBBoxData* plate_bbox = new PlateBBoxData();
-            if (const auto& bbox = gcode_result->first_layer_print_bbox; bbox) {
-                plate_bbox->first_layer_print_min = {bbox->min.x(), bbox->min.y()};
-                plate_bbox->first_layer_print_max = {bbox->max.x(), bbox->max.y()};
-            }
             std::vector<BBoxData>& id_bboxes = plate_bbox->bbox_objs;
             BoundingBoxf bbox_all;
             PrintSequence curr_plate_seq = part_plate->get_print_seq();
@@ -8286,6 +8210,7 @@ int CLI::run(int argc, char **argv)
 
 bool CLI::setup(int argc, char **argv)
 {
+    // Detect the operating system flavor after SLIC3R_LOGLEVEL is set.
     detect_platform();
 
 #ifdef WIN32
@@ -8540,7 +8465,6 @@ bool CLI::export_project(Model *model, std::string& path, PlateDataPtrs &partpla
     store_params.id_bboxes = plate_bboxes;
     store_params.strategy = SaveStrategy::Silence|SaveStrategy::WithGcode|SaveStrategy::SplitModel|SaveStrategy::UseLoadedId|SaveStrategy::ShareMesh;
     store_params.export_plate_idx = plate_to_export;
-    store_params.machine = m_sliced_machine;
     if (minimum_save)
         store_params.strategy = store_params.strategy | SaveStrategy::SkipModel;
 

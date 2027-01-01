@@ -8,8 +8,6 @@
 #include <cereal/cereal.hpp>
 #include <ios>
 #include <exception>
-#include <istream>
-#include <map>
 #include <boost/filesystem/operations.hpp>
 #include <memory>
 #include <sstream>
@@ -525,14 +523,6 @@ bool VendorCacheFile::save(const std::string& path, const std::string& vendor_na
             save_entries(ar, data.filament_entries, dict);
             save_entries(ar, data.machine_entries, dict);
             ar(data.parse_errors);
-            // Older builds stop reading here, so what follows needs no CACHE_VERSION bump.
-            std::map<std::string, std::string> default_bed_types;
-            if (auto vendor = data.vendors.find(vendor_name); vendor != data.vendors.end())
-                for (const VendorProfile::PrinterModel& model : vendor->second.models)
-                    if (! model.default_bed_type.empty())
-                        default_bed_types.emplace(model.id, model.default_bed_type);
-            // Written even when empty, so that data appended after it is never read as this map.
-            ar(default_bed_types);
         }
         return write_cache_blob(path, body.str());
     } catch (const std::exception& e) {
@@ -561,7 +551,7 @@ static bool read_cache_up_to_presets(const std::string& path, const std::string&
         CacheDictionary dict;
         dict.load(ar);
         ar(vendors);
-        read_rest(ar, dict, body);
+        read_rest(ar, dict);
         if (vendors.find(expected_vendor_name) == vendors.end())
             throw std::runtime_error("vendor cache does not carry its own vendor profile");
         return true;
@@ -576,20 +566,11 @@ bool VendorCacheFile::load(const std::string& path, const std::string& expected_
                            const Semver& expected_vendor_version, VendorCacheData& data)
 {
     return read_cache_up_to_presets(path, expected_vendor_name, expected_vendor_version, data.vendors,
-        [&data, &expected_vendor_name](cereal::BinaryInputArchive& ar, const CacheDictionary& dict, std::istream& body) {
+        [&data](cereal::BinaryInputArchive& ar, const CacheDictionary& dict) {
             load_entries(ar, data.process_entries, dict);
             load_entries(ar, data.filament_entries, dict);
             load_entries(ar, data.machine_entries, dict);
             ar(data.parse_errors);
-            // A cache from an older build ends here.
-            if (body.peek() == std::istream::traits_type::eof())
-                return;
-            std::map<std::string, std::string> default_bed_types;
-            ar(default_bed_types);
-            if (auto vendor = data.vendors.find(expected_vendor_name); vendor != data.vendors.end())
-                for (VendorProfile::PrinterModel& model : vendor->second.models)
-                    if (auto it = default_bed_types.find(model.id); it != default_bed_types.end())
-                        model.default_bed_type = it->second;
         });
 }
 
@@ -599,7 +580,7 @@ bool VendorCacheFile::load_vendor_profile(const std::string& path, const std::st
 {
     VendorMap vendors;
     if (! read_cache_up_to_presets(path, expected_vendor_name, expected_vendor_version, vendors,
-                                   [](cereal::BinaryInputArchive&, const CacheDictionary&, std::istream&) {}))
+                                   [](cereal::BinaryInputArchive&, const CacheDictionary&) {}))
         return false;
     vendor = std::move(vendors.find(expected_vendor_name)->second);
     return true;
@@ -646,7 +627,7 @@ Semver VendorCacheFile::usable_version(const std::string& path, const std::strin
 
 // static
 bool VendorCacheFile::carries_preset(const std::string& path, const std::string& vendor_name,
-                                     Preset::Type type, const std::string& preset_name, bool renamed)
+                                     Preset::Type type, const std::string& preset_name)
 {
     std::string blob;
     if (! read_cache_blob(path, blob))
@@ -660,7 +641,7 @@ bool VendorCacheFile::carries_preset(const std::string& path, const std::string&
         dict.load(ar);
         VendorMap vendors;
         ar(vendors);
-        // Reused: every entry overwrites it, and only its names are ever looked at.
+        // Reused: every entry overwrites it, and only its name is ever looked at.
         CachedPreset entry;
         // Written in this order by save. The list that could carry the preset
         // is the last one worth reading.
@@ -669,8 +650,7 @@ bool VendorCacheFile::carries_preset(const std::string& path, const std::string&
             ar(cnt);
             for (uint32_t i = 0; i < cnt; ++ i) {
                 visit_entry(ar, entry, [&] { skip_config(ar, dict); });
-                if (kind == type && (renamed ? std::find(entry.renamed_from.begin(), entry.renamed_from.end(), preset_name) != entry.renamed_from.end() :
-                                               entry.name == preset_name))
+                if (kind == type && entry.name == preset_name)
                     return true;
             }
             if (kind == type)

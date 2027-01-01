@@ -1,5 +1,4 @@
 #include "GLGizmoMove.hpp"
-#include "slic3r/GUI/SyntheticInput.hpp"
 #include "slic3r/GUI/GLCanvas3D.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/Shortcuts.hpp"
@@ -192,8 +191,8 @@ void GLGizmoMove3D::on_render()
     m_grabbers[2].center = {0,0, m_bounding_box.max.z() + space_size};
 
     for (int i = 0; i < 3; ++i) {
-        m_grabbers[i].color       = axis_color(i);
-        m_grabbers[i].hover_color = axis_hover_color(i);
+        m_grabbers[i].color       = AXES_COLOR[i];
+        m_grabbers[i].hover_color = AXES_HOVER_COLOR[i];
     }
 
 #if !SLIC3R_OPENGL_ES
@@ -209,7 +208,7 @@ void GLGizmoMove3D::on_render()
 
                 GLModel::Geometry init_data;
                 init_data.format = { GLModel::Geometry::EPrimitiveType::Lines, GLModel::Geometry::EVertexLayout::P3 };
-                init_data.color = axis_color(id);
+                init_data.color = AXES_COLOR[id];
                 init_data.reserve_vertices(2);
                 init_data.reserve_indices(2);
 
@@ -346,7 +345,7 @@ double GLGizmoMove3D::calc_projection(const UpdateData& data) const
         projection = inters_vec.dot(starting_vec.normalized());
     }
 
-    if (Slic3r::GUI::get_key_state(WXK_SHIFT))
+    if (wxGetKeyState(WXK_SHIFT))
         projection = m_snap_step * (double)std::round(projection / m_snap_step);
 
     return projection;
