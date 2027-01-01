@@ -30,6 +30,8 @@ final class Workspace {
 
     struct Model: Identifiable {
         var object: ModelObject
+        /// Stays the same when undo brings a removed model back; the engine then gives it a new ID.
+        let key: Int
         let geometry: MeshGeometry?
         /// Where the object stood when its mesh was read.
         let meshMatrix: simd_double4x4
@@ -45,6 +47,21 @@ final class Workspace {
         var footprint: PlateLayout.Box? {
             geometry.map { let b = $0.bounds(transform); return .init(min: SIMD2(Double(b.min.x), Double(b.min.y)), max: SIMD2(Double(b.max.x), Double(b.max.y))) }
         }
+    }
+
+    /// The part of a model that never changes.
+    private struct Record {
+        /// Our copy of the file it came from, and its place among the objects of that file.
+        let file: URL
+        let index: Int
+        let geometry: MeshGeometry?
+        let meshMatrix: simd_double4x4
+    }
+
+    /// A model in an earlier or later state of the plate.
+    private struct Item: Equatable {
+        let key: Int
+        let placement: ObjectPlacement
     }
 
     let settings: SettingsModel
@@ -77,6 +94,11 @@ final class Workspace {
     /// The latest wish for each object, while the engine is busy with an earlier one.
     private var wanted: [ObjectID: ObjectPlacement] = [:]
     private var placing: Task<Void, Never>?
+    private var history = PlateHistory<[Item]>()
+    private var keys: [ObjectID: Int] = [:]
+    private var records: [Int: Record] = [:]
+    private var nextKey = 0
+    private(set) var isRestoring = false
 
     /// - Parameters:
     ///   - store: remembers the selection between launches; nil forgets it.
@@ -88,6 +110,8 @@ final class Workspace {
         try await Self.restoreSelection(engine, store)
         settings = SettingsModel(engine: engine)
         project = try await engine.createProject()
+        // Left over from the last launch.
+        try? FileManager.default.removeItem(at: Self.filesFolder)
         selection = try await engine.selection()
         plate = try await engine.plate()
         try await reload()
@@ -192,17 +216,39 @@ final class Workspace {
 
     // MARK: Models
 
+    private nonisolated static var filesFolder: URL { .temporaryDirectory.appending(path: "Models") }
+
+    /// Opening several files is one step for undo.
     func open(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
         isOpening = true
         defer { isOpening = false }
+        await finishPlacing()
+        let before = items
+        defer { if items != before { history.record(before) } }
         for url in urls {
             // Files from other apps need permission while they are read.
             let isScoped = url.startAccessingSecurityScopedResource()
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
             do {
+                // Undo may need the file later, when the other app's permission is gone.
+                let folder = Self.filesFolder.appending(path: UUID().uuidString)
+                let file = folder.appending(path: url.lastPathComponent)
+                try await Task.detached {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    do { try FileManager.default.copyItem(at: url, to: file) } catch {
+                        throw EngineError(.fileError, "\(url.lastPathComponent) cannot be read.")
+                    }
+                }.value
                 let known = Set(models.map(\.id))
-                try await engine.addFile(url, to: project)
+                try await engine.addFile(file, to: project)
                 isOutdated = true
+                for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
+                    let mesh = try await engine.mesh(of: object.id, in: project)
+                    keys[object.id] = nextKey
+                    records[nextKey] = Record(file: file, index: index, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }, meshMatrix: object.matrix)
+                    nextKey += 1
+                }
                 try await reloadModels()
                 try await spread(models.filter { !known.contains($0.id) })
             } catch {
@@ -212,8 +258,11 @@ final class Workspace {
     }
 
     func remove(_ id: ObjectID) async {
+        await finishPlacing()
+        let before = items
         do {
             try await engine.removeObject(id, from: project)
+            history.record(before)
             isOutdated = true
             try await reloadModels()
         } catch {
@@ -222,18 +271,13 @@ final class Workspace {
     }
 
     private func reloadModels() async throws {
-        let known = Dictionary(uniqueKeysWithValues: models.map { ($0.id, $0) })
-        var list: [Model] = []
-        for object in try await engine.objects(in: project) {
-            if var model = known[object.id] {
-                model.object = object
-                list.append(model)
-            } else {
-                let mesh = try await engine.mesh(of: object.id, in: project)
-                list.append(Model(object: object, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }, meshMatrix: object.matrix))
-            }
+        let list = try await engine.objects(in: project).compactMap { object -> Model? in
+            guard let key = keys[object.id], let record = records[key] else { return nil }
+            return Model(object: object, key: key, geometry: record.geometry, meshMatrix: record.meshMatrix)
         }
-        models = list
+        // Models that undo brought back are last in the engine. Here they get their old place.
+        models = list.sorted { $0.key < $1.key }
+        forgetUnused()
         if !list.contains(where: { $0.id == selected }) { selected = nil }
         updateFocus()
         await updatePicture()
@@ -248,6 +292,60 @@ final class Workspace {
             let area = plateBox
             focus = .init(min: SIMD3(Float(area.min.x), Float(area.min.y), 0), max: SIMD3(Float(area.max.x), Float(area.max.y), 0))
         }
+    }
+
+    // MARK: Undo
+
+    private var items: [Item] { models.map { Item(key: $0.key, placement: $0.object.placement) } }
+
+    var canUndo: Bool { history.canUndo && !isRestoring && !isOpening }
+    var canRedo: Bool { history.canRedo && !isRestoring && !isOpening }
+
+    func undo() async { await restore { $0.undo(from: $1) } }
+    func redo() async { await restore { $0.redo(from: $1) } }
+
+    private func restore(_ step: (inout PlateHistory<[Item]>, [Item]) -> [Item]?) async {
+        guard !isRestoring else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+        await finishPlacing()
+        guard let target = step(&history, items) else { return }
+        isOutdated = true
+        do {
+            for model in models where !target.contains(where: { $0.key == model.key }) { try await engine.removeObject(model.id, from: project) }
+            try await bringBack(target.map(\.key).filter { key in !models.contains { $0.key == key } })
+            for object in try await engine.objects(in: project) {
+                if let item = target.first(where: { $0.key == keys[object.id] }), item.placement != object.placement {
+                    try await engine.placeObject(object.id, at: item.placement, in: project)
+                }
+            }
+            try await reloadModels()
+        } catch {
+            report(error)
+            try? await reloadModels()
+        }
+    }
+
+    /// Loads removed models again from our copies. A file brings all its objects, so the ones not wanted go again.
+    private func bringBack(_ missing: [Int]) async throws {
+        for (file, wanted) in Dictionary(grouping: missing.filter { records[$0] != nil }, by: { records[$0]!.file }) {
+            let known = Set(try await engine.objects(in: project).map(\.id))
+            try await engine.addFile(file, to: project)
+            for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
+                if let key = wanted.first(where: { records[$0]!.index == index }) {
+                    keys[object.id] = key
+                } else {
+                    try await engine.removeObject(object.id, from: project)
+                }
+            }
+        }
+    }
+
+    /// Frees the meshes and files of models that no step needs any more.
+    private func forgetUnused() {
+        let used = Set(models.map(\.key)).union(history.states.joined().map(\.key))
+        records = records.filter { used.contains($0.key) }
+        keys = keys.filter { used.contains($0.value) }
     }
 
     // MARK: Placement
@@ -285,7 +383,10 @@ final class Workspace {
 
     /// Moves, rotates or scales a model. Can be called for every step of a gesture: steps the engine has no time for are
     /// left out.
-    func place(_ id: ObjectID, at placement: ObjectPlacement) {
+    /// - Parameter continuing: part of the same gesture as the call before, which undo takes back as a whole.
+    func place(_ id: ObjectID, at placement: ObjectPlacement, continuing: Bool = false) {
+        guard continuing || models.first(where: { $0.id == id })?.object.placement != placement else { return }
+        if !continuing { history.record(items) }
         wanted[id] = placement
         isOutdated = true
         guard placing == nil else { return }

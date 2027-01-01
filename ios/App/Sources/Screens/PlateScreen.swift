@@ -39,6 +39,7 @@ private struct PlateView: View {
     private struct Drag {
         let placement: ObjectPlacement
         let start: SIMD3<Float>
+        var hasMoved = false
     }
 
     private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) }
@@ -48,6 +49,7 @@ private struct PlateView: View {
             ZStack {
                 canvas
                 if workspace.models.isEmpty { empty }
+                if workspace.canUndo || workspace.canRedo { undoButtons }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
             }
             panel
@@ -122,10 +124,32 @@ private struct PlateView: View {
         var placement = drag.placement
         placement.position.x += Double(point.x - drag.start.x)
         placement.position.y += Double(point.y - drag.start.y)
-        workspace.place(id, at: placement)
+        workspace.place(id, at: placement, continuing: drag.hasMoved)
+        self.drag?.hasMoved = true
     }
 
     // MARK: Parts
+
+    private var undoButtons: some View {
+        HStack(spacing: 0) {
+            Button { Task { await workspace.undo() } } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 48, height: 44).contentShape(.rect)
+            }
+            .disabled(!workspace.canUndo)
+            .accessibilityLabel("Undo")
+            .accessibilityIdentifier(AccessibilityID.Plate.undo)
+            Button { Task { await workspace.redo() } } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 48, height: 44).contentShape(.rect)
+            }
+            .disabled(!workspace.canRedo)
+            .accessibilityLabel("Redo")
+            .accessibilityIdentifier(AccessibilityID.Plate.redo)
+        }
+        .tint(.primary)
+        .background(Color(.systemBackground), in: .capsule)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+    }
 
     private var empty: some View {
         VStack(spacing: 12) {

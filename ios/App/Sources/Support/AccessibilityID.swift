@@ -13,6 +13,8 @@ nonisolated enum AccessibilityID {
         static let canvas = "plate.canvas"
         static let open = "plate.open"
         static let shareProject = "plate.shareProject"
+        static let undo = "plate.undo"
+        static let redo = "plate.redo"
         static let openFirst = "plate.openFirst"
         static let models = "plate.models"
         static let presets = "plate.presets"

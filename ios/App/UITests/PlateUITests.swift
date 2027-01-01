@@ -93,11 +93,44 @@ final class PlateUITests: AppUITestCase {
         capture("plate-dragged")
         // Beside the model the same gesture turns the view, and a tap ends the selection.
         let moved = x.value as? String
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.9))
-            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9)))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.15)))
         XCTAssertEqual(x.value as? String, moved)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
         XCTAssertTrue(x.waitForNonExistence(timeout: 5))
+    }
+
+    /// Also with the engine of this build: removed models are loaded again, so it matters how the engine orders objects.
+    func testUndo() {
+        for realEngine in [false, true] {
+            openPlate("cube-20mm.stl,cylinder-ascii.stl", realEngine: realEngine)
+            let canvas = element(AccessibilityID.Plate.canvas)
+            element(AccessibilityID.Plate.models).tap()
+            element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+            let x = element(AccessibilityID.Placement.x)
+            XCTAssertTrue(x.waitForExistence(timeout: 5))
+            x.tap()
+            x.typeText("70\n")
+            assertValue(x, "70")
+            element(AccessibilityID.Placement.remove).tap()
+            assertValue(canvas, "cylinder-ascii.stl")
+            if !realEngine { capture("plate-undo") }
+            element(AccessibilityID.Plate.undo).tap()
+            assertValue(canvas, "cube-20mm.stl, cylinder-ascii.stl")
+            // It is back where it was.
+            element(AccessibilityID.Plate.models).tap()
+            element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+            assertValue(x, "70")
+            element(AccessibilityID.Placement.done).tap()
+            element(AccessibilityID.Plate.redo).tap()
+            assertValue(canvas, "cylinder-ascii.stl")
+            // Removing, moving, and opening both files, which was one step.
+            for _ in 0..<3 {
+                element(AccessibilityID.Plate.undo).tap()
+                usleep(300_000)
+            }
+            assertVisible(AccessibilityID.Plate.emptyState)
+        }
     }
 
     func testSharingTheProject() {

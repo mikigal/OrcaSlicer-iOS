@@ -103,6 +103,104 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Undo
+
+    private func state(_ w: Workspace) -> [String] {
+        w.models.map { "\($0.object.name) \($0.object.placement.position.x) \($0.object.placement.scale.x)" }
+    }
+
+    @Test func everyStepCanBeUndoneAndRedone() async throws {
+        let w = try await workspace()
+        #expect(!w.canUndo && !w.canRedo)
+        var states = [state(w)]
+        await w.open([try model("cube-20mm.stl")])
+        states.append(state(w))
+        await w.open([try model("cylinder-ascii.stl"), try model("plate-40x30x4mm.obj")])
+        states.append(state(w))
+        var p = w.models[1].object.placement
+        p.position.x = 40
+        p.scale = [2, 2, 2]
+        w.place(w.models[1].id, at: p)
+        await w.finishPlacing()
+        states.append(state(w))
+        await w.remove(w.models[1].id)
+        states.append(state(w))
+        await w.remove(w.models[0].id)
+        states.append(state(w))
+        #expect(states.map(\.count) == [0, 1, 3, 3, 2, 1])
+
+        for expected in states.dropLast().reversed() {
+            #expect(w.canUndo)
+            await w.undo()
+            #expect(state(w) == expected)
+        }
+        #expect(!w.canUndo)
+        for expected in states.dropFirst() {
+            await w.redo()
+            #expect(state(w) == expected)
+        }
+        #expect(!w.canRedo && w.failure == nil)
+    }
+
+    /// The mesh is not read again, so it has to end up where the engine has the object.
+    @Test func aModelThatComesBackIsDrawnInItsPlace() async throws {
+        let w = try await workspace()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        w.place(w.models[0].id, at: w.models[0].object.placement.rotated(by: 90, around: [0, 0, 1]))
+        await w.finishPlacing()
+        let before = try #require(w.models.first?.footprint)
+        await w.remove(w.models[0].id)
+        await w.undo()
+        let after = try #require(w.models.first?.footprint)
+        #expect(simd_distance(before.min, after.min) < 0.001 && simd_distance(before.max, after.max) < 0.001)
+        w.slice()
+        await w.finishSlicing()
+        #expect(w.output != nil)
+    }
+
+    @Test func aGestureIsOneStep() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        var p = w.models[0].object.placement
+        for i in 0..<30 {
+            p.position.x = 100 + Double(i)
+            w.place(w.models[0].id, at: p, continuing: i > 0)
+        }
+        await w.finishPlacing()
+        await w.undo()
+        #expect(w.models.first?.object.placement.position.x == 128)
+        await w.redo()
+        #expect(w.models.first?.object.placement.position.x == 129)
+        // A new change ends redo; one that changes nothing is no step.
+        await w.undo()
+        w.place(w.models[0].id, at: w.models[0].object.placement)
+        #expect(w.canRedo)
+        w.center(w.models[0])
+        #expect(w.canRedo)
+        p.position.x = 90
+        w.place(w.models[0].id, at: p)
+        #expect(!w.canRedo)
+    }
+
+    @Test func undoMakesTheSliceOutdated() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl"), try model("cylinder-ascii.stl")])
+        await w.remove(w.models[0].id)
+        w.slice()
+        await w.finishSlicing()
+        #expect(!w.isOutdated)
+        await w.undo()
+        #expect(w.isOutdated && w.models.count == 2)
+    }
+
+    @Test func historyForgetsOldSteps() {
+        var history = PlateHistory<Int>()
+        history.limit = 3
+        for i in 0..<10 { history.record(i) }
+        #expect(history.undoStates == [7, 8, 9])
+        #expect(history.undo(from: 10) == 9 && history.undo(from: 9) == 8 && history.redo(from: 8) == 9)
+    }
+
     @Test func aFullPlateHasNoFreeSpot() {
         let plate = PlateLayout.Box(min: [0, 0], max: [100, 100])
         #expect(PlateLayout.freeSpot(size: [20, 20], occupied: [], plate: plate) == [50, 50])
