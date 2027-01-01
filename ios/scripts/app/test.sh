@@ -20,6 +20,7 @@ while (($#)); do
 done
 ((quick)) && extra+=(-skip-testing:SlicerAppUITests)
 
+PYTHONDONTWRITEBYTECODE=1 python3 "$APP_SCRIPTS_DIR/test_extract_settings.py" --quiet
 generate_project
 udid=$(sim_ensure "$SIM_KIND")
 sim_boot "$udid"
