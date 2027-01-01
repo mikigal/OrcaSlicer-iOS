@@ -21,6 +21,7 @@ Developer: Maciej Kwiatkowski
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind. Coverage report: `ios/build/Generated/settings-report.md`. Definitions, values, changes and resets come from the engine (contract version 2); a test fails when the engine has a setting without a place.
 - A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
+- M6, early: an About screen with version, licence text, source link and credits. Still to do before the first release: the licence texts of all libraries.
 - M2 so far: search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane

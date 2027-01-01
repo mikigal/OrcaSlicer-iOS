@@ -94,6 +94,8 @@ final class Workspace {
         settings.changed = { [weak self] in self?.isOutdated = true }
     }
 
+    var engineVersion: String { engine.engineVersion }
+
     // MARK: Presets
 
     /// The core forgets the selection. Without an earlier one a common printer is selected, because nothing works

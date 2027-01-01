@@ -61,6 +61,20 @@ final class SettingsUITests: AppUITestCase {
         capture("settings-problem")
     }
 
+    func testAbout() throws {
+        launch(screen: "settings")
+        assertVisible(AccessibilityID.Settings.list)
+        let about = element(AccessibilityID.About.open)
+        for _ in 0..<8 where !about.exists || !about.isHittable { app.swipeUp() }
+        about.tap()
+        assertVisible(AccessibilityID.About.source)
+        capture("about")
+        try auditAccessibility()
+        element(AccessibilityID.About.license).tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'GNU AFFERO GENERAL PUBLIC LICENSE'")).firstMatch.waitForExistence(timeout: 5))
+        capture("about-license")
+    }
+
     func testSearch() {
         launch(screen: "settings", "-settings-mode", "simple")
         let field = app.searchFields.firstMatch

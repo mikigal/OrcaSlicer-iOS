@@ -80,6 +80,14 @@ nonisolated enum AccessibilityID {
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 
+    enum About {
+        static let open = "about.open"
+        static let screen = "about.screen"
+        static let license = "about.license"
+        static let licenseText = "about.license.text"
+        static let source = "about.source"
+    }
+
     enum Benchmark {
         static let status = "benchmark.status"
     }

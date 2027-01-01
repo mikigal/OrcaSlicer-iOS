@@ -20,7 +20,7 @@ struct SettingsScreen: View {
     var body: some View {
         NavigationStack(path: $path) {
             switch (session.state, SettingsLayout.bundled) {
-            case (.ready(let workspace), .success(let layout)): pages(layout, workspace.settings)
+            case (.ready(let workspace), .success(let layout)): pages(layout, workspace.settings, workspace.engineVersion)
             case (.failed(let message), _): failure(message)
             case (_, .failure(let error)): failure(error.localizedDescription)
             case (.starting, _): ProgressView("Loading Presets").navigationTitle("Settings")
@@ -35,10 +35,10 @@ struct SettingsScreen: View {
             .navigationTitle("Settings")
     }
 
-    private func pages(_ layout: SettingsLayout, _ model: SettingsModel) -> some View {
+    private func pages(_ layout: SettingsLayout, _ model: SettingsModel, _ engineVersion: String) -> some View {
         Group {
             if query.isEmpty {
-                list(layout, model)
+                list(layout, model, engineVersion)
             } else {
                 SettingsSearchResults(groups: search?.groups(for: query) ?? [], query: query, model: model, mode: mode)
             }
@@ -67,7 +67,7 @@ struct SettingsScreen: View {
         }
     }
 
-    private func list(_ layout: SettingsLayout, _ model: SettingsModel) -> some View {
+    private func list(_ layout: SettingsLayout, _ model: SettingsModel, _ engineVersion: String) -> some View {
         List {
             Section {
                 Text("Changes are used for slicing. They are lost when you choose another preset or close the app.")
@@ -93,6 +93,9 @@ struct SettingsScreen: View {
                     }
                     .foregroundStyle(Color.subdued)
                 }
+            }
+            Section {
+                NavigationLink("About") { AboutScreen(engineVersion: engineVersion) }.accessibilityIdentifier(AccessibilityID.About.open)
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.list)
