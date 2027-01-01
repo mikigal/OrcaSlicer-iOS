@@ -228,11 +228,20 @@ public actor MockEngine: SlicerEngine {
 
     public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
         _ = try objectsOf(project)
-        let mesh = try MeshFileReader.read(url)
+        // Of the 3MF files it reads only its own.
+        var meshes = (try? MockProjectFile.read(url))?.objects.map { ($0.name, $0.mesh) } ?? []
+        if meshes.isEmpty { meshes = [(url.lastPathComponent, try MeshFileReader.read(url))] }
         let (lo, hi) = try plate().bounds
-        let object = MockObject(id: nextObjectID, name: url.lastPathComponent, mesh: mesh, center: [(lo.x + hi.x) / 2, (lo.y + hi.y) / 2])
-        nextObjectID += 1
-        projects[project, default: []].append(object)
+        // Together in the middle of the plate.
+        let corners = meshes.flatMap { $0.1.positions }
+        let first = corners.reduce(SIMD3(repeating: .infinity), pointwiseMin), last = corners.reduce(SIMD3(repeating: -.infinity), pointwiseMax)
+        for (name, mesh) in meshes {
+            let box = (mesh.positions.reduce(SIMD3(repeating: .infinity), pointwiseMin), mesh.positions.reduce(SIMD3(repeating: -.infinity), pointwiseMax))
+            let shift = SIMD3<Double>(box.0 + box.1 - first - last) / 2
+            projects[project, default: []].append(MockObject(id: nextObjectID, name: name, mesh: mesh,
+                                                             center: [(lo.x + hi.x) / 2 + shift.x, (lo.y + hi.y) / 2 + shift.y]))
+            nextObjectID += 1
+        }
     }
 
     public func objects(in project: ProjectID) throws(EngineError) -> [ModelObject] {
@@ -270,12 +279,15 @@ public actor MockEngine: SlicerEngine {
         return ObjectMesh(positions: positions, indices: target.indices)
     }
 
-    /// Not a real 3MF file, only something to share: other apps cannot open it, and the mock reads only its settings.
+    /// Not a real 3MF file, only something to share and to open again here: other apps cannot read it.
     public func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError) {
-        let names = try objectsOf(project).map(\.name)
+        let objects = try objectsOf(project).map { object in
+            MockProjectFile.Object(name: object.name, positions: object.positions.flatMap { p in let p = object.onPlate(p); return [Float(p.x), Float(p.y), Float(p.z)] },
+                                   indices: object.indices)
+        }
         let picture = draw([MockPicture(width: 512, height: 512)], with: pictures).isEmpty ? "none" : "Metadata/plate_1.png"
         let file = MockProjectFile(printer: selected.printer, process: selected.process, filaments: selected.filaments,
-                                   plateType: try plate().type, changes: settings.allChanges, objects: names, picture: picture)
+                                   plateType: try plate().type, changes: settings.allChanges, objects: objects, picture: picture)
         do {
             try file.data().write(to: url, options: .atomic)
         } catch {
@@ -469,6 +481,17 @@ public actor MockEngine: SlicerEngine {
 
 /// What MockEngine writes in place of a 3MF project.
 private struct MockProjectFile: Codable {
+    struct Object: Codable {
+        let name: String
+        /// As it stands on the plate, three numbers for each corner.
+        let positions: [Float]
+        let indices: [UInt32]
+
+        var mesh: MeshFileReader.Mesh {
+            .init(positions: stride(from: 0, to: positions.count - 2, by: 3).map { SIMD3(positions[$0], positions[$0 + 1], positions[$0 + 2]) }, indices: indices)
+        }
+    }
+
     private static let title = "Written by MockEngine, not a 3MF file.\n"
 
     let printer: String
@@ -476,7 +499,7 @@ private struct MockProjectFile: Codable {
     let filaments: [String]
     let plateType: String
     let changes: MockSettings.Changes
-    let objects: [String]
+    let objects: [Object]
     let picture: String
 
     func data() throws -> Data {

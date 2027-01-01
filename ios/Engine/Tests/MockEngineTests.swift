@@ -172,6 +172,29 @@ struct MockEngineTests {
         await #expect { try await engine.removeObject(id, from: project) } throws: { kind(of: $0) == .invalidArgument }
     }
 
+    /// The app's tests open projects with the mock. Its files are not real ones.
+    @Test func theMockOpensItsOwnProjects() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(model("mock-project.3mf"), to: project)
+        try await engine.addFile(model("plate-40x30x4mm.obj"), to: project)
+        for (object, x) in zip(try await engine.objects(in: project), [100.0, 150]) {
+            var placement = object.placement
+            placement.position.x = x
+            try await engine.placeObject(object.id, at: placement, in: project)
+        }
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await engine.exportProject(project, to: url)
+        let copy = try await engine.createProject()
+        try await engine.addFile(url, to: copy)
+        let objects = try await engine.objects(in: copy)
+        #expect(objects.map(\.name) == ["cube-20mm.stl", "plate-40x30x4mm.obj"])
+        #expect(objects.map(\.size) == [[20, 20, 20], [40, 30, 4]])
+        // Together in the middle: from 90 to 170 before, from 88 to 168 now.
+        #expect(objects.map(\.placement.position.x) == [98, 148])
+    }
+
     @Test func filesThatCannotBeOpenedSayWhy() async throws {
         let engine = try MockEngine(behavior: .instant)
         let project = try await engine.createProject()

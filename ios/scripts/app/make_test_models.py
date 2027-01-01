@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Writes the small test models in ios/Engine/Fixtures/Models. Run it again only to change them."""
+import json
 import math
 import struct
 import sys
@@ -73,12 +74,29 @@ def write_obj(path, tris):
     path.write_text("\n".join(text) + "\n")
 
 
+def write_mock_project(path, tris):
+    """What MockEngine writes in place of a 3MF file: here for an A1 mini, with two changed settings."""
+    points, indices = {}, []
+    for t in tris:
+        for p in t:
+            indices.append(points.setdefault((p[0] + 80, p[1] + 80, p[2]), len(points)))
+    printer, process = "Bambu Lab A1 mini 0.4 nozzle", "0.12mm Fine @BBL A1M"
+    project = {
+        "printer": printer, "process": process, "filaments": ["Bambu PETG HF @BBL A1M"], "plateType": "Textured PEI Plate",
+        "changes": {"printer": {printer: {"machine_end_gcode": "M104 S0\nM84"}}, "process": {process: {"wall_loops": "5"}}},
+        "objects": [{"name": "cube-20mm.stl", "positions": [c for p in points for c in p], "indices": indices}],
+        "picture": "none",
+    }
+    path.write_text("Written by MockEngine, not a 3MF file.\n" + json.dumps(project, indent=2, sort_keys=True) + "\n")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     write_binary_stl(OUT / "cube-20mm.stl", box(20, 20, 20))
     write_binary_stl(OUT / "tower-20x20x200mm.stl", box(20, 20, 200))
     write_ascii_stl(OUT / "cylinder-ascii.stl", "cylinder", cylinder(10, 15))
     write_obj(OUT / "plate-40x30x4mm.obj", box(40, 30, 4))
+    write_mock_project(OUT / "mock-project.3mf", box(20, 20, 20))
     (OUT / "damaged.stl").write_bytes(b"\x00\x01not a model")
     print(f"Wrote models to {OUT}")
 
