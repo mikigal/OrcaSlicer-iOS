@@ -134,7 +134,7 @@ public actor MockEngine: SlicerEngine {
     public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
         _ = try objectsOf(project)
         let mesh = try MeshFileReader.read(url)
-        let object = MockObject(id: nextObjectID, name: url.deletingPathExtension().lastPathComponent, mesh: mesh)
+        let object = MockObject(id: nextObjectID, name: url.lastPathComponent, mesh: mesh)
         nextObjectID += 1
         projects[project, default: []].append(object)
     }
@@ -206,7 +206,7 @@ public actor MockEngine: SlicerEngine {
             "layers": paths.layers.count,
             "filaments": [["slot": 0, "length": paths.filamentLength, "weight": paths.extrudedVolume * 1.24 / 1000]],
             "warnings": [] as [Any],
-            "filename": "\(objects[0].name)_\(Self.filamentType(filament))_\(Self.printTime(paths.totalTime)).gcode",
+            "filename": "\((objects[0].name as NSString).deletingPathExtension)_\(Self.filamentType(filament))_\(Self.printTime(paths.totalTime)).gcode",
         ]
         let result = MockSliceResult(
             summary: try ContractJSON.decode(SliceSummary.self, from: ContractJSON.encode(summary), function: "sc_result_summary_json"),

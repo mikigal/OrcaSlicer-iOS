@@ -47,7 +47,9 @@ struct ContractTests {
     }
 
     @Test func vendorsDecode() throws {
-        #expect(try sample([Vendor].self, "vendors.json").map(\.id) == ["BBL"])
+        let vendors = try sample([Vendor].self, "vendors.json")
+        #expect(vendors.map(\.id) == ["BBL", "Broken"])
+        #expect(vendors.map { $0.error == nil } == [true, false])
     }
 
     @Test func presetsDecode() throws {
@@ -79,7 +81,8 @@ struct ContractTests {
         let summary = try sample(SliceSummary.self, "summary.json")
         #expect(summary.time == 1234.5)
         #expect(summary.filaments.first?.weight == 4.5)
-        #expect(summary.warnings.first?.setting == "layer_height")
+        #expect(summary.warnings.map(\.setting) == ["layer_height", nil])
+        #expect(summary.warnings.map(\.blocking) == [false, true])
     }
 
     @Test func malformedJSONBecomesAnInternalError() {

@@ -61,7 +61,7 @@ struct MockEngineTests {
         try await engine.addFile(model("plate-40x30x4mm.obj"), to: project)
         try await engine.addFile(model("cylinder-ascii.stl"), to: project)
         let objects = try await engine.objects(in: project)
-        #expect(objects.map(\.name) == ["cube-20mm", "plate-40x30x4mm", "cylinder-ascii"])
+        #expect(objects.map(\.name) == ["cube-20mm.stl", "plate-40x30x4mm.obj", "cylinder-ascii.stl"])
         #expect(objects[0].triangles == 12 && objects[0].size == [20, 20, 20])
         #expect(objects[1].size == [40, 30, 4])
 

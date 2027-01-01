@@ -13,6 +13,8 @@ public struct Vendor: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
     public let installed: Bool
+    /// Set when the installed presets cannot be read. Installing the vendor again repairs them.
+    public let error: String?
 }
 
 /// `sc_presets_json`
@@ -146,6 +148,17 @@ public struct SliceSummary: Decodable, Sendable, Equatable {
     public struct Warning: Decodable, Sendable, Equatable {
         public let text: String
         public let setting: String?
+        /// The G-code must not be printed, for example because it leaves the plate.
+        public let blocking: Bool
+
+        enum CodingKeys: String, CodingKey { case text, setting, blocking }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = try c.decode(String.self, forKey: .text)
+            setting = try c.decodeIfPresent(String.self, forKey: .setting)
+            blocking = try c.decodeIfPresent(Bool.self, forKey: .blocking) ?? false
+        }
     }
 
     /// Seconds.

@@ -29,13 +29,15 @@ require_tool() {
 require_tool xcodebuild "Install Xcode 26 or newer."
 require_tool jq "It ships with macOS 15 and newer as /usr/bin/jq."
 
-# The newest installed iOS simulator runtime.
+# The newest installed iOS simulator runtime that supports the device type $1. The newest runtime alone is not enough:
+# some contain only the newest iPhones.
 sim_runtime() {
     local runtime
-    runtime=$(xcrun simctl list runtimes -j | jq -r '
-        [.runtimes[] | select(.platform == "iOS" and .isAvailable)]
+    runtime=$(xcrun simctl list runtimes -j | jq -r --arg device "$1" '
+        [.runtimes[] | select(.platform == "iOS" and .isAvailable
+                              and any(.supportedDeviceTypes[]; .identifier == $device))]
         | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty')
-    [[ -n "$runtime" ]] || die "No iOS simulator runtime is installed. Run: xcodebuild -downloadPlatform iOS"
+    [[ -n "$runtime" ]] || die "No installed iOS runtime supports $1. Run: xcodebuild -downloadPlatform iOS"
     echo "$runtime"
 }
 
@@ -55,7 +57,7 @@ sim_ensure() {
     udid=$(sim_udid_named "$name")
     if [[ -z "$udid" ]]; then
         local runtime
-        runtime=$(sim_runtime)
+        runtime=$(sim_runtime "$device")
         note "Creating simulator \"$name\" ($device, $runtime)"
         udid=$(xcrun simctl create "$name" "$device" "$runtime")
     fi
