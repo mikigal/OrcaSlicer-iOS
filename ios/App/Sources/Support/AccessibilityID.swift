@@ -21,4 +21,12 @@ nonisolated enum AccessibilityID {
         static let screen = "settings.screen"
         static let emptyState = "settings.emptyState"
     }
+
+    /// Debug builds only
+    enum EngineCheck {
+        static let open = "engineCheck.open"
+        static let sample = "engineCheck.sample"
+        static let slice = "engineCheck.slice"
+        static let layers = "engineCheck.layers"
+    }
 }

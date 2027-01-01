@@ -10,6 +10,7 @@ struct PlateScreen: View {
             )
             .accessibilityIdentifier(AccessibilityID.Plate.emptyState)
             .navigationTitle("Plate")
+            .engineCheckButton()
         }
         .accessibilityIdentifier(AccessibilityID.Plate.screen)
     }
