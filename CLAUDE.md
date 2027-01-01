@@ -71,7 +71,17 @@ git remote set-url --push upstream DISABLED
 
 ## Build and test
 
-There is no iOS build yet; tasks C0.1 and A0.1 create it. Add each command here in the commit that makes it work, and only after running it.
+Add each command here in the commit that makes it work, and only after running it. The core build comes with task C0.1.
+
+App (needs Xcode 26 or newer with an iOS simulator runtime, and `brew install xcodegen`). Each script takes `--small` to use the small iPhone simulator:
+
+```bash
+ios/scripts/app/build.sh                          # generate the Xcode project from ios/project.yml and build
+ios/scripts/app/run.sh --screenshot out.png       # build, install, launch, save a screenshot; --dark for dark mode
+ios/scripts/app/test.sh --quick                   # unit tests; run before every push
+ios/scripts/app/test.sh                           # unit and UI tests
+ios/scripts/app/sim.sh open                       # show the project simulator in Simulator.app
+```
 
 A change is done when you have run it, not when it compiles:
 
