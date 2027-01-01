@@ -1,7 +1,12 @@
 import SwiftUI
 
-/// A screen with nothing to show yet. The system's own description colour is too faint for the accessibility audit
-/// at this text size, so it is set here.
+extension Color {
+    /// For units, hints and other secondary text. The system's secondary colour is too faint for the accessibility
+    /// audit at normal text sizes.
+    static let subdued = Color.primary.opacity(0.7)
+}
+
+/// A screen with nothing to show yet.
 struct EmptyStateView: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -11,7 +16,7 @@ struct EmptyStateView: View {
         ContentUnavailableView {
             Label(title, systemImage: systemImage)
         } description: {
-            Text(message).foregroundStyle(Color.primary.opacity(0.7))
+            Text(message).foregroundStyle(Color.subdued)
         }
     }
 }

@@ -1,0 +1,75 @@
+import XCTest
+
+final class SettingsUITests: AppUITestCase {
+    private func openPage(_ id: String, mode: String = "simple", textSize: TextSize = .standard, dark: Bool = false) {
+        launch(screen: "settings", textSize: textSize, dark: dark, "-settings-page", id, "-settings-mode", mode)
+        assertVisible(AccessibilityID.Settings.page(id))
+    }
+
+    func testEditingASetting() {
+        launch(screen: "settings", "-settings-mode", "simple")
+        element(AccessibilityID.Settings.link("process.quality")).tap()
+        let field = element(AccessibilityID.Settings.control("layer_height"))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "0.2")
+
+        field.tap()
+        // Typing replaces the old value. The comma is what the number pad offers in many regions.
+        field.typeText("0,3")
+        XCTAssertEqual(field.value as? String, "0,3")
+        let name = element(AccessibilityID.Settings.name("layer_height"))
+        XCTAssertEqual(name.value as? String, "Changed")
+        capture("settings-edited")
+        element(AccessibilityID.Settings.keyboardDone).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "0.3")
+
+        name.tap()
+        element(AccessibilityID.Settings.reset).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "0.2")
+    }
+
+    func testAWrongValueIsExplained() {
+        openPage("process.quality")
+        let field = element(AccessibilityID.Settings.control("layer_height"))
+        field.tap()
+        field.typeText("..")
+        assertVisible(AccessibilityID.Settings.problem("layer_height"))
+        capture("settings-problem")
+    }
+
+    func testModeChangesWhatIsShown() {
+        openPage("process.quality")
+        let advanced = element(AccessibilityID.Settings.control("line_width"))
+        XCTAssertFalse(advanced.exists)
+        element(AccessibilityID.Settings.mode).tap()
+        app.buttons["Advanced"].tap()
+        XCTAssertTrue(advanced.waitForExistence(timeout: 5))
+    }
+
+    func testScreenshots() {
+        openPage("process.quality")
+        capture("settings-quality-light")
+        openPage("process.quality", mode: "expert", dark: true)
+        capture("settings-quality-expert-dark", dark: true)
+        openPage("process.quality", textSize: .accessibility)
+        capture("settings-quality-large-text")
+        openPage("filament.filament", mode: "advanced")
+        app.swipeUp()
+        capture("settings-filament-temperatures")
+        openPage("printer.machine-g-code", mode: "advanced")
+        capture("settings-gcode")
+        openPage("printer.motion-ability", mode: "advanced")
+        capture("settings-motion")
+        openPage("process.quality")
+        element(AccessibilityID.Settings.name("layer_height")).tap()
+        assertVisible(AccessibilityID.Settings.helpDone)
+        capture("settings-help")
+    }
+
+    func testAccessibilityAudit() throws {
+        openPage("process.quality")
+        try auditAccessibility()
+    }
+}

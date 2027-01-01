@@ -4,7 +4,7 @@ final class AppShellUITests: AppUITestCase {
     private let screens: [(tab: String, screen: String, content: String)] = [
         ("plate", AccessibilityID.Tab.plate, AccessibilityID.Plate.emptyState),
         ("preview", AccessibilityID.Tab.preview, AccessibilityID.Preview.emptyState),
-        ("settings", AccessibilityID.Tab.settings, AccessibilityID.Settings.emptyState),
+        ("settings", AccessibilityID.Tab.settings, AccessibilityID.Settings.list),
     ]
 
     func testTabsSwitchScreens() {

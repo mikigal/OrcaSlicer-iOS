@@ -5,10 +5,14 @@ import SwiftUI
 ///
 ///     -screen plate|preview|settings
 ///     -appearance light|dark
+///     -settings-page ID         a page of layout.json, for example process.quality; use with -screen settings
+///     -settings-mode simple|advanced|expert|develop
 struct LaunchOptions {
     var tab: AppTab = .plate
     /// nil follows the system.
     var colorScheme: ColorScheme?
+    var settingsPage: String?
+    var settingsMode: SettingsMode?
 
     static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
 
@@ -20,6 +24,11 @@ struct LaunchOptions {
                 fatalError("Unknown screen: \(screen)")
             }
             self.tab = tab
+        }
+        settingsPage = Self.value(of: "-settings-page", in: arguments)
+        if let mode = Self.value(of: "-settings-mode", in: arguments) {
+            guard let mode = SettingsMode(rawValue: mode) else { fatalError("Unknown settings mode: \(mode)") }
+            settingsMode = mode
         }
         switch Self.value(of: "-appearance", in: arguments) {
         case nil: break

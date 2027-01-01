@@ -17,11 +17,12 @@ class AppUITestCase: XCTestCase {
 
     /// Launches the app. `screen` is a raw value of AppTab.
     @discardableResult
-    func launch(screen: String? = nil, textSize: TextSize = .standard, dark: Bool = false) -> XCUIApplication {
+    func launch(screen: String? = nil, textSize: TextSize = .standard, dark: Bool = false, _ arguments: String...) -> XCUIApplication {
         app = XCUIApplication()
         // The app sets its own appearance: XCUIDevice.appearance has no effect in the iOS 27.3 simulator until it reboots.
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize.rawValue, "-appearance", dark ? "dark" : "light"]
         if let screen { app.launchArguments += ["-screen", screen] }
+        app.launchArguments += arguments
         app.launch()
         return app
     }
@@ -34,13 +35,35 @@ class AppUITestCase: XCTestCase {
         XCTAssertTrue(element(identifier).waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
     }
 
-    /// Apple's accessibility audit of the current screen: contrast, text scaling, labels, touch targets.
-    func auditAccessibility() throws {
-        try app.performAccessibilityAudit { issue in
-            // The icon and title of the system's ContentUnavailableView are reported as "partially unsupported" for
-            // Dynamic Type on a small iPhone. They do grow: compare the *-large-text screenshots.
-            issue.auditType == .dynamicType && issue.element?.identifier.hasSuffix(".emptyState") == true
+    /// Apple's accessibility audit of the current screen: contrast, text scaling, labels, touch targets. Reports all
+    /// findings at once.
+    func auditAccessibility(file: StaticString = #filePath, line: UInt = #line) throws {
+        var findings: [String] = []
+        let tabBar = app.tabBars.firstMatch.frame, navigationBar = app.navigationBars.firstMatch.frame
+        let half = app.frame.midY
+        func check(_ types: XCUIAccessibilityAuditType) throws {
+            try app.performAccessibilityAudit(for: types) { issue in
+                let element = issue.element
+                let identifier = element?.identifier ?? "", frame = element?.frame ?? .zero
+                // Content scrolls below the translucent tab bar; text there is meant to be covered.
+                if !tabBar.isEmpty, frame.maxY > tabBar.minY, element?.elementType != .tab { return true }
+                if issue.auditType == .dynamicType {
+                    // The icon and title of the system's ContentUnavailableView are reported on a small iPhone. They
+                    // do grow: compare the *-large-text screenshots.
+                    if identifier.hasSuffix(".emptyState") { return true }
+                    // System bar buttons do not grow with the text; holding one shows it large instead.
+                    if navigationBar.contains(frame) { return true }
+                    // Larger text above pushes the lower half off the screen, where it cannot be measured.
+                    if frame.minY > half { return true }
+                }
+                findings.append("\(issue.compactDescription): \(element?.elementType.rawValue ?? 0) '\(identifier)' '\(element?.label ?? "")' \(frame)")
+                return true
+            }
         }
+        // Contrast on its own: the other checks change the text size, and then it measures the wrong places.
+        try check(.contrast)
+        try check(XCUIAccessibilityAuditType.all.subtracting(.contrast))
+        XCTAssertEqual(findings, [], file: file, line: line)
     }
 
     /// Keeps a screenshot in the result bundle. ios/scripts/app/screenshots.sh exports them by this name.

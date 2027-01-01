@@ -24,6 +24,11 @@ for kind in default small; do
             mv "$out/$file" "$out/$(sed -E 's/_[0-9]+_[0-9A-Fa-f-]{36}//' <<<"$name")"
         done
     rm -f "$out/manifest.json"
+    # What a failed test leaves behind: videos, element trees, details.
+    mkdir -p "$out/failures"
+    find "$out" -maxdepth 1 -type f ! -name '*-*.png' -exec mv {} "$out/failures/" \;
+    find "$out" -maxdepth 1 -type f -name '*-*-*-*-*' -exec mv {} "$out/failures/" \;
+    rmdir "$out/failures" 2>/dev/null || true
     note "Screenshots: $out"
 done
 exit $status

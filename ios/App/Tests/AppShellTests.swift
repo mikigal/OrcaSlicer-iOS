@@ -20,7 +20,7 @@ struct AppShellTests {
             AccessibilityID.Tab.plate, AccessibilityID.Tab.preview, AccessibilityID.Tab.settings,
             AccessibilityID.Plate.screen, AccessibilityID.Plate.emptyState,
             AccessibilityID.Preview.screen, AccessibilityID.Preview.emptyState,
-            AccessibilityID.Settings.screen, AccessibilityID.Settings.emptyState,
+            AccessibilityID.Settings.screen, AccessibilityID.Settings.list,
         ]
         #expect(Set(ids).count == ids.count)
     }

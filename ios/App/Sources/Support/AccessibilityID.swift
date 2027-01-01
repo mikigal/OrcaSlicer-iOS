@@ -19,7 +19,21 @@ nonisolated enum AccessibilityID {
 
     enum Settings {
         static let screen = "settings.screen"
-        static let emptyState = "settings.emptyState"
+        static let list = "settings.list"
+        static let mode = "settings.mode"
+        static let nothingInMode = "settings.nothingInMode"
+        static let codeEditor = "settings.codeEditor"
+        static let keyboardDone = "settings.keyboardDone"
+        static let helpDone = "settings.help.done"
+        static let reset = "settings.help.reset"
+
+        /// `id` is a page of layout.json, for example "process.quality".
+        static func link(_ id: String) -> String { "settings.link.\(id)" }
+        static func page(_ id: String) -> String { "settings.page.\(id)" }
+        /// `key` is the option's name in presets, for example "layer_height".
+        static func name(_ key: String) -> String { "setting.\(key).name" }
+        static func control(_ key: String) -> String { "setting.\(key)" }
+        static func problem(_ key: String) -> String { "setting.\(key).problem" }
     }
 
     /// Debug builds only
