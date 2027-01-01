@@ -1,0 +1,12 @@
+// Settings shared by every target of the iOS app.
+
+// Working placeholders until the owner chooses the name and identifier. example.com is reserved, so nothing
+// can be registered under this identifier by mistake.
+APP_DISPLAY_NAME = Slicer
+APP_BUNDLE_ID = com.example.slicer
+
+// Simulator builds need no team. To run on a device, put DEVELOPMENT_TEAM (and, if needed, your own
+// APP_BUNDLE_ID) in Local.xcconfig next to this file. It is not committed.
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"
