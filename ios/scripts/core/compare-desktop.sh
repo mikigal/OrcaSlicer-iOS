@@ -7,6 +7,8 @@
 #
 # The desktop command line arranges a model about 0.001 mm off the plate's centre, and we put it exactly there. So the
 # desktop app first writes each model as a 3MF, the object is moved to the exact centre, and both slice that file.
+# "A+settings" is the model "A" with changed settings: in the 3MF for the desktop app, and with --set for the core, which
+# reads only the geometry of a 3MF.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
 set -euo pipefail
 
@@ -18,7 +20,12 @@ profiles="$repo_dir/resources/profiles/BBL"
 printer="Bambu Lab X1 Carbon 0.4 nozzle"
 process="0.20mm Standard @BBL X1C"
 filament="Bambu PLA Basic @BBL X1C"
-models=(20mm_cube A extruder_idler frog_legs)
+cases=(20mm_cube A A+settings extruder_idler frog_legs)
+changes=(
+    process.layer_height=0.24 process.wall_loops=3 process.sparse_infill_pattern=gyroid process.sparse_infill_density=22%
+    process.enable_support=1 'process.outer_wall_speed=["90","90"]' 'filament.nozzle_temperature=["213","213"]'
+    'filament.filament_retraction_length=["0.5","0.5"]' 'printer.retraction_speed=["25","25"]'
+)
 
 [ -x "$app" ] || { echo "error: $app is missing" >&2; exit 1; }
 
@@ -27,35 +34,43 @@ toolpaths() {
         -e 's/(label id: ).*/\1/' -e 's/^(M624|M625) .*/\1/' "$1"
 }
 
-compare() { # model; every run has its own data folder, so they can run side by side and leave the user's alone
-    local model="$1" work="$out/$1"
+compare() { # case; every run has its own data folder, so they can run side by side and leave the user's alone
+    local model="${1%+settings}" work="$out/$1" change for_desktop=() for_core=()
+    if [ "$model" != "$1" ]; then
+        for change in "${changes[@]}"; do
+            for_desktop+=("${change#*.}")
+            for_core+=(--set "$change")
+        done
+    fi
     rm -rf "$work"
     mkdir -p "$work"
     {
         "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" --export-3mf arranged.3mf \
             --load-settings "$profiles/machine/$printer.json;$profiles/process/$process.json" \
             --load-filaments "$profiles/filament/$filament.json" "$repo_dir/tests/data/$model.obj" < /dev/null &&
-        python3 "$scripts/centre_3mf.py" "$work/arranged.3mf" "$work/centred.3mf" 128 128 &&
+        python3 "$scripts/centre_3mf.py" "$work/arranged.3mf" "$work/centred.3mf" 128 128 \
+            ${for_desktop[@]+"${for_desktop[@]}"} &&
         rm -f "$work"/plate_1.gcode &&
         "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" "$work/centred.3mf" < /dev/null &&
         "$repo_dir/ios/build/macosx/core/Core/slicer-cli" --resources "$repo_dir/resources" --data "$work/core-data" \
             --vendor BBL --printer "$printer" --process "$process" --filament "$filament" --quiet \
+            ${for_core[@]+"${for_core[@]}"} \
             --output "$work/core.gcode" "$work/centred.3mf"
-    } > "$work/log.txt" 2>&1 || { echo "$model: FAILED, see $work/log.txt" >&2; return 1; }
+    } > "$work/log.txt" 2>&1 || { echo "$1: FAILED, see $work/log.txt" >&2; return 1; }
 
     toolpaths "$work/plate_1.gcode" > "$work/desktop.txt"
     toolpaths "$work/core.gcode" > "$work/core.txt"
     if [ -s "$work/core.txt" ] && diff "$work/desktop.txt" "$work/core.txt" > "$work/toolpaths.diff"; then
-        echo "$model: identical, $(wc -l < "$work/core.txt" | tr -d ' ') lines"
+        echo "$1: identical, $(wc -l < "$work/core.txt" | tr -d ' ') lines"
     else
-        echo "$model: DIFFERENT, see $work/toolpaths.diff" >&2
+        echo "$1: DIFFERENT, see $work/toolpaths.diff" >&2
         return 1
     fi
 }
 
 pids=()
-for model in "${models[@]}"; do
-    compare "$model" &
+for name in "${cases[@]}"; do
+    compare "$name" &
     pids+=($!)
 done
 status=0
