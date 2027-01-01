@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 
+#include <malloc/malloc.h>
 #include <unistd.h>
 
 using Catch::Approx;
@@ -67,6 +68,7 @@ TEST_CASE("Slicing a cube", "[slicing]")
         REQUIRE(preview.move_count > 1000);
         REQUIRE(preview.layer_count == 100);
         CHECK(reinterpret_cast<uintptr_t>(preview.moves) % uintptr_t(::getpagesize()) == 0);
+        CHECK(::malloc_size(preview.moves) == 0); // not from the heap, which Metal cannot share in the simulator
         CHECK(preview.moves[0].move == SC_MOVE_TRAVEL);
 
         size_t next = 0;

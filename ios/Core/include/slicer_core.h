@@ -284,7 +284,7 @@ typedef struct sc_preview_layer {
 } sc_preview_layer;
 
 // Points into the result, without a copy. Valid until sc_result_destroy().
-// `moves` starts on a memory page and its memory fills whole pages, so Metal can use it directly.
+// The memory of `moves` comes from mmap() and fills whole pages, so Metal can use it directly.
 typedef struct sc_preview {
     const sc_preview_move  *moves;
     const sc_preview_layer *layers;

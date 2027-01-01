@@ -6,8 +6,17 @@
 
 #include <boost/filesystem/path.hpp>
 
+#include <memory>
 #include <string>
 #include <vector>
+
+#include <sys/mman.h>
+
+struct Unmap
+{
+    size_t bytes = 0;
+    void   operator()(void *memory) const { ::munmap(memory, bytes); }
+};
 
 struct sc_result
 {
@@ -22,7 +31,9 @@ struct sc_result
 
     boost::filesystem::path       gcode;
     nlohmann::json                summary;
-    sc_preview_move              *moves      = nullptr; // starts on a page and fills whole pages
-    size_t                        move_count = 0;
+    // Whole pages straight from the system. Metal uses them without a copy, and the simulator crashes when such memory
+    // comes from the heap.
+    std::unique_ptr<sc_preview_move[], Unmap> moves;
+    size_t                                    move_count = 0;
     std::vector<sc_preview_layer> layers;
 };

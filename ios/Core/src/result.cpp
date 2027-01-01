@@ -4,7 +4,6 @@
 #include <boost/filesystem/operations.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 
 #include <unistd.h>
 
@@ -55,7 +54,6 @@ static uint8_t to_contract(ExtrusionRole role)
 
 sc_result::~sc_result()
 {
-    std::free(moves);
     boost::system::error_code ignored;
     fs::remove(gcode, ignored);
 }
@@ -64,17 +62,16 @@ void sc_result::set_moves(const std::vector<GCodeProcessorResult::MoveVertex> &s
 {
     layers.clear();
     move_count = 0;
-    std::free(moves);
-    moves = nullptr;
+    moves.reset();
     if (source.empty())
         return;
 
-    const size_t page  = size_t(::getpagesize());
-    const size_t bytes = (source.size() * sizeof(sc_preview_move) + page - 1) / page * page;
-    void        *buffer;
-    if (::posix_memalign(&buffer, page, bytes) != 0)
+    const size_t page   = size_t(::getpagesize());
+    const size_t bytes  = (source.size() * sizeof(sc_preview_move) + page - 1) / page * page;
+    void        *memory = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (memory == MAP_FAILED)
         throw std::bad_alloc();
-    moves = static_cast<sc_preview_move *>(buffer);
+    moves = {static_cast<sc_preview_move *>(memory), Unmap{bytes}};
 
     unsigned int engine_layer = source.front().layer_id;
     for (const GCodeProcessorResult::MoveVertex &from : source) {
@@ -142,6 +139,6 @@ sc_status sc_result_preview(const sc_result *result, sc_preview *preview, sc_err
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, result, preview);
-        *preview = {result->moves, result->layers.data(), result->move_count, result->layers.size()};
+        *preview = {result->moves.get(), result->layers.data(), result->move_count, result->layers.size()};
     });
 }
