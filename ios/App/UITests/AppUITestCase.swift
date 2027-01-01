@@ -8,6 +8,12 @@ class AppUITestCase: XCTestCase {
         case accessibility = "UICTContentSizeCategoryAccessibilityXL"
     }
 
+    /// Of the app, with the region whose formats it uses.
+    enum Language: String {
+        case english = "en_US"
+        case polish = "pl_PL"
+    }
+
     private(set) var app: XCUIApplication!
 
     override func setUp() async throws {
@@ -15,13 +21,14 @@ class AppUITestCase: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// Launches the app with MockEngine, unless `realEngine` asks for the engine of this build. `screen` is a raw value of
-    /// AppTab.
+    /// Launches the app in English with MockEngine, unless `realEngine` asks for the engine of this build. `screen` is a raw
+    /// value of AppTab.
     @discardableResult
-    func launch(screen: String? = nil, textSize: TextSize = .standard, dark: Bool = false, realEngine: Bool = false, _ arguments: String...) -> XCUIApplication {
+    func launch(screen: String? = nil, textSize: TextSize = .standard, dark: Bool = false, realEngine: Bool = false, language: Language = .english, _ arguments: String...) -> XCUIApplication {
         app = XCUIApplication()
         // The app sets its own appearance: XCUIDevice.appearance has no effect in the iOS 27.3 simulator until it reboots.
-        app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize.rawValue, "-appearance", dark ? "dark" : "light"]
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize.rawValue, "-appearance", dark ? "dark" : "light",
+                               "-AppleLanguages", "(\(language.rawValue.prefix(2)))", "-AppleLocale", language.rawValue]
         if !realEngine { app.launchArguments += ["-engine", "mock"] }
         if !arguments.contains("-first-run") { app.launchArguments += ["-first-run", "no"] }
         if let screen { app.launchArguments += ["-screen", screen] }
