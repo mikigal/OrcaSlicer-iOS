@@ -20,6 +20,7 @@
   },
   "corrections": {
     "Disable": "Wyłącz",
+    "Enable support": "Włącz podpory",
     "Enable tower interface features": "Włącz funkcje warstwy łączącej wieży",
     "Intra-layer order": "Kolejność w obrębie warstwy",
     "Minimum wall length": "Minimalna długość ściany",
