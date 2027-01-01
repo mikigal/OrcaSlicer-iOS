@@ -81,6 +81,7 @@ ios/scripts/core/test.sh                          # build for macOS and run the 
 ios/scripts/core/build.sh iphonesimulator iphoneos  # build for the other platforms; the first build takes about 10 minutes
 ios/scripts/core/compare-simulator.sh             # the same slices on the Mac and in the simulator must give the same G-code
 ios/scripts/core/compare-desktop.sh /path/to/OrcaSlicer.app  # the desktop release must give the same toolpaths; run after an upgrade
+ios/scripts/core/package.sh                       # pack the core for the app into ios/build/SlicerCore.xcframework
 ```
 
 `slicer-cli` slices a model through the contract. Run it without arguments for help:
@@ -98,6 +99,8 @@ ios/scripts/app/test.sh --quick                   # unit tests; run before every
 ios/scripts/app/test.sh                           # unit and UI tests
 ios/scripts/app/sim.sh open                       # show the project simulator in Simulator.app
 ```
+
+The app links the real core when `ios/build/SlicerCore.xcframework` exists, and has only `MockEngine` otherwise. Run `package.sh` again after every change in `ios/Core`; delete the file to go back to the mock.
 
 A change is done when you have run it, not when it compiles:
 
