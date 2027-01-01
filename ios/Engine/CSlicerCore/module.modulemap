@@ -1,0 +1,5 @@
+// Makes the core contract importable from Swift as `import CSlicerCore`. Only the header: nothing here links the core.
+module CSlicerCore {
+    header "../../Core/include/slicer_core.h"
+    export *
+}

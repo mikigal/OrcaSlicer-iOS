@@ -1,0 +1,90 @@
+import CSlicerCore
+import Foundation
+import Testing
+@testable import SlicerEngine
+
+/// Our Swift types against slicer_core.h. These fail when the contract changes in a way the app does not follow.
+struct ContractTests {
+    private final class BundleToken {}
+
+    private func sample<T: Decodable>(_ type: T.Type, _ file: String) throws -> T {
+        let url = try #require(Bundle(for: BundleToken.self).url(forResource: "ContractSamples", withExtension: nil))
+        let json = try String(contentsOf: url.appending(path: file), encoding: .utf8)
+        return try ContractJSON.decode(type, from: json, function: file)
+    }
+
+    @Test func contractVersionIsTheOneWeWereWrittenFor() {
+        #expect(SC_CONTRACT_VERSION == 1)
+    }
+
+    @Test func statusesMapBothWays() {
+        #expect(EngineError.Kind(status: SC_OK) == nil)
+        for kind in EngineError.Kind.allCases {
+            #expect(EngineError.Kind(status: kind.status) == kind)
+        }
+        #expect(EngineError.Kind.allCases.count == Int(SC_INTERNAL_ERROR.rawValue))
+    }
+
+    @Test func enumsHaveTheContractValues() {
+        for kind in PresetKind.allCases {
+            let c: sc_preset_kind = switch kind {
+            case .printer: SC_PRESET_PRINTER
+            case .filament: SC_PRESET_FILAMENT
+            case .process: SC_PRESET_PROCESS
+            }
+            #expect(UInt32(kind.rawValue) == UInt32(c.rawValue))
+        }
+        for move in PreviewMoveType.allCases { #expect(UInt32(move.rawValue) == UInt32(move.cValue.rawValue)) }
+        for role in PreviewRole.allCases { #expect(UInt32(role.rawValue) == UInt32(role.cValue.rawValue)) }
+    }
+
+    @Test func previewStructsHaveTheDocumentedLayout() {
+        #expect(MemoryLayout<sc_preview_move>.size == 32)
+        #expect(MemoryLayout<sc_preview_move>.stride == 32)
+        #expect(MemoryLayout<sc_preview_move>.offset(of: \.layer) == 24)
+        #expect(MemoryLayout<sc_preview_move>.offset(of: \.move) == 28)
+        #expect(MemoryLayout<sc_preview_layer>.stride == 16)
+    }
+
+    @Test func vendorsDecode() throws {
+        #expect(try sample([Vendor].self, "vendors.json").map(\.id) == ["BBL"])
+    }
+
+    @Test func presetsDecode() throws {
+        let printer = try #require(try sample([Preset].self, "presets-printer.json").first)
+        #expect(printer.model == "Bambu Lab X1 Carbon")
+        #expect(printer.nozzle == "0.4")
+        let filament = try #require(try sample([Preset].self, "presets-filament.json").first)
+        #expect(filament.compatible && filament.system && !filament.selected)
+        #expect(filament.model == nil)
+    }
+
+    @Test func selectionDecodes() throws {
+        #expect(try sample(PresetSelection.self, "selection.json").filaments == ["Bambu PLA Basic @BBL X1C"])
+    }
+
+    @Test func plateDecodes() throws {
+        let plate = try sample(BuildPlate.self, "plate.json")
+        #expect(plate.bounds.max == PlatePoint(x: 256, y: 256))
+        #expect(plate.exclude.count == 4)
+        #expect(plate.height == 250)
+    }
+
+    @Test func objectsDecode() throws {
+        let object = try #require(try sample([ModelObject].self, "objects.json").first)
+        #expect(object.id == 12 && object.size == [20, 20, 20])
+    }
+
+    @Test func summaryDecodes() throws {
+        let summary = try sample(SliceSummary.self, "summary.json")
+        #expect(summary.time == 1234.5)
+        #expect(summary.filaments.first?.weight == 4.5)
+        #expect(summary.warnings.first?.setting == "layer_height")
+    }
+
+    @Test func malformedJSONBecomesAnInternalError() {
+        #expect {
+            try ContractJSON.decode([Vendor].self, from: "{", function: "sc_vendors_json")
+        } throws: { ($0 as? EngineError)?.kind == .internalError }
+    }
+}

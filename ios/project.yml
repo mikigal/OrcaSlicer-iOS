@@ -31,6 +31,8 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+    dependencies:
+      - target: SlicerEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -44,6 +46,41 @@ targets:
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+
+  # The app's side of the core contract: SlicerEngine, its models and MockEngine.
+  SlicerEngine:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Engine/Sources
+      # Copied as a folder, so files keep their paths below Fixtures/.
+      - path: Engine/Fixtures
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).engine
+        GENERATE_INFOPLIST_FILE: YES
+        # Finds the CSlicerCore module, which wraps ios/Core/include/slicer_core.h.
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  SlicerEngineTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Engine/Tests
+        excludes: [ContractSamples]
+      - path: Engine/Tests/ContractSamples
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: SlicerEngine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).engine.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
 
   SlicerAppTests:
     type: bundle.unit-test
@@ -84,6 +121,8 @@ schemes:
     test:
       config: Debug
       targets:
+        - name: SlicerEngineTests
+          parallelizable: false
         - name: SlicerAppTests
           parallelizable: false
         - name: SlicerAppUITests

@@ -1,0 +1,54 @@
+{
+  "_comment": "Presets for MockEngine. Names, plates and compatibility are copied from resources/profiles in OrcaSlicer 2.5.5. Keys starting with an underscore and compatible_printers, layer_height and plate are mock-only; MockEngine turns the rest into the JSON of slicer_core.h.",
+  "engine_version": "2.5.5",
+  "vendors": [
+    { "id": "BBL", "name": "Bambulab", "installed": true },
+    { "id": "Prusa", "name": "Prusa", "installed": false },
+    { "id": "Voron", "name": "Voron", "installed": false }
+  ],
+  "printers": [
+    {
+      "name": "Bambu Lab X1 Carbon 0.4 nozzle", "vendor": "BBL", "model": "Bambu Lab X1 Carbon", "nozzle": "0.4",
+      "plate": {
+        "shape": [[0, 0], [256, 0], [256, 256], [0, 256]],
+        "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]],
+        "height": 250
+      }
+    },
+    {
+      "name": "Bambu Lab A1 mini 0.4 nozzle", "vendor": "BBL", "model": "Bambu Lab A1 mini", "nozzle": "0.4",
+      "plate": { "shape": [[0, 0], [180, 0], [180, 180], [0, 180]], "exclude": [], "height": 180 }
+    },
+    {
+      "name": "Prusa MK4 0.4 nozzle", "vendor": "Prusa", "model": "Prusa MK4", "nozzle": "0.4",
+      "plate": { "shape": [[0, 0], [250, 0], [250, 210], [0, 210]], "exclude": [], "height": 220 }
+    },
+    {
+      "name": "Voron 2.4 350 0.4 nozzle", "vendor": "Voron", "model": "Voron 2.4 350", "nozzle": "0.4",
+      "plate": { "shape": [[0, 0], [350, 0], [350, 350], [0, 350]], "exclude": [], "height": 325 }
+    }
+  ],
+  "filaments": [
+    { "name": "Bambu PLA Basic @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "Bambu PETG HF @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "Bambu PLA Basic @BBL A1M", "vendor": "BBL", "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
+    { "name": "Bambu PETG HF @BBL A1M", "vendor": "BBL", "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
+    { "name": "Generic PLA @Prusa MK4", "vendor": "Prusa", "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
+    { "name": "Generic PETG @Prusa MK4", "vendor": "Prusa", "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
+    { "name": "Generic PLA @System", "vendor": "OrcaFilamentLibrary", "compatible_printers": ["Voron 2.4 350 0.4 nozzle"] }
+  ],
+  "processes": [
+    { "name": "0.20mm Standard @BBL X1C", "vendor": "BBL", "layer_height": 0.2, "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "0.16mm Optimal @BBL X1C", "vendor": "BBL", "layer_height": 0.16, "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "0.28mm Extra Draft @BBL X1C", "vendor": "BBL", "layer_height": 0.28, "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "0.20mm Standard @BBL A1M", "vendor": "BBL", "layer_height": 0.2, "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
+    { "name": "0.12mm Fine @BBL A1M", "vendor": "BBL", "layer_height": 0.12, "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
+    { "name": "0.20mm Standard @MK4", "vendor": "Prusa", "layer_height": 0.2, "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
+    { "name": "0.20mm Standard @Voron", "vendor": "Voron", "layer_height": 0.2, "compatible_printers": ["Voron 2.4 350 0.4 nozzle"] }
+  ],
+  "selection": {
+    "printer": "Bambu Lab X1 Carbon 0.4 nozzle",
+    "process": "0.20mm Standard @BBL X1C",
+    "filaments": ["Bambu PLA Basic @BBL X1C"]
+  }
+}
