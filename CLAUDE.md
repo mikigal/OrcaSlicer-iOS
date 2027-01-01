@@ -4,11 +4,14 @@ Native iOS slicer built on OrcaSlicer's C++ engine, iPhone first, iPad second. T
 
 This file overrides [AGENTS.md](AGENTS.md), which is upstream's guide for the desktop app. Read AGENTS.md only when you work on upstream code. Ignore its pull request workflow and the `commit-push-pr` command.
 
-## Start of every session
+## Before any work
 
-1. `git pull --rebase`
-2. Read [ios/docs/PLAN.md](ios/docs/PLAN.md) and both files in `ios/docs/status/`.
-3. Find out which lane you work in, **core** or **app**. It is written in `CLAUDE.local.md`. If that file is missing, ask the developer, create it with one line (`Lane: core` or `Lane: app`), and add it to `.git/info/exclude`.
+Always pull first: `git pull --rebase --autostash`. Do it at the start of a session and again before every new task, because the other developer pushes to the same branch. If the pull fails, fix that before you change anything.
+
+Then, at the start of a session:
+
+1. Read [ios/docs/PLAN.md](ios/docs/PLAN.md) and both files in `ios/docs/status/`.
+2. Find out which lane you work in, **core** or **app**. It is written in `CLAUDE.local.md`. If that file is missing, ask the developer, create it with one line (`Lane: core` or `Lane: app`), and add it to `.git/info/exclude`.
 
 ## Rules from the owner
 
@@ -24,7 +27,7 @@ Two people work here at the same time, each through Claude Code. Lanes and the f
 
 - Edit only your lane's folders. If you need something from the other lane, write it under "Messages" in your own status file and tell your developer.
 - The core lane owns `ios/Core/include/slicer_core.h`. One commit changes the contract, its version and `MockEngine` together.
-- Before a push: `git pull --rebase`, then your lane's quick tests. If the push is rejected, pull again and retry.
+- Before a push: `git pull --rebase --autostash`, then your lane's quick tests. If the push is rejected, pull again and retry.
 - Never force-push, rewrite pushed commits, or use `git add -A`. Stage the files you changed by name.
 - If `main` is broken, fixing it comes before anything else. If the cause is in the other lane, tell your developer.
 - Update your status file when you start and finish a task, in the same commit as the work where possible.
