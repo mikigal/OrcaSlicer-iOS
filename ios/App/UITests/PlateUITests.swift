@@ -208,6 +208,28 @@ final class PlateUITests: AppUITestCase {
         capture("plate-from-another-app")
     }
 
+    func testAProjectBringsItsSettings() {
+        launch(screen: "plate", "-open", "mock-project.3mf")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.label.contains("Use the Settings"), alert.label)
+        capture("plate-project-settings")
+        alert.buttons["Use Settings"].tap()
+        let notice = app.alerts["Settings of the Project"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        capture("plate-project-notice")
+        notice.buttons["OK"].tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("A1 mini"), element(AccessibilityID.Plate.presets).label)
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
+        capture("plate-project")
+
+        launch(screen: "plate", "-open", "mock-project.3mf")
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        app.alerts.buttons["Only the Models"].tap()
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("X1 Carbon"), element(AccessibilityID.Plate.presets).label)
+    }
+
     /// The same with the engine of this build: the real core when it is linked.
     func testSliceWithTheEngineOfThisBuild() {
         openPlate("cube-20mm.stl", realEngine: true)

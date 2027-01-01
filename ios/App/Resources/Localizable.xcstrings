@@ -4,6 +4,38 @@
     "" : {
       "shouldTranslate" : false
     },
+    "“%@” is not in this app. “%@” is selected instead, with the settings that differ." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” is not in this app. “%2$@” is selected instead, with the settings that differ."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” nie ma w tej aplikacji. Zamiast tego wybrano „%2$@” ze zmienionymi ustawieniami z projektu."
+          }
+        }
+      }
+    },
+    "“%@” was saved for %@ with %@. This replaces your presets and all settings you changed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” was saved for %2$@ with %3$@. This replaces your presets and all settings you changed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt „%1$@” zapisano dla drukarki %2$@. Profile: %3$@. Zastąpią one Twoje profile i wszystkie zmienione ustawienia."
+          }
+        }
+      }
+    },
     "%@" : {
       "shouldTranslate" : false
     },
@@ -1356,6 +1388,16 @@
         }
       }
     },
+    "Only the Models" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko modele"
+          }
+        }
+      }
+    },
     "Open File" : {
       "localizations" : {
         "pl" : {
@@ -1987,6 +2029,16 @@
         }
       }
     },
+    "Settings of the Project" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia z projektu"
+          }
+        }
+      }
+    },
     "Share Project" : {
       "localizations" : {
         "pl" : {
@@ -2377,6 +2429,32 @@
         }
       }
     },
+    "The project changes G-code that moves the printer: %@. Check it before you print a file from someone else." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt zmienia G-code, który steruje drukarką: %@. Jeśli plik nie jest Twój, sprawdź to przed drukiem."
+          }
+        }
+      }
+    },
+    "The settings of “%@” are for the printer “%@”, which this app does not know. Only its models were opened." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The settings of “%1$@” are for the printer “%2$@”, which this app does not know. Only its models were opened."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia z pliku „%1$@” są dla drukarki „%2$@”, której ta aplikacja nie zna. Otwarto tylko modele."
+          }
+        }
+      }
+    },
     "The Slicer Cannot Start" : {
       "localizations" : {
         "pl" : {
@@ -2513,6 +2591,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij"
+          }
+        }
+      }
+    },
+    "Use Settings" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj ustawień"
+          }
+        }
+      }
+    },
+    "Use the Settings of the Project?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyć ustawień z projektu?"
           }
         }
       }

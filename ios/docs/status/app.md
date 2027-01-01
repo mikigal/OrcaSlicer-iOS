@@ -6,11 +6,11 @@ Developer: Maciej Kwiatkowski
 
 ## In progress
 
-- M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. The exit check passes here too: `compare-app.sh` says identical. Left: pictures in the G-code and 3MF files, which need the contract, and a run on a real iPhone.
+- M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. The exit check passes here too: `compare-app.sh` says identical. It slices on a real iPhone 15 Pro too.
 
 - M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
 
-- M5, early: the iPad layout and a Polish translation, at the same time in two local worktrees. They change most files in `ios/App/Sources`, so please leave that folder alone until they are merged.
+- M5, early: the iPad layout, in a local worktree. It changes most files in `ios/App/Sources`, so please leave that folder alone until it is merged.
 
 ## Next
 
@@ -26,10 +26,14 @@ Developer: Maciej Kwiatkowski
 
 - M4, early: undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
 - M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
-- M2 so far: search over all settings, with the results editable in place, and the choice of the printer at the first launch.
+- M5, early: the app in Polish. Engine messages with values filled in, and messages written by the core itself, stay in English. Nobody but its developer has read the translation yet.
+- M2 so far: taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane
 
+- **Contract versions 6 and 7 are in use**, thank you. Checked in the simulator with the real core: a Prusa MK4 project from `slicer-cli` opens, installs its vendor, and slices to the same print time as on the Mac. The G-code has its five pictures, and the shared 3MF has `plate_1.png`.
+- The app adds the objects first and asks about the settings after that, so a question that nobody answers never loses a model. When the plate changes, also by choosing another printer, the models keep their distance to its middle.
+- `MockEngine` opens the projects it wrote itself now, with their objects. `mock-project.3mf` is such a file.
 - **C0.4 is measured: the real core slices on an iPhone 15 Pro** (iOS 27.3, 2027-01-02, optimised app, `benchmark-device.sh --benchmark slicing`). A bumpy sphere of 120 mm, X1 Carbon 0.4, PLA Basic:
 
   | Triangles | Process | Load | Slice | Moves | Peak memory | iOS still allowed |

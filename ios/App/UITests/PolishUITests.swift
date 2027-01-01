@@ -28,6 +28,15 @@ final class PolishUITests: AppUITestCase {
         }
     }
 
+    func testProjectSettings() {
+        launch(screen: "plate", language: .polish, "-open", "mock-project.3mf")
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        capture("polish-project-settings")
+        app.alerts.buttons["Użyj ustawień"].tap()
+        XCTAssertTrue(app.alerts["Ustawienia z projektu"].waitForExistence(timeout: 10))
+        capture("polish-project-notice")
+    }
+
     func testPresets() {
         launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl")
         element(AccessibilityID.Plate.presets).tap()

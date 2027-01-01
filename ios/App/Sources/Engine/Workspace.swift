@@ -60,7 +60,16 @@ final class Workspace {
     /// A model in an earlier or later state of the plate.
     private struct Item: Equatable {
         let key: Int
-        let placement: ObjectPlacement
+        var placement: ObjectPlacement
+    }
+
+    /// A 3MF project that was opened has presets and settings of its own.
+    struct ProjectSettings: Identifiable {
+        let id = UUID()
+        /// Our copy.
+        let file: URL
+        let saved: FileSettings
+        var name: String { file.lastPathComponent }
     }
 
     let settings: SettingsModel
@@ -82,6 +91,10 @@ final class Workspace {
     var isOutdated: Bool { output.map { $0.revision != revision } ?? false }
     /// Something else than slicing went wrong. The screens show it once.
     var failure: String?
+    /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
+    private(set) var offeredSettings: [ProjectSettings] = []
+    /// What a person should know about the settings of a project. The screen shows it once.
+    var projectNotice: String?
     /// How many changes of the plate wait or run.
     private var openings = 0
     private var restorings = 0
@@ -125,7 +138,7 @@ final class Workspace {
             guard let self else { return }
             revision += 1
             // The size of the plate is a setting, and presets can depend on settings of the printer.
-            if kind == .printer { Task { await self.perform { try await self.reloadPrinter() } } }
+            if kind == .printer { Task { await self.perform { try await self.reloadPrinter(); try await self.reloadModels() } } }
         }
     }
 
@@ -194,7 +207,9 @@ final class Workspace {
 
     private func reloadPrinter() async throws {
         for kind in PresetKind.allCases { presets[kind] = try await engine.presets(kind) }
+        let middle = plateBox.center
         plate = try await engine.plate()
+        try await moveModels(by: plateBox.center - middle)
         plateGeometry = Graphics.shared.flatMap { PlateGeometry(plate: plate, device: $0.device) }
         if models.isEmpty { updateFocus() }
     }
@@ -309,6 +324,7 @@ final class Workspace {
             }
             try await reloadModels()
             try await spread(models.filter { !known.contains($0.id) })
+            await offerSettings(of: file)
         } catch {
             // Nothing may stay in the engine that is not on the screen: it would be sliced too.
             for object in (try? await engine.objects(in: project)) ?? [] where !known.contains(object.id) {
@@ -318,6 +334,46 @@ final class Workspace {
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
+    }
+
+    /// The settings of a project replace everything a person has chosen, so they are only offered.
+    private func offerSettings(of file: URL) async {
+        do {
+            guard let saved = try await engine.fileSettings(file) else { return }
+            if saved.vendor == nil {
+                projectNotice = String(localized: "The settings of “\(file.lastPathComponent)” are for the printer “\(saved.printer)”, which this app does not know. Only its models were opened.")
+            } else {
+                offeredSettings.append(ProjectSettings(file: file, saved: saved))
+            }
+        } catch {
+            report(error)
+        }
+    }
+
+    /// Keeps the presets and settings as they are.
+    func declineSettings(of offer: ProjectSettings) { offeredSettings.removeAll { $0.id == offer.id } }
+
+    func useSettings(of offer: ProjectSettings) async {
+        declineSettings(of: offer)
+        // A change on its way would overwrite a setting of the project.
+        await settings.finishChanges()
+        await changeSelection { [self] in
+            let applied = try await engine.applyFileSettings(offer.file)
+            projectNotice = notice(about: applied)
+        }
+    }
+
+    /// nil when everything was taken over as it is in the file.
+    private func notice(about applied: AppliedFileSettings) -> String? {
+        var parts = ([applied.printer, applied.process] + applied.filaments).filter { $0.name != $0.preset }.map {
+            String(localized: "“\($0.name)” is not in this app. “\($0.preset)” is selected instead, with the settings that differ.")
+        }
+        if !applied.gcode.isEmpty {
+            let names = applied.gcode.map { settings.definitions[$0]?.label?.translated ?? $0 }.formatted(.list(type: .and))
+            parts.append(String(localized: "The project changes G-code that moves the printer: \(names). Check it before you print a file from someone else."))
+        }
+        parts += applied.warnings.map(\.text.translated)
+        return parts.isEmpty ? nil : Array(NSOrderedSet(array: parts)).compactMap { $0 as? String }.joined(separator: "\n\n")
     }
 
     func remove(_ id: ObjectID) async {
@@ -445,6 +501,18 @@ final class Workspace {
             revision += 1
         }
         try await reloadModels()
+    }
+
+    /// Another printer can have another plate. The models keep their places around its middle, also in the steps to undo.
+    private func moveModels(by shift: SIMD2<Double>) async throws {
+        guard shift != .zero else { return }
+        for object in try await engine.objects(in: project) {
+            var placement = object.placement
+            placement.position += SIMD3(shift, 0)
+            try await engine.placeObject(object.id, at: placement, in: project)
+        }
+        revision += 1
+        history.update { $0.map { item in var item = item; item.placement.position += SIMD3(shift, 0); return item } }
     }
 
     func center(_ model: Model) {

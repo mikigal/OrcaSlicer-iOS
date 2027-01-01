@@ -16,6 +16,12 @@ struct PlateHistory<State> {
         redoStates = []
     }
 
+    /// Changes what is remembered, for example because the plate is another one now.
+    mutating func update(_ change: (State) -> State) {
+        undoStates = undoStates.map(change)
+        redoStates = redoStates.map(change)
+    }
+
     /// The state to go back to. `current` is what redo brings back.
     mutating func undo(from current: State) -> State? {
         guard let state = undoStates.popLast() else { return nil }

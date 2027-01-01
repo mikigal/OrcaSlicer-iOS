@@ -245,6 +245,58 @@ struct WorkspaceTests {
         #expect(try Data(contentsOf: file).count > 0)
     }
 
+    // MARK: Settings of a project
+
+    @Test func theSettingsOfAProjectAreOnlyOffered() async throws {
+        let w = try await workspace()
+        let before = w.selection
+        await w.open([try model("mock-project.3mf"), try model("plate-40x30x4mm.obj")])
+        #expect(w.failure == nil && w.models.count == 2)
+        #expect(w.selection == before && w.settings.changeCount == 0 && w.projectNotice == nil)
+        let offer = try #require(w.offeredSettings.first)
+        #expect(w.offeredSettings.count == 1 && offer.name == "mock-project.3mf")
+        #expect(offer.saved.printer == "Bambu Lab A1 mini 0.4 nozzle")
+        w.declineSettings(of: offer)
+        #expect(w.offeredSettings.isEmpty && w.selection == before)
+    }
+
+    @Test func theSettingsOfAProjectReplaceTheOwnOnes() async throws {
+        let w = try await workspace()
+        await w.settings.change(.init(kind: .process, key: "top_shell_layers", index: 0), to: "9")
+        await w.open([try model("mock-project.3mf")])
+        w.slice()
+        await w.finishSlicing()
+        #expect(!w.isOutdated)
+        await w.useSettings(of: try #require(w.offeredSettings.first))
+        #expect(w.failure == nil && w.offeredSettings.isEmpty)
+        #expect(w.selection.printer == "Bambu Lab A1 mini 0.4 nozzle" && w.selection.process == "0.12mm Fine @BBL A1M")
+        #expect(w.selection.filaments == ["Bambu PETG HF @BBL A1M"] && w.plate.type == "Textured PEI Plate")
+        #expect(w.settings.presets[.process]?.values["wall_loops"] == .text("5"))
+        #expect(w.settings.changeCount == 2)
+        #expect(w.isOutdated)
+        // It comes from someone else and moves the printer.
+        #expect(w.projectNotice?.contains("End G-code") == true, "\(w.projectNotice ?? "nil")")
+    }
+
+    /// The plate of an X1 Carbon is 256 mm wide, that of an A1 mini 180 mm.
+    @Test func modelsStayAroundTheMiddleOfAnotherPlate() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        func x() throws -> Double { try #require(w.models.first).object.placement.position.x }
+        var p = try #require(w.models.first).object.placement
+        p.position.x = 148
+        w.place(w.models[0].id, at: p)
+        await w.finishPlacing()
+        await w.select(.printer, "Bambu Lab A1 mini 0.4 nozzle")
+        #expect(try x() == 110)
+        // Undo knows the plate has changed.
+        await w.undo()
+        #expect(try x() == 90)
+        await w.redo()
+        #expect(try x() == 110)
+        #expect(w.failure == nil)
+    }
+
     /// The mock names the pictures a real file would have.
     @Test func filesHaveAPictureOfThePlate() async throws {
         let w = try await workspace()
