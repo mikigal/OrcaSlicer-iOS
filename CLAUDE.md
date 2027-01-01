@@ -100,6 +100,7 @@ ios/scripts/app/test.sh --quick                   # unit tests; run before every
 ios/scripts/app/test.sh                           # unit and UI tests
 ios/scripts/app/screenshots.sh                    # UI tests on both simulators, screenshots in ios/build/Screenshots; about 8 minutes
 ios/scripts/app/sim.sh open                       # show the project simulator in Simulator.app
+ios/scripts/app/benchmark-device.sh               # preview speed and memory on a real iPhone; needs its owner's approval, see the script
 ios/scripts/app/extract_settings.py --check       # which settings are on which page, and which are missing; run after an upgrade
 ```
 
