@@ -180,6 +180,39 @@ public actor MockEngine: SlicerEngine {
         return names[slot]
     }
 
+    // MARK: Settings of a 3MF project
+
+    public func fileSettings(_ url: URL) throws(EngineError) -> FileSettings? {
+        guard let saved = try MockProjectFile.read(url) else { return nil }
+        let vendor = fixture.printers.first { $0.name == saved.printer }?.vendor
+        let json: [String: Any] = [
+            "printer": saved.printer, "process": saved.process, "filaments": saved.filaments,
+            "vendor": vendor ?? NSNull(), "installed": vendor.map(installedVendors.contains) ?? false,
+        ]
+        return try ContractJSON.decode(FileSettings?.self, from: ContractJSON.encode(json), function: "sc_file_settings_json")
+    }
+
+    public func applyFileSettings(_ url: URL) throws(EngineError) -> AppliedFileSettings {
+        guard let saved = try MockProjectFile.read(url) else {
+            throw EngineError(.unsupported, "This file has no settings that this app can take over.")
+        }
+        guard let printer = fixture.printers.first(where: { $0.name == saved.printer }) else {
+            throw EngineError(.presetError, "This app does not know the printer \"\(saved.printer)\".")
+        }
+        installedVendors.insert(printer.vendor)
+        selected = .init(printer: saved.printer, process: saved.process, filaments: saved.filaments)
+        settings.allChanges = saved.changes
+        plates[saved.printer]?.type = saved.plateType
+
+        func match(_ name: String) -> [String: Any] { ["name": name, "preset": name] }
+        let changed = Set(saved.changes.values.flatMap { $0.values.flatMap(\.keys) })
+        let json: [String: Any] = [
+            "printer": match(saved.printer), "process": match(saved.process), "filaments": saved.filaments.map(match),
+            "gcode": changed.filter { $0.hasSuffix("_gcode") }.sorted(), "warnings": [] as [Any],
+        ]
+        return try ContractJSON.decode(AppliedFileSettings.self, from: ContractJSON.encode(json), function: "sc_file_settings_apply")
+    }
+
     // MARK: Projects
 
     public func createProject() throws(EngineError) -> ProjectID {
@@ -237,14 +270,14 @@ public actor MockEngine: SlicerEngine {
         return ObjectMesh(positions: positions, indices: target.indices)
     }
 
-    /// Not a real 3MF file, only something to share: other apps cannot open it.
+    /// Not a real 3MF file, only something to share: other apps cannot open it, and the mock reads only its settings.
     public func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError) {
         let names = try objectsOf(project).map(\.name)
         let picture = draw([MockPicture(width: 512, height: 512)], with: pictures).isEmpty ? "none" : "Metadata/plate_1.png"
-        let text = "Written by MockEngine, not a 3MF file.\nPrinter: \(selected.printer)\nObjects: \(names.joined(separator: ", "))\n"
-            + "Picture: \(picture)\n"
+        let file = MockProjectFile(printer: selected.printer, process: selected.process, filaments: selected.filaments,
+                                   plateType: try plate().type, changes: settings.allChanges, objects: names, picture: picture)
         do {
-            try Data(text.utf8).write(to: url, options: .atomic)
+            try file.data().write(to: url, options: .atomic)
         } catch {
             throw EngineError(.fileError, "The project could not be written.")
         }
@@ -431,6 +464,38 @@ public actor MockEngine: SlicerEngine {
         let total = Int(seconds.rounded())
         let h = total / 3600, m = total % 3600 / 60, s = total % 60
         return h > 0 ? "\(h)h\(m)m\(s)s" : (m > 0 ? "\(m)m\(s)s" : "\(s)s")
+    }
+}
+
+/// What MockEngine writes in place of a 3MF project.
+private struct MockProjectFile: Codable {
+    private static let title = "Written by MockEngine, not a 3MF file.\n"
+
+    let printer: String
+    let process: String
+    let filaments: [String]
+    let plateType: String
+    let changes: MockSettings.Changes
+    let objects: [String]
+    let picture: String
+
+    func data() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return Data(Self.title.utf8) + (try encoder.encode(self))
+    }
+
+    /// Nil when the file has no settings. The mock cannot read real 3MF files, so it finds none in them.
+    static func read(_ url: URL) throws(EngineError) -> MockProjectFile? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            throw EngineError(.fileError, "\(url.lastPathComponent) cannot be read.")
+        }
+        guard url.pathExtension.lowercased() == "3mf", !data.starts(with: Data("PK".utf8)) else { return nil }
+        guard data.starts(with: Data(title.utf8)),
+              let file = try? JSONDecoder().decode(Self.self, from: data.dropFirst(title.utf8.count)) else {
+            throw EngineError(.fileError, "This is not a 3MF file, or it is damaged.")
+        }
+        return file
     }
 }
 

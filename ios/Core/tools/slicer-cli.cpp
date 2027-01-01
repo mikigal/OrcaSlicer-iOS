@@ -13,7 +13,11 @@
 #include <vector>
 
 static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --vendor ID --printer NAME [options] MODEL...
+       slicer-cli --resources DIR --data DIR --settings-from FILE [options] MODEL...
 
+  --settings-from FILE
+                    select the presets, changed settings and plate type of a 3MF project; the other
+                    options come on top. Its models are only used when it is a MODEL too.
   --process NAME    process preset; the printer's default when left out
   --filament NAME   filament preset; repeat it for more slots
   --output FILE     where to write the G-code
@@ -144,7 +148,7 @@ struct Progress
 
 int main(int argc, char **argv)
 {
-    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf;
+    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, settings_from;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
     for (int i = 1; i < argc; ++i) {
@@ -173,6 +177,7 @@ int main(int argc, char **argv)
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
         else if (option == "--export-3mf") export_3mf = value;
+        else if (option == "--settings-from") settings_from = value;
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
@@ -181,7 +186,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    if (resources.empty() || data.empty() || vendor.empty() || printer.empty() || (models.empty() && list.empty())) {
+    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && list.empty())) {
         std::fputs(USAGE, stderr);
         return 2;
     }
@@ -203,11 +208,17 @@ int main(int argc, char **argv)
     const size_t      entry     = vendors.find("\"id\":\"" + vendor + "\"");
     const bool        installed = entry != std::string::npos && vendors.compare(vendors.find("\"installed\":", entry), 16, "\"installed\":true") == 0;
     const auto        install   = Clock::now();
-    if (!installed)
+    if (!installed && !vendor.empty())
         check(sc_vendor_install(engine, vendor.c_str(), &error), error, "Installing presets");
     const double install_time = seconds(install);
 
-    check(sc_preset_select(engine, SC_PRESET_PRINTER, 0, printer.c_str(), &error), error, "Selecting the printer");
+    if (!settings_from.empty()) {
+        const auto take_over = Clock::now();
+        check(sc_file_settings_apply(engine, settings_from.c_str(), &json, &error), error, "Reading the settings of the project");
+        std::fprintf(stderr, "Settings, %.2f s: %s\n", seconds(take_over), take(json).c_str());
+    }
+    if (!printer.empty())
+        check(sc_preset_select(engine, SC_PRESET_PRINTER, 0, printer.c_str(), &error), error, "Selecting the printer");
     if (!process.empty())
         check(sc_preset_select(engine, SC_PRESET_PROCESS, 0, process.c_str(), &error), error, "Selecting the process");
     for (size_t slot = 0; slot < filaments.size(); ++slot)

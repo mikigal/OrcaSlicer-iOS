@@ -16,11 +16,6 @@ static sc_status save(Project &project, const fs::path &path)
     return sc_project_export_3mf(project.handle, path.c_str(), nullptr, project.engine.error.out());
 }
 
-static json saved_settings(const fs::path &path)
-{
-    return json::parse(read_zip_entry(path, "Metadata/project_settings.config"));
-}
-
 TEST_CASE("A saved project holds the presets and their changes", "[3mf]")
 {
     Engine engine;

@@ -72,6 +72,10 @@ import Testing
         try await checkProjectExportRules(engine())
     }
 
+    @Test func takingOverFileSettingsFollowsTheContract() async throws {
+        try await checkFileSettingsRules(engine())
+    }
+
     @Test func picturesFollowTheContract() async throws {
         try await checkPictureRules(engine())
     }

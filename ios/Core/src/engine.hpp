@@ -11,6 +11,7 @@
 #include <atomic>
 #include <map>
 #include <string>
+#include <vector>
 
 struct sc_engine
 {
@@ -32,8 +33,31 @@ namespace core {
 Slic3r::PresetCollection &collection(sc_engine &engine, sc_preset_kind kind);
 void                      require_printer(const sc_engine &engine);
 
+// Whether the preset can be offered to a person.
+bool is_usable(const Slic3r::Preset &preset, sc_preset_kind kind);
+
+// Copies a vendor's presets from the resources and loads them. Pointers to presets are invalid afterwards.
+void install_vendor(sc_engine &engine, const std::string &id);
+
+// The vendor in the resources folder, installed or not, that has one of these printers or this model. Empty when none has.
+std::string vendor_of_printer(const sc_engine &engine, const std::vector<std::string> &printers, const std::string &model);
+bool        is_installed(const sc_engine &engine, const std::string &vendor_id);
+
+// Everything that is selected at once, and the changes that replace the current ones. The presets must exist.
+struct Selection
+{
+    std::string                printer, process;
+    std::vector<std::string>   filaments;
+    decltype(sc_engine::changes) changes;
+    Slic3r::DynamicPrintConfig project; // colours, purge volumes and plate type
+};
+void select(sc_engine &engine, Selection &&selection);
+
 // Call after the printer or its settings changed.
 void update_plate_type(sc_engine &engine);
+
+// Whether there are kinds of plates to choose from for the selected printer.
+bool has_plate_types(sc_engine &engine);
 
 // The settings a slice runs with. Same steps as Plater::priv::update_background_process() in the desktop app.
 Slic3r::DynamicPrintConfig slicing_config(sc_engine &engine);

@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 6)
+        #expect(SC_CONTRACT_VERSION == 7)
     }
 
     @Test func statusesMapBothWays() {
@@ -63,6 +63,19 @@ struct ContractTests {
 
     @Test func selectionDecodes() throws {
         #expect(try sample(PresetSelection.self, "selection.json").filaments == ["Bambu PLA Basic @BBL X1C"])
+    }
+
+    @Test func fileSettingsDecode() throws {
+        let settings = try #require(try sample(FileSettings?.self, "file-settings.json"))
+        #expect(settings.printer == "My X1C" && settings.vendor == "BBL" && settings.installed)
+        #expect(try ContractJSON.decode(FileSettings?.self, from: "null", function: "test") == nil)
+        let unknown = #"{"printer": "P", "process": "", "filaments": [], "vendor": null, "installed": false}"#
+        #expect(try ContractJSON.decode(FileSettings?.self, from: unknown, function: "test")?.vendor == nil)
+
+        let applied = try sample(AppliedFileSettings.self, "file-settings-applied.json")
+        #expect(applied.printer.name == "My X1C" && applied.printer.preset == "Bambu Lab X1 Carbon 0.4 nozzle")
+        #expect(applied.filaments.count == 1 && applied.gcode == ["machine_start_gcode"])
+        #expect(applied.warnings.map(\.setting) == ["post_process", nil])
     }
 
     @Test func settingDefinitionsDecode() throws {

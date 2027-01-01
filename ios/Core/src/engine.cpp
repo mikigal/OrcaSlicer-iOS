@@ -17,6 +17,8 @@ namespace fs = boost::filesystem;
 using core::collection;
 using core::Error;
 using core::guard;
+using core::is_installed;
+using core::is_usable;
 using core::require;
 using core::require_printer;
 using nlohmann::json;
@@ -72,9 +74,53 @@ static void copy_vendor(const sc_engine &engine, const std::string &id)
     cleanup();
 }
 
-static bool is_installed(const sc_engine &engine, const std::string &vendor_id)
+bool core::is_installed(const sc_engine &engine, const std::string &vendor_id)
 {
     return fs::exists(engine.system_dir / (vendor_id + ".json"));
+}
+
+void core::install_vendor(sc_engine &engine, const std::string &id)
+{
+    // Other vendors' filaments inherit from the shared library.
+    const std::string library = PresetBundle::ORCA_FILAMENT_LIBRARY;
+    if (id != library && !is_installed(engine, library))
+        copy_vendor(engine, library);
+    copy_vendor(engine, id);
+
+    // Loading resets the selection, so take the names along.
+    engine.presets.export_selections(engine.app_config);
+    load_presets(engine);
+    apply_changes(engine);
+    if (engine.presets.vendors.count(id) == 0)
+        throw Error(SC_PRESET_ERROR, engine.load_errors.empty() ? "These presets could not be read." : engine.load_errors);
+}
+
+// Calls `visit` with the ID and the profile of each vendor in the resources folder.
+template<class Visit> static void each_vendor(const sc_engine &engine, Visit &&visit)
+{
+    for (const fs::directory_entry &entry : fs::directory_iterator(engine.resources_dir / "profiles")) {
+        if (entry.path().extension() != ".json")
+            continue;
+        boost::nowide::ifstream file(entry.path().string());
+        const json              profile = json::parse(file, nullptr, false);
+        // The folder also holds the filament library and other lists, which have no printers.
+        if (profile.is_object() && !profile.value("machine_model_list", json::array()).empty())
+            visit(entry.path().stem().string(), profile);
+    }
+}
+
+std::string core::vendor_of_printer(const sc_engine &engine, const std::vector<std::string> &printers, const std::string &model)
+{
+    std::string by_name, by_model;
+    each_vendor(engine, [&](const std::string &id, const json &profile) {
+        for (const json &item : profile.value("machine_list", json::array()))
+            if (std::find(printers.begin(), printers.end(), item.value("name", "")) != printers.end())
+                by_name = id;
+        for (const json &item : profile["machine_model_list"])
+            if (!model.empty() && item.value("name", "") == model)
+                by_model = id;
+    });
+    return by_name.empty() ? by_model : by_name;
 }
 
 // --- Selection -------------------------------------------------------------------------------------------------------
@@ -89,7 +135,7 @@ PresetCollection &core::collection(sc_engine &engine, sc_preset_kind kind)
     throw Error(SC_INVALID_ARGUMENT, "Unknown kind of preset.");
 }
 
-static bool is_usable(const Preset &preset, sc_preset_kind kind)
+bool core::is_usable(const Preset &preset, sc_preset_kind kind)
 {
     return !preset.is_default && !preset.is_external && (kind != SC_PRESET_PRINTER || preset.printer_technology() == ptFFF);
 }
@@ -132,6 +178,11 @@ static std::vector<BedType> selectable_plate_types(PresetBundle &presets)
             types.push_back(BedType(def.enum_keys_map->at(def.enum_values[i])));
     }
     return types;
+}
+
+bool core::has_plate_types(sc_engine &engine)
+{
+    return !selectable_plate_types(engine.presets).empty();
 }
 
 void core::update_plate_type(sc_engine &engine)
@@ -217,6 +268,27 @@ static void select_process(sc_engine &engine, const std::string &name)
     engine.presets.update_compatible(PresetSelectCompatibleType::Never, PresetSelectCompatibleType::OnlyIfWasCompatible);
 }
 
+void core::select(sc_engine &engine, Selection &&selection)
+{
+    PresetBundle &presets = engine.presets;
+    select_printer(engine, selection.printer);
+    for (const std::string &filament : selection.filaments)
+        install_filament(engine, find_preset(engine, SC_PRESET_FILAMENT, filament));
+    presets.filament_presets = selection.filaments;
+    presets.filaments.select_preset_by_name(selection.filaments.front(), true); // as in select_filament()
+    presets.prints.select_preset_by_name(selection.process, true);
+
+    engine.changes = std::move(selection.changes);
+    apply_changes(engine);
+    presets.project_config.apply(selection.project);
+    presets.update_multi_material_filament_presets(); // a changed printer can need more filaments
+    presets.update_compatible(PresetSelectCompatibleType::Never);
+    sync_filament_lists(presets);
+
+    engine.plate_types[selection.printer] = selection.project.opt_enum<BedType>("curr_bed_type");
+    update_plate_type(engine);
+}
+
 void core::require_printer(const sc_engine &engine)
 {
     if (engine.presets.printers.get_edited_preset().is_default)
@@ -295,21 +367,13 @@ sc_status sc_vendors_json(sc_engine *engine, char **out, sc_error *error)
     return guard(error, SC_PRESET_ERROR, [&] {
         require(__func__, engine, out);
         json vendors = json::array();
-        for (const fs::directory_entry &entry : fs::directory_iterator(engine->resources_dir / "profiles")) {
-            if (entry.path().extension() != ".json")
-                continue;
-            boost::nowide::ifstream file(entry.path().string());
-            const json              profile = json::parse(file, nullptr, false);
-            // The folder also holds the filament library and other lists, which have no printers.
-            if (!profile.is_object() || profile.value("machine_model_list", json::array()).empty())
-                continue;
-            const std::string id        = entry.path().stem().string();
-            const bool        installed = is_installed(*engine, id);
-            json              vendor    = {{"id", id}, {"name", profile.value("name", id)}, {"installed", installed}};
+        each_vendor(*engine, [&](const std::string &id, const json &profile) {
+            const bool installed = is_installed(*engine, id);
+            json       vendor    = {{"id", id}, {"name", profile.value("name", id)}, {"installed", installed}};
             if (installed && engine->presets.vendors.count(id) == 0)
                 vendor["error"] = engine->load_errors.empty() ? "These presets could not be read." : engine->load_errors;
             vendors.push_back(std::move(vendor));
-        }
+        });
         std::sort(vendors.begin(), vendors.end(), [](const json &a, const json &b) { return a["id"] < b["id"]; });
         *out = core::to_c_json(vendors);
     });
@@ -322,19 +386,7 @@ sc_status sc_vendor_install(sc_engine *engine, const char *vendor_id, sc_error *
         const std::string id = vendor_id;
         if (id.empty() || id.find('/') != std::string::npos || !fs::exists(engine->resources_dir / "profiles" / (id + ".json")))
             throw Error(SC_PRESET_ERROR, "There are no presets for the vendor \"" + id + "\".");
-
-        // Other vendors' filaments inherit from the shared library.
-        const std::string library = PresetBundle::ORCA_FILAMENT_LIBRARY;
-        if (id != library && !is_installed(*engine, library))
-            copy_vendor(*engine, library);
-        copy_vendor(*engine, id);
-
-        // Loading resets the selection, so take the names along.
-        engine->presets.export_selections(engine->app_config);
-        load_presets(*engine);
-        core::apply_changes(*engine);
-        if (engine->presets.vendors.count(id) == 0)
-            throw Error(SC_PRESET_ERROR, engine->load_errors.empty() ? "These presets could not be read." : engine->load_errors);
+        core::install_vendor(*engine, id);
     });
 }
 

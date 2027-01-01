@@ -1,0 +1,6 @@
+{"printer": {"name": "My X1C", "preset": "Bambu Lab X1 Carbon 0.4 nozzle"},
+ "process": {"name": "0.20mm Standard @BBL X1C", "preset": "0.20mm Standard @BBL X1C"},
+ "filaments": [{"name": "Bambu PLA Basic @BBL X1C", "preset": "Bambu PLA Basic @BBL X1C"}],
+ "gcode": ["machine_start_gcode"],
+ "warnings": [{"text": "The project has scripts or plugins. They do not run on this device.", "setting": "post_process"},
+              {"text": "The project changes the setting \"new\", which this app does not have.", "setting": null}]}

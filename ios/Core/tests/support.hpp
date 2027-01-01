@@ -106,3 +106,7 @@ std::string used_setting(const std::string &gcode, const std::string &key);
 
 std::string read_file(const boost::filesystem::path &path);
 std::string read_zip_entry(const boost::filesystem::path &archive, const std::string &entry);
+void        write_zip_entry(const boost::filesystem::path &archive, const std::string &entry, const std::string &text);
+
+// The settings in a 3MF project.
+nlohmann::json saved_settings(const boost::filesystem::path &project);

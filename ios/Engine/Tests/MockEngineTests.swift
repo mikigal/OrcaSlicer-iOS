@@ -127,6 +127,26 @@ struct MockEngineTests {
         try await checkProjectExportRules(MockEngine(behavior: .instant))
     }
 
+    @Test func takingOverFileSettingsFollowsTheContract() async throws {
+        try await checkFileSettingsRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func fileSettingsInstallTheVendor() async throws {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = try MockEngine(behavior: .instant)
+        try await first.installVendor(id: "Prusa")
+        try await first.selectPreset(.printer, slot: 0, name: "Prusa MK4 0.4 nozzle")
+        try await first.exportProject(first.createProject(), to: url)
+
+        let second = try MockEngine(behavior: .instant)
+        let settings = try #require(try await second.fileSettings(url))
+        #expect(settings.vendor == "Prusa" && !settings.installed)
+        try await second.applyFileSettings(url)
+        #expect(try await second.selection() == first.selection())
+        #expect(try await second.vendors().contains { $0.id == "Prusa" && $0.installed })
+    }
+
     @Test func picturesFollowTheContract() async throws {
         try await checkPictureRules(MockEngine(behavior: .instant))
     }

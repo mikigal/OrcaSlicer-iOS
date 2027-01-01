@@ -90,6 +90,24 @@ struct MockSettings {
         }
     }
 
+    /// By kind and preset.
+    typealias Changes = [String: [String: [String: SettingValue]]]
+
+    var allChanges: Changes {
+        get {
+            changes.reduce(into: [:]) { all, item in
+                if !item.value.isEmpty { all[item.key.kind.contractName, default: [:]][item.key.name] = item.value }
+            }
+        }
+        set {
+            changes = [:]
+            for (kind, presets) in newValue {
+                guard let kind = PresetKind(contractName: kind) else { continue }
+                for (name, values) in presets { changes[PresetID(kind: kind, name: name)] = values }
+            }
+        }
+    }
+
     /// Presets lose their changes when they are no longer selected.
     mutating func keepChanges(of selection: [PresetKind: [String]]) {
         changes = changes.filter { selection[$0.key.kind]?.contains($0.key.name) == true }

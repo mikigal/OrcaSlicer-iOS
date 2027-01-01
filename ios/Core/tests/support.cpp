@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -36,6 +37,20 @@ std::string read_zip_entry(const fs::path &archive, const std::string &entry)
     INFO(entry);
     REQUIRE(::pclose(unzip) == 0);
     return text;
+}
+
+void write_zip_entry(const fs::path &archive, const std::string &entry, const std::string &text)
+{
+    const TempFolder folder;
+    fs::create_directories((folder.path / entry).parent_path());
+    std::ofstream((folder.path / entry).string(), std::ios::binary) << text;
+    const std::string command = "cd '" + folder.path.string() + "' && /usr/bin/zip -q '" + archive.string() + "' '" + entry + "'";
+    REQUIRE(std::system(command.c_str()) == 0);
+}
+
+nlohmann::json saved_settings(const fs::path &project)
+{
+    return nlohmann::json::parse(read_zip_entry(project, "Metadata/project_settings.config"));
 }
 
 TempFolder::TempFolder() : path(fs::temp_directory_path() / fs::unique_path("slicer-core-%%%%%%%%"))

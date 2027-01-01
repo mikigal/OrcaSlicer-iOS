@@ -54,6 +54,41 @@ public struct PresetSelection: Decodable, Sendable, Equatable {
     public let filaments: [String]
 }
 
+/// `sc_file_settings_json`: what a 3MF project was saved with, by the names in the file.
+public struct FileSettings: Decodable, Sendable, Equatable {
+    public let printer: String
+    public let process: String
+    public let filaments: [String]
+    /// Has the presets of this printer. Nil when this app does not know the printer.
+    public let vendor: String?
+    /// Whether the presets of the vendor are installed. Applying the settings installs them.
+    public let installed: Bool
+}
+
+/// `sc_file_settings_apply`: what became of the settings of a 3MF project.
+public struct AppliedFileSettings: Decodable, Sendable, Equatable {
+    public struct Match: Decodable, Sendable, Equatable {
+        /// In the file.
+        public let name: String
+        /// The selected one. Differs when a person made the preset in the file: then it is the one that preset is based on, or
+        /// a similar one, and the differences are changed settings.
+        public let preset: String
+    }
+
+    public struct Warning: Decodable, Sendable, Equatable {
+        public let text: String
+        public let setting: String?
+    }
+
+    public let printer: Match
+    public let process: Match
+    public let filaments: [Match]
+    /// Keys of changed settings with G-code. It moves the printer, so tell the user when the file comes from someone else.
+    public let gcode: [String]
+    /// What could not be taken over.
+    public let warnings: [Warning]
+}
+
 public struct PlatePoint: Sendable, Equatable {
     public let x: Double
     public let y: Double

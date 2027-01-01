@@ -121,6 +121,22 @@ public actor LiveEngine: SlicerEngine {
         try check { sc_setting_reset(engine, kind.cValue, slot, key, $0) }
     }
 
+    // MARK: Settings of a 3MF project
+
+    public func fileSettings(_ url: URL) throws(EngineError) -> FileSettings? {
+        let engine = try engine()
+        return try decode(FileSettings?.self, "sc_file_settings_json") {
+            sc_file_settings_json(engine, url.path(percentEncoded: false), $0, $1)
+        }
+    }
+
+    public func applyFileSettings(_ url: URL) throws(EngineError) -> AppliedFileSettings {
+        let engine = try engine()
+        return try decode(AppliedFileSettings.self, "sc_file_settings_apply") {
+            sc_file_settings_apply(engine, url.path(percentEncoded: false), $0, $1)
+        }
+    }
+
     // MARK: Projects
 
     public func createProject() throws(EngineError) -> ProjectID {

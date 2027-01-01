@@ -317,6 +317,43 @@ void core::apply_changes(sc_engine &engine)
     update_plate_type(engine);
 }
 
+// The engine writes the sizes into a file with other spaces than they have in the preset.
+static bool same_pictures(const std::string &a, const std::string &b)
+{
+    return GCodeThumbnails::make_and_check_thumbnail_list(a).first == GCodeThumbnails::make_and_check_thumbnail_list(b).first;
+}
+
+DynamicPrintConfig core::find_changes(sc_preset_kind kind, const DynamicPrintConfig &stored, const DynamicPrintConfig &read,
+                                      std::vector<Error> &refused)
+{
+    DynamicPrintConfig changes;
+    for (const std::string &key : setting_keys(kind)) {
+        const ConfigOption *old = stored.option(key), *found = read.option(key);
+        if (old == nullptr || found == nullptr || *old == *found)
+            continue;
+        const ConfigOptionDef &def = *print_config_def.get(key);
+        try {
+            OptionPtr value(found->clone());
+            if (list_scope(def) != nullptr) { // the length says how many extruders there are
+                auto        &list   = static_cast<ConfigOptionVectorBase &>(*value);
+                const size_t length = static_cast<const ConfigOptionVectorBase *>(old)->size();
+                if (list.empty() && length > 0)
+                    continue;
+                list.resize(length, found);
+            }
+            value = parse(def, *old, to_json(*value));
+            if (to_json(*value) == to_json(*old))
+                continue;
+            if (key == "thumbnails" && same_pictures(stored.opt_string(key), read.opt_string(key)))
+                continue;
+            changes.set_key_value(key, value.release());
+        } catch (const Error &error) {
+            refused.push_back(error);
+        }
+    }
+    return changes;
+}
+
 core::ChangedFilaments::ChangedFilaments(sc_engine &engine)
 {
     const std::string edited = engine.presets.filaments.get_edited_preset().name;

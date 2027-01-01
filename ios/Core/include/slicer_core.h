@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 6
+#define SC_CONTRACT_VERSION 7
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -163,6 +163,34 @@ sc_status sc_setting_set(sc_engine *engine, sc_preset_kind kind, int32_t slot, c
 // Goes back to the value stored in the preset. With a NULL `key`, all settings of the preset do.
 sc_status sc_setting_reset(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *key, sc_error *error);
 
+// --- Settings of a 3MF project ---------------------------------------------------------------------------------------
+
+// The presets a 3MF project was saved with, by the names in the file. Changes nothing, and is fast for large models too:
+// {"printer": "My X1C", "process": "0.20mm Standard @BBL X1C", "filaments": ["Bambu PLA Basic @BBL X1C"],
+//  "vendor": "BBL", "installed": true}
+// "vendor" has the presets of this printer, and is null when this app does not know the printer.
+// The document is `null` when there are no settings to take over: another type of file, a model without settings, or a
+// project of PrusaSlicer.
+sc_status sc_file_settings_json(sc_engine *engine, const char *path, char **json, sc_error *error);
+
+// Selects the printer, process and filaments of a 3MF project with their changed settings, the plate type and the colours.
+// They replace the selection and all changes made before. The vendor of the printer is installed when it is missing.
+// Nothing else is taken from the file: add its objects with sc_project_add_file().
+//
+// {"printer": {"name": "My X1C", "preset": "Bambu Lab X1 Carbon 0.4 nozzle"}, "process": {...}, "filaments": [{...}],
+//  "gcode": ["machine_start_gcode"], "warnings": [{"text": "...", "setting": "post_process"}]}
+// "name" is the preset in the file and "preset" the selected one. They differ when a person made the preset: the one it is
+// based on is selected, and what was different about it counts as changed settings. When that one is unknown too, a similar
+// preset is, with every value of the file.
+// "gcode" lists the changed settings with G-code. It moves the printer, so tell the user when it comes from someone else.
+// "warnings" say what could not be taken over. "setting" can be null.
+//
+// As in the desktop app, a setting the file does not mark as changed gets its value from the preset of this app, which can
+// be newer. Addresses and passwords of printers are never read.
+// On failure the selection and its changes stay as they were: SC_UNSUPPORTED when the file has no settings to take over,
+// SC_PRESET_ERROR when this app does not know the printer.
+sc_status sc_file_settings_apply(sc_engine *engine, const char *path, char **json, sc_error *error);
+
 // --- Project ---------------------------------------------------------------------------------------------------------
 
 // Models on one plate. Slicing uses the engine's selected presets.
@@ -172,7 +200,8 @@ sc_status sc_project_create(sc_engine *engine, sc_project **project, sc_error *e
 void      sc_project_destroy(sc_project *project);
 
 // Adds the objects of an STL, OBJ, 3MF or STEP file and puts them together in the middle of the plate.
-// Only geometry is read for now: settings stored in a 3MF file are ignored.
+// Only geometry is read: sc_file_settings_apply() takes over the presets and settings of a 3MF project. Settings of single
+// objects, painting, and the filament each object is printed with are not read yet.
 sc_status sc_project_add_file(sc_project *project, const char *path, sc_error *error);
 
 // [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
@@ -218,8 +247,8 @@ typedef struct sc_picture_source {
 // plate type. Desktop OrcaSlicer opens it with the same settings. `path` should end in ".3mf". An existing file is only
 // replaced when the new one is complete.
 // The picture has 512 x 512 pixels; the core makes the smaller one itself.
-// Addresses and passwords of printers and the folders the models came from are left out. sc_project_add_file() reads only
-// the objects of such a file, not its settings or where the objects stood.
+// Addresses and passwords of printers and the folders the models came from are left out. To open such a file again, call
+// sc_file_settings_apply() and then sc_project_add_file(), which puts the objects in the middle of the plate.
 sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error);
 
 // Triangles of one object as it stands on the plate (first instance), for display.

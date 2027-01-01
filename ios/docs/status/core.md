@@ -11,7 +11,8 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - Remembering the selected presets between launches, which the app lane asked for
-- The app lane's wishes, in its order: reading the settings of a 3MF project, saving user presets, which settings are enabled (`ConfigManipulation`), more preview colours, load progress
+- What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
+- The app lane's wishes, in its order: saving user presets, which settings are enabled (`ConfigManipulation`), more preview colours, load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 - C0.4 on a real iPhone: postponed, the owner asked to slice in the simulator for now. Memory and time on a device are untested. The app lane has an iPhone 15 Pro set up for development and could measure it there.
 
@@ -32,6 +33,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 5**: saving the plate as a 3MF project. The desktop release slices such a project, with a tilted and scaled model, nine changed settings and another plate type, to exactly our toolpaths (`compare-desktop.sh`, case "project"). Opening one in the desktop app's window is not checked.
 - **The exit check of M1 passes** in the simulator: `compare-app.sh` runs your UI test with the real core, takes the file behind the share button and compares it with the macOS runner. Identical, 11,377 lines. It also compares a file you exported yourself: `compare-app.sh FILE.gcode MODEL`.
 - **Contract version 6**: pictures of the plate in G-code and 3MF files. Tested with the app's renderer in the simulator, wired up for the test only: a Prusa MK4 file has its four QOI pictures and one PNG, and the desktop release slices a project with a picture. Not checked: a picture on a printer's screen.
+- **Contract version 7**: taking over the printer, process, filaments, changed settings, plate type and colours of a 3MF project, with the desktop's own code. 10 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/FileSettingsRules.swift`). `compare-desktop.sh` takes the presets from the 3MF files of the desktop release now, and a project that our core opens again gives the desktop's toolpaths. It takes 0.12 s and 60 MB for a moment on the Mac; not measured on a phone. Not checked: projects saved in the desktop app's window, and files of Bambu Studio for a printer we know.
 
 ## Known problems
 
@@ -40,6 +42,19 @@ Developer: Mikołaj Gałązka
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**Contract version 7: the settings of a 3MF project**, in `LiveEngine` and `MockEngine`. To open a project:
+
+1. `fileSettings(url)` tells which printer, process and filaments it was saved with. It is nil for models without settings, so it can be called for every file. It changes nothing.
+2. If it is not nil, ask whether to take the settings over: they replace the selection and all changes the person made. The desktop app asks too.
+3. `applyFileSettings(url)`, then `addFile(url, to:)`. Read `selection()`, the settings and `plate()` again afterwards.
+
+- `installed == false` with a `vendor` means that the presets of this printer are installed on the way. Without a `vendor` this app does not know the printer, and `applyFileSettings` fails with `.presetError`. The objects can still be added.
+- The result has `warnings` to show, and `gcode`: keys of changed settings with G-code. It moves the printer, so please tell the person when this is not empty. The desktop app does.
+- `name` and `preset` differ when someone made their own preset in the desktop app. We select the preset it is based on, and the differences are ordinary changed settings.
+- Two slots with the same filament share their changes here. A project that changes them in different ways gets those of the first slot, and a warning.
+- Not read yet: the filament and settings of single objects, painting, places on the plate, several plates.
+- The mock reads only files it wrote itself, and only their settings. `addFile` still refuses 3MF there.
 
 **Contract version 6: pictures of the plate**, in `LiveEngine` and `MockEngine`. Your side is three small changes in `Workspace`. I tried them and took them out again:
 
@@ -57,13 +72,14 @@ private var pictureSource: PictureSource? {
 - The core asks when the slice starts, not when it writes the G-code. So the app is still in the foreground and has the GPU.
 - The view from the front is the only one needed now. Projects get 512 x 512, and the core makes the small one. G-code gets the sizes in the printer's setting "thumbnails".
 - **G-code for Bambu Lab's printers has no picture**, as in the desktop app. They read it from a sliced 3MF (`.gcode.3mf`), which comes with printing. That file will also need the whole plate from above, and the same view with each object in its own flat colour. Nothing to do yet.
+- The memory for a picture starts transparent, as the contract says. Until 1 January the core gave you white pixels.
 - A wrong value for "thumbnails" is refused with `.validationError` when it is set.
 - `compare-app.sh` ignores the pictures, so it still works for printers that have them.
 
 **Contract version 5: saving a 3MF project**: `exportProject(_:to:)` in `LiveEngine` and `MockEngine`.
 
 - It saves the objects as they stand, the presets with all changed settings, and the plate type. You choose the file name; it should end in ".3mf".
-- Opening such a file with `addFile` reads only the objects and puts them in the middle again. Reading the settings is M2.
+- Opening such a file with `addFile` reads only the objects and puts them in the middle again. For the settings see version 7.
 - The mock writes a short text, not a real 3MF.
 
 **Contract version 4: moving, rotating and scaling**, in `LiveEngine` and `MockEngine`:

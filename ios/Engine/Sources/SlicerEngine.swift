@@ -41,11 +41,26 @@ public protocol SlicerEngine: Actor {
     /// Goes back to the value stored in the preset, for all settings when `key` is nil.
     func resetSetting(_ key: String?, in kind: PresetKind, slot: Int) throws(EngineError)
 
+    // Settings of a 3MF project
+    /// The presets a 3MF project was saved with. Nil when it has none to take over: another type of file, a model without
+    /// settings, or a project of PrusaSlicer. Changes nothing, and is fast for large models too.
+    func fileSettings(_ url: URL) throws(EngineError) -> FileSettings?
+    /// Selects the printer, process and filaments of a 3MF project with their changed settings, the plate type and the
+    /// colours. They replace the selection and all changes, so read `selection()`, the settings and `plate()` again. The
+    /// printer's vendor is installed when it is missing. `addFile` adds the objects.
+    ///
+    /// Fails with `.unsupported` when `fileSettings` is nil, and with `.presetError` when this app does not know the printer.
+    /// The selection and its changes then stay as they were.
+    @discardableResult
+    func applyFileSettings(_ url: URL) throws(EngineError) -> AppliedFileSettings
+
     // Projects
     func createProject() throws(EngineError) -> ProjectID
     /// Unknown IDs are ignored.
     func destroyProject(_ project: ProjectID)
-    /// Adds the objects of an STL, OBJ, 3MF or STEP file, together in the middle of the plate.
+    /// Adds the objects of an STL, OBJ, 3MF or STEP file, together in the middle of the plate. Reads only geometry; see
+    /// `applyFileSettings` for the settings of a 3MF project. Settings of single objects, painting, and the filament each
+    /// object is printed with are not read yet.
     func addFile(_ url: URL, to project: ProjectID) throws(EngineError)
     func objects(in project: ProjectID) throws(EngineError) -> [ModelObject]
     /// Moves, rotates and scales an object. Change `ModelObject.placement` and keep the rest of it.
@@ -57,7 +72,7 @@ public protocol SlicerEngine: Actor {
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
     /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
-    /// existing file is only replaced when the new one is complete. `addFile` reads only the objects of such a file.
+    /// existing file is only replaced when the new one is complete. `applyFileSettings` and `addFile` open it again.
     ///
     /// `pictures` is asked for 512 x 512 pixels, before this returns.
     func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError)
