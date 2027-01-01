@@ -79,6 +79,7 @@ Core (needs Xcode and `brew install cmake ninja autoconf automake libtool`). Out
 ios/scripts/core/build-deps.sh                    # third-party libraries for macOS, simulator and device; about 25 minutes, once
 ios/scripts/core/test.sh                          # build for macOS and run the core's tests; run before every push
 ios/scripts/core/build.sh iphonesimulator iphoneos  # build for the other platforms; the first build takes about 10 minutes
+ios/scripts/core/compare-simulator.sh             # the same slices on the Mac and in the simulator must give the same G-code
 ```
 
 `slicer-cli` slices a model through the contract. Run it without arguments for help:

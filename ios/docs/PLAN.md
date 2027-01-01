@@ -261,9 +261,7 @@ Needed from the owner:
 
 | Question | Needed for |
 |---|---|
-| Which developer takes which lane? | M0 |
 | Which real iPhones and which Bambu Lab models can be used for tests? | C0.4, C0.5, A0.3 |
-| Is there a paid Apple Developer account? | TestFlight and entitlements |
 | App name and bundle identifier | M1, when the identifier is registered |
 | Should GitHub Actions be enabled for an iOS build, with upstream's workflows switched off? | after C0.2 |
 | Do both authors agree to add an App Store permission to the code in `ios/`? It covers only our own code, and it is easiest before outside contributions arrive. | M1 |

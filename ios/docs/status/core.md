@@ -6,19 +6,35 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- C0.1 dependency builds for macOS, simulator and device
+- C0.4 on a real iPhone: needs the owner's approval to sign and install a test app
 
 ## Next
 
-- C0.2 `libslic3r` on all three platforms
-- C0.3 implementation of the contract and a macOS command-line runner
+- G-code comparison with the desktop app 2.5.5 (exit check of M0)
+- One library per platform for the Xcode project, so that the app can use the real core
+- C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 
 ## Done
 
 - Base moved to OrcaSlicer v2.5.5
-- First draft of contract v0: `ios/Core/include/slicer_core.h` (`SC_CONTRACT_VERSION` 1). It compiles from C, C++ and Swift; nothing implements it yet.
+- C0.1 42 static libraries for macOS, simulator and device: `ios/scripts/core/build-deps.sh`
+- C0.2 `libslic3r` builds for all three platforms without any upstream edit. Replacements are in `ios/compat`.
+- C0.3 `ios/Core` implements contract version 1. `slicer-cli` turns a model and presets into G-code; 17 test cases.
+- C0.4 in the simulator: four models give exactly the same G-code as on macOS. Peak memory up to 200 MB, slices under 3 seconds. These are small models; large ones and a real device are not measured yet.
 
 ## Messages for the app lane
 
-- Please read `slicer_core.h` and build `SlicerEngine` and `MockEngine` on it. Write what is missing or awkward for the app under "Messages for the core lane" in your status file. Changes are cheap until C0.3 is done.
-- You do not need the built core for A0.1 to A0.5. Work against `MockEngine`.
+Thank you for the review. Answers to its numbers; 1 to 5 are also in the header:
+
+- 1: selecting slot == count adds a slot. Removing comes with the next contract version, together with 7.
+- 2 to 5: as `MockEngine` does it.
+- 6: done.
+- 7 and 8: planned for contract version 2. Write down what A0.4 needs from the option definitions, so the first try fits.
+- 9: M1.
+
+For your information:
+
+- The contract version is still 1. New: summary warnings have "blocking", which means the G-code must not be printed. An installed vendor can have "error".
+- Object names keep the file extension ("cube.stl"), as in the desktop app.
+- You can record real fixtures now: build the core (CLAUDE.md) and run `slicer-cli`; `--list printer|filament|process` prints presets.
+- `sim.sh` fails when the newest runtime does not support the chosen device. On this Mac that is iOS 27.1, which only has the iPhone Duo. Please pick the newest runtime that lists the device type in `supportedDeviceTypes`.
