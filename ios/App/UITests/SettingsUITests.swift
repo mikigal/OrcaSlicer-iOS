@@ -17,17 +17,38 @@ final class SettingsUITests: AppUITestCase {
         // Typing replaces the old value. The comma is what the number pad offers in many regions.
         field.typeText("0,3")
         XCTAssertEqual(field.value as? String, "0,3")
-        let name = element(AccessibilityID.Settings.name("layer_height"))
-        XCTAssertEqual(name.value as? String, "Changed")
         capture("settings-edited")
         element(AccessibilityID.Settings.keyboardDone).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, "0.3")
+        assertValue(field, "0.3")
+        let name = element(AccessibilityID.Settings.name("layer_height"))
+        assertValue(name, "Changed")
 
         name.tap()
         element(AccessibilityID.Settings.reset).tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, "0.2")
+        assertValue(field, "0.2")
+    }
+
+    func testAFilamentCanOverrideThePrinter() {
+        openPage("filament.setting-overrides")
+        let length = element(AccessibilityID.Settings.control("filament_retraction_length"))
+        XCTAssertFalse(length.exists)
+        element(AccessibilityID.Settings.override("filament_retraction_length")).switches.firstMatch.tap()
+        XCTAssertTrue(length.waitForExistence(timeout: 5))
+        capture("settings-override")
+    }
+
+    func testAllChangesCanBeReset() {
+        openPage("process.quality")
+        let precise = element(AccessibilityID.Settings.control("precise_outer_wall"))
+        precise.switches.firstMatch.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let reset = element(AccessibilityID.Settings.resetAll("process"))
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        capture("settings-changes")
+        reset.tap()
+        app.buttons["Reset Process"].tap()
+        XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
     }
 
     func testAWrongValueIsExplained() {
@@ -35,6 +56,7 @@ final class SettingsUITests: AppUITestCase {
         let field = element(AccessibilityID.Settings.control("layer_height"))
         field.tap()
         field.typeText("..")
+        element(AccessibilityID.Settings.keyboardDone).tap()
         assertVisible(AccessibilityID.Settings.problem("layer_height"))
         capture("settings-problem")
     }
@@ -62,6 +84,8 @@ final class SettingsUITests: AppUITestCase {
         capture("settings-gcode")
         openPage("printer.motion-ability", mode: "advanced")
         capture("settings-motion")
+        openPage("process.speed", mode: "advanced")
+        capture("settings-speed-two-nozzles")
         openPage("process.quality")
         element(AccessibilityID.Settings.name("layer_height")).tap()
         assertVisible(AccessibilityID.Settings.helpDone)

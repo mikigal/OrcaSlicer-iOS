@@ -40,8 +40,13 @@ public struct SettingDefinition: Decodable, Sendable, Equatable, Identifiable {
         case bool, int, float, percent, floatOrPercent, string, `enum`, point, points
     }
 
-    public enum Mode: String, Decodable, Sendable, CaseIterable {
+    /// Each mode shows the settings of the ones before it too.
+    public enum Mode: String, Decodable, Sendable, CaseIterable, Comparable {
         case simple, advanced, expert, develop
+
+        public static func < (a: Mode, b: Mode) -> Bool {
+            allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)!
+        }
     }
 
     /// What each value of a list belongs to. Such a list keeps its length.

@@ -1,31 +1,47 @@
+import SlicerEngine
 import SwiftUI
 import Testing
 @testable import SlicerApp
 
 @MainActor
 struct SettingsTests {
-    private let catalog: SettingsCatalog
+    private let layout: SettingsLayout
+    private let model: SettingsModel
 
-    init() throws {
-        catalog = try SettingsCatalog.bundled.get()
+    init() async throws {
+        layout = try SettingsLayout.bundled.get()
+        model = SettingsModel(engine: try MockEngine(behavior: .instant))
+        try await model.load()
     }
 
-    private func option(_ key: String) throws -> OptionDefinition {
-        try #require(catalog.definitions[key])
+    private func definition(_ key: String) throws -> SettingDefinition {
+        try #require(model.definitions[key])
     }
 
-    @Test func everyOptionOnAPageHasADefinition() {
-        let keys = catalog.sections.flatMap(\.pages).flatMap(\.groups).flatMap(\.lines).flatMap(\.options).map(\.key)
-        #expect(keys.count > 600)
-        #expect(keys.filter { catalog.definitions[$0] == nil } == [])
-        #expect(catalog.sections.map(\.kind) == [.process, .filament, .printer])
+    private func value(_ key: String, _ kind: PresetKind = .process) throws -> [String] {
+        model.items(try definition(key), in: kind)
     }
 
-    @Test func developerModeShowsEverySetting() {
-        for page in catalog.sections.flatMap(\.pages) {
-            let all = page.groups.flatMap(\.lines).flatMap(\.options).count
-            let shown = page.groups.compactMap { $0.filtered(.develop, catalog.definitions) }.flatMap(\.lines).flatMap(\.options).count
-            #expect(all == shown, "\(page.id)")
+    // MARK: Layout
+
+    /// The coverage test of PLAN.md: an upgrade must not bring a setting that has no place on a page.
+    @Test func everySettingOfTheEngineHasAPlace() {
+        for section in layout.presets {
+            let placed = Set(section.pages.flatMap(\.groups).flatMap(\.lines).flatMap(\.options).map(\.key))
+            let known = Set(model.definitions.values.filter { $0.presets.contains(section.preset) }.map(\.key))
+            #expect(known.subtracting(placed) == [], "\(section.title): not on a page")
+            #expect(placed.subtracting(known) == [], "\(section.title): unknown to the engine")
+        }
+        #expect(model.definitions.count > 700)
+    }
+
+    @Test func modesAddSettingsUpToAllOfThem() throws {
+        for page in layout.presets.flatMap(\.pages) {
+            let counts = SettingDefinition.Mode.allCases.map { mode in
+                page.groups.compactMap { $0.filtered(mode, model.definitions) }.flatMap(\.lines).flatMap(\.options).count
+            }
+            #expect(counts == counts.sorted(), "\(page.id)")
+            #expect(counts.last == page.groups.flatMap(\.lines).flatMap(\.options).count, "\(page.id)")
         }
     }
 
@@ -35,51 +51,100 @@ struct SettingsTests {
         let window = UIWindow(windowScene: scene)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        for page in catalog.sections.flatMap(\.pages) {
-            window.rootViewController = UIHostingController(rootView: NavigationStack {
-                SettingsPageScreen(page: page, definitions: catalog.definitions, draft: SettingsDraft(), mode: .constant(.develop))
-            })
-            window.layoutIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            let list = try #require(window.firstSubview(UICollectionView.self), "\(page.id)")
-            #expect(list.numberOfSections == page.groups.count, "\(page.id)")
-            #expect(!list.visibleCells.isEmpty, "\(page.id)")
+        for section in layout.presets {
+            for page in section.pages {
+                window.rootViewController = UIHostingController(rootView: NavigationStack {
+                    SettingsPageScreen(page: page, kind: section.preset, model: model, mode: .constant(.develop))
+                })
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+                let list = try #require(window.firstSubview(UICollectionView.self), "\(page.id)")
+                #expect(list.numberOfSections == page.groups.count, "\(page.id)")
+                #expect(!list.visibleCells.isEmpty, "\(page.id)")
+            }
         }
     }
 
-    @Test func modesAddSettings() throws {
-        let quality = try #require(catalog.page(id: "process.quality"))
-        let counts = SettingsMode.allCases.map { mode in
-            quality.groups.compactMap { $0.filtered(mode, catalog.definitions) }.flatMap(\.lines).count
+    // MARK: Changes
+
+    @Test func aChangeReachesTheEngineAndCanBeReset() async throws {
+        let height = try definition("layer_height")
+        // The comma is what many keyboards offer.
+        await model.change(.init(kind: .process, key: "layer_height", index: 0), to: "0,3")
+        #expect(try value("layer_height") == ["0.3"])
+        #expect(model.isChanged(height, in: .process))
+        #expect(model.original(height, in: .process) == ["0.2"])
+        await model.reset(height, in: .process)
+        #expect(try value("layer_height") == ["0.2"])
+        #expect(!model.isChanged(height, in: .process))
+    }
+
+    @Test func aRefusedValueIsExplainedAndNotUsed() async throws {
+        let field = SettingsModel.Field(kind: .process, key: "layer_height", index: 0)
+        await model.change(field, to: "thick")
+        let refusal = try #require(model.refusals[field])
+        #expect(refusal.text == "thick" && !refusal.message.isEmpty)
+        #expect(try value("layer_height") == ["0.2"])
+        await model.change(field, to: "0.24")
+        #expect(model.refusals.isEmpty)
+        #expect(try value("layer_height") == ["0.24"])
+    }
+
+    @Test func quickChangesOfOneListDoNotOverwriteEachOther() async throws {
+        #expect(try value("outer_wall_speed").count == 2)
+        async let first: Void = model.change(.init(kind: .process, key: "outer_wall_speed", index: 0), to: "111")
+        async let second: Void = model.change(.init(kind: .process, key: "outer_wall_speed", index: 1), to: "122")
+        _ = await (first, second)
+        #expect(try value("outer_wall_speed") == ["111", "122"])
+        #expect(model.itemName(try definition("outer_wall_speed"), in: .process, index: 1) == "High Flow")
+        await model.reset(nil, in: .process)
+        #expect(model.presets[.process]?.changed.isEmpty == true)
+    }
+
+    @Test func aFilamentShowsWhatItInherits() throws {
+        let field = SettingsModel.Field(kind: .filament, key: "filament_retraction_length", index: 0)
+        #expect(model.inherited(field) == (try value("retraction_length", .printer)).first)
+        #expect(model.inherited(.init(kind: .process, key: "layer_height", index: 0)) == nil)
+    }
+
+    @Test func namesLoseOnlyWhatTheyShare() {
+        #expect(SettingsModel.distinctNames(["Direct Drive Standard", "Direct Drive High Flow"]) == ["Standard", "High Flow"])
+        #expect(SettingsModel.distinctNames(["Direct Drive Standard", "Bowden Standard"]) == ["Direct Drive Standard", "Bowden Standard"])
+        #expect(SettingsModel.distinctNames(["Same", "Same"]) == ["Same", "Same"])
+        #expect(SettingsModel.distinctNames(["Only One"]) == ["Only One"])
+    }
+
+    @Test func valuesReadWell() throws {
+        #expect(try definition("layer_height").display("0.2") == "0.2 mm")
+        #expect(try definition("sparse_infill_density").display("15%") == "15%")
+        #expect(try definition("enable_support").display("1") == "On")
+        #expect(try definition("seam_position").display("aligned_back") == "Aligned back")
+    }
+}
+
+@MainActor
+struct EngineSessionTests {
+    @Test func startsOnceAndSelectsAPrinter() async throws {
+        var made = 0
+        let session = EngineSession { made += 1; return try MockEngine(behavior: .instant) }
+        async let first: Void = session.start()
+        async let second: Void = session.start()
+        _ = await (first, second)
+        #expect(made == 1)
+        #expect(try await session.engine?.selection().printer == "Bambu Lab X1 Carbon 0.4 nozzle")
+    }
+
+    @Test func aFailureIsShownAndCanBeRetried() async {
+        var works = false
+        let session = EngineSession {
+            guard works else { throw EngineError(.fileError, "No resources") }
+            return try MockEngine(behavior: .instant)
         }
-        #expect(counts == counts.sorted() && counts[0] > 0 && counts[0] < counts[2])
-    }
-
-    @Test func valuesAreChecked() throws {
-        let height = try option("layer_height")
-        #expect(height.problem(with: "0.2") == nil)
-        #expect(height.problem(with: "abc") != nil)
-        #expect(height.problem(with: "-1") != nil)
-        let width = try option("line_width")
-        #expect(width.problem(with: "105%") == nil && width.problem(with: "0.42") == nil && width.problem(with: "%") != nil)
-        let speeds = try option("machine_max_speed_x")
-        #expect(speeds.problem(with: "500,200") == nil && speeds.problem(with: "500,fast") != nil)
-    }
-
-    @Test func aDecimalCommaIsAccepted() throws {
-        let height = try option("layer_height"), speeds = try option("machine_max_speed_x")
-        #expect(height.normalized("0,3") == "0.3")
-        #expect(speeds.normalized("500,200") == "500,200")
-        #expect(try option("filament_type").normalized("a,b") == "a,b")
-    }
-
-    @Test func draftKnowsWhatChanged() throws {
-        let draft = SettingsDraft(), height = try option("layer_height")
-        #expect(draft.value(height) == "0.2" && !draft.isChanged(height))
-        draft.set("0.3", for: height)
-        #expect(draft.value(height) == "0.3" && draft.isChanged(height))
-        draft.set("0.2", for: height)
-        #expect(!draft.isChanged(height))
+        await session.start()
+        guard case .failed("No resources") = session.state else { Issue.record("\(session.state)"); return }
+        works = true
+        await session.start()
+        #expect(session.engine != nil)
     }
 }
 

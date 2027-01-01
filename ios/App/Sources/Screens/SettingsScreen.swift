@@ -1,54 +1,86 @@
+import SlicerEngine
 import SwiftUI
 
 struct SettingsScreen: View {
-    @State private var draft = SettingsDraft()
-    @State private var path: [SettingsPage] = []
+    /// A page of one kind of preset.
+    private struct Destination: Hashable {
+        let page: String
+        let kind: PresetKind
+    }
+
+    let session: EngineSession
+    @State private var path: [Destination] = []
+    @State private var resetting: SettingsSection?
     // Simple is upstream's default too.
-    @AppStorage("settingsMode") private var mode: SettingsMode = .simple
+    @AppStorage("settingsMode") private var mode: SettingDefinition.Mode = .simple
 
     var body: some View {
         NavigationStack(path: $path) {
-            switch SettingsCatalog.bundled {
-            case .success(let catalog): pages(catalog)
-            case .failure(let error):
-                EmptyStateView(title: "Settings Cannot Be Loaded", systemImage: "exclamationmark.triangle",
-                               message: "\(error.localizedDescription)")
+            switch (session.state, SettingsLayout.bundled) {
+            case (.ready(_, let model), .success(let layout)): pages(layout, model)
+            case (.failed(let message), _): failure(message)
+            case (_, .failure(let error)): failure(error.localizedDescription)
+            case (.starting, _): ProgressView("Loading Presets").navigationTitle("Settings")
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.screen)
+        .task { await session.start() }
     }
 
-    private func pages(_ catalog: SettingsCatalog) -> some View {
+    private func failure(_ message: String) -> some View {
+        EmptyStateView(title: "Settings Cannot Be Loaded", systemImage: "exclamationmark.triangle", message: "\(message)")
+            .navigationTitle("Settings")
+    }
+
+    private func pages(_ layout: SettingsLayout, _ model: SettingsModel) -> some View {
         List {
             Section {
-                Text("These are OrcaSlicer's default values. Changes are not saved yet.")
+                Text("Changes are used for slicing. They are lost when you choose another preset or close the app.")
                     .font(.footnote)
             }
-            ForEach(catalog.sections) { section in
+            ForEach(layout.presets) { section in
+                let preset = model.presets[section.preset]
                 Section {
                     ForEach(section.pages) { page in
-                        NavigationLink(page.title, value: page)
+                        NavigationLink(page.title, value: Destination(page: page.id, kind: section.preset))
                             .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))
                     }
+                    if let count = preset?.changed.count, count > 0 {
+                        Button(count == 1 ? "Reset 1 Change" : "Reset \(count) Changes", role: .destructive) { resetting = section }
+                            .accessibilityIdentifier(AccessibilityID.Settings.resetAll(section.id))
+                    }
                 } header: {
-                    Text(section.kind.title).foregroundStyle(Color.subdued)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(section.title)
+                        if let name = preset?.preset { Text(name).font(.footnote) }
+                    }
+                    .foregroundStyle(Color.subdued)
                 }
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.list)
         .navigationTitle("Settings")
         .toolbar { ModeMenu(mode: $mode) }
-        .navigationDestination(for: SettingsPage.self) { page in
-            SettingsPageScreen(page: page, definitions: catalog.definitions, draft: draft, mode: $mode)
+        .confirmationDialog("Go back to the values of the preset?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
+                            titleVisibility: .visible, presenting: resetting) { section in
+            Button("Reset \(section.title)", role: .destructive) { Task { await model.reset(nil, in: section.preset) } }
+        }
+        .navigationDestination(for: Destination.self) { destination in
+            if let page = layout.page(id: destination.page) {
+                SettingsPageScreen(page: page, kind: destination.kind, model: model, mode: $mode)
+            }
         }
         .onAppear {
             let options = LaunchOptions.current
             if let mode = options.settingsMode { self.mode = mode }
-            if path.isEmpty, let id = options.settingsPage, let page = catalog.page(id: id) { path = [page] }
+            if path.isEmpty, let id = options.settingsPage,
+               let section = layout.presets.first(where: { $0.pages.contains { $0.id == id } }) {
+                path = [Destination(page: id, kind: section.preset)]
+            }
         }
     }
 }
 
 #Preview {
-    SettingsScreen()
+    SettingsScreen(session: EngineSession { try MockEngine() })
 }

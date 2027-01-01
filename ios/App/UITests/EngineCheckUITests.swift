@@ -3,7 +3,7 @@ import XCTest
 final class EngineCheckUITests: AppUITestCase {
     /// Slices the sample cube with the engine of this build: the real core when it is linked, otherwise the mock.
     func testSlicesTheSampleCube() {
-        launch(screen: "plate")
+        launch(screen: "plate", realEngine: true)
         element(AccessibilityID.EngineCheck.open).tap()
 
         let sample = element(AccessibilityID.EngineCheck.sample)

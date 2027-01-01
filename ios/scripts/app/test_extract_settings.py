@@ -15,10 +15,9 @@ def keys(layout, title=None):
 class RealSources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.layout, cls.definitions, cls.report, cls.problems = extract.build()
+        cls.layout, cls.report = extract.build()
 
     def test_every_stored_setting_is_shown_or_excluded(self):
-        self.assertEqual(self.problems, [])
         shown = set(keys(self.layout))
         for kind, stored in extract.preset_keys().items():
             self.assertEqual([k for k in stored if k not in shown and k not in extract.EXCLUDED], [], kind)
@@ -36,13 +35,6 @@ class RealSources(unittest.TestCase):
         lines = [l for s in self.layout for p in s["pages"] for g in p["groups"] for l in g["lines"]]
         chamber = next(l for l in lines if l.get("label") == "Chamber temperature")
         self.assertEqual([o["label"] for o in chamber["options"]], ["Target", "Minimal"])
-
-    def test_definitions(self):
-        d = self.definitions
-        self.assertEqual((d["layer_height"]["label"], d["layer_height"]["unit"], d["layer_height"]["default"]), ("Layer height", "mm", "0.2"))
-        self.assertEqual(d["seam_position"]["default"], "aligned")
-        self.assertEqual(d["machine_max_speed_x"]["fullLabel"], "Maximum speed X")
-        self.assertTrue(d["filament_z_hop"]["nullable"])
 
 
 class ChangedSources(unittest.TestCase):

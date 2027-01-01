@@ -15,12 +15,14 @@ class AppUITestCase: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// Launches the app. `screen` is a raw value of AppTab.
+    /// Launches the app with MockEngine, unless `realEngine` asks for the engine of this build. `screen` is a raw value of
+    /// AppTab.
     @discardableResult
-    func launch(screen: String? = nil, textSize: TextSize = .standard, dark: Bool = false, _ arguments: String...) -> XCUIApplication {
+    func launch(screen: String? = nil, textSize: TextSize = .standard, dark: Bool = false, realEngine: Bool = false, _ arguments: String...) -> XCUIApplication {
         app = XCUIApplication()
         // The app sets its own appearance: XCUIDevice.appearance has no effect in the iOS 27.3 simulator until it reboots.
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize.rawValue, "-appearance", dark ? "dark" : "light"]
+        if !realEngine { app.launchArguments += ["-engine", "mock"] }
         if let screen { app.launchArguments += ["-screen", screen] }
         app.launchArguments += arguments
         app.launch()
@@ -33,6 +35,12 @@ class AppUITestCase: XCTestCase {
 
     func assertVisible(_ identifier: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element(identifier).waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
+    }
+
+    /// Waits until a control has this value; changes go through the engine first.
+    func assertValue(_ element: XCUIElement, _ value: String, file: StaticString = #filePath, line: UInt = #line) {
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 5), .completed, "value is \(element.value ?? "nil")", file: file, line: line)
     }
 
     /// Apple's accessibility audit of the current screen: contrast, text scaling, labels, touch targets. Reports all

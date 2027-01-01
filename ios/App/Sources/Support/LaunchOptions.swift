@@ -1,3 +1,4 @@
+import SlicerEngine
 import SwiftUI
 
 /// Launch arguments that open the app in a known state, for UI tests and screenshots. Debug builds only: release
@@ -7,13 +8,15 @@ import SwiftUI
 ///     -appearance light|dark
 ///     -settings-page ID         a page of layout.json, for example process.quality; use with -screen settings
 ///     -settings-mode simple|advanced|expert|develop
+///     -engine mock              MockEngine, also when the real core is linked
 ///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app (spike A0.3)
 struct LaunchOptions {
     var tab: AppTab = .plate
     /// nil follows the system.
     var colorScheme: ColorScheme?
     var settingsPage: String?
-    var settingsMode: SettingsMode?
+    var settingsMode: SettingDefinition.Mode?
+    var usesMockEngine = false
     var showsToolpathBenchmark = false
 
     static let current = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
@@ -29,9 +32,10 @@ struct LaunchOptions {
         }
         settingsPage = Self.value(of: "-settings-page", in: arguments)
         if let mode = Self.value(of: "-settings-mode", in: arguments) {
-            guard let mode = SettingsMode(rawValue: mode) else { fatalError("Unknown settings mode: \(mode)") }
+            guard let mode = SettingDefinition.Mode(rawValue: mode) else { fatalError("Unknown settings mode: \(mode)") }
             settingsMode = mode
         }
+        usesMockEngine = Self.value(of: "-engine", in: arguments) == "mock"
         showsToolpathBenchmark = Self.value(of: "-benchmark", in: arguments) == "toolpaths"
         switch Self.value(of: "-appearance", in: arguments) {
         case nil: break

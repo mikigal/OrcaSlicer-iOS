@@ -45,18 +45,12 @@ extension View {
         let file: URL
     }
 
-    /// Opens the engine and selects a printer, which the core does not remember between launches yet.
     func start() async {
-        guard engine == nil else { return }
-        await run {
-            let engine = try Engines.make()
-            if try await !engine.vendors().contains(where: { $0.id == "BBL" && $0.installed }) {
-                try await engine.installVendor(id: "BBL")
-            }
-            try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab X1 Carbon 0.4 nozzle")
-            self.selection = try await engine.selection()
-            self.engine = engine
-        }
+        let session = EngineSession.shared
+        await session.start()
+        engine = session.engine
+        if case .failed(let message) = session.state { failure = message }
+        selection = try? await engine?.selection()
     }
 
     func open(_ url: URL) async {

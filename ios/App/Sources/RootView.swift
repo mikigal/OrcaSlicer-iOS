@@ -22,7 +22,7 @@ struct RootView: View {
             .accessibilityIdentifier(AccessibilityID.Tab.preview)
 
             Tab("Settings", systemImage: "slider.horizontal.3", value: AppTab.settings) {
-                SettingsScreen()
+                SettingsScreen(session: .shared)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.settings)
         }

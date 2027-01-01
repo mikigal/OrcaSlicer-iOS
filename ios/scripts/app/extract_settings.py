@@ -2,12 +2,10 @@
 """Generates the settings screens' data from upstream sources. Nothing here is written by hand, so an upgrade of
 OrcaSlicer brings its new settings along.
 
-    extract_settings.py --out DIR     write Settings/layout.json, Settings/definitions.json and settings-report.md
+    extract_settings.py --out DIR     write Settings/layout.json and settings-report.md
     extract_settings.py --check       only print the report
 
 layout.json       pages, groups and lines, from src/slic3r/GUI/Tab.cpp
-definitions.json  type, label, limits and so on, from src/libslic3r/PrintConfig.cpp. Temporary: contract version 2
-                  will get these from the engine itself.
 settings-report.md  coverage: every setting an FFF preset stores is on a page, on "Other", or excluded with a reason
 
 The script fails when Tab.cpp builds a page in a way it does not understand. It never skips such a line silently.
@@ -22,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[3]
 TAB = ROOT / "src/slic3r/GUI/Tab.cpp"
 CONFIG = ROOT / "src/libslic3r/PrintConfig.cpp"
 PRESET = ROOT / "src/libslic3r/Preset.cpp"
-CONSTANTS = ROOT / "src/libslic3r/PrintConfigConstants.hpp"
 PUBLISH = ROOT / "src/libslic3r/PublishSettings.cpp"
 
 # Builder functions of each preset kind, and the order of pages on the desktop where code inserts them.
@@ -373,154 +370,6 @@ def read_layout():
     return layout
 
 
-# --- PrintConfig.cpp: definitions -------------------------------------------------------------------------------------
-
-TYPES = {"coBool": "bool", "coInt": "int", "coFloat": "float", "coPercent": "percent", "coFloatOrPercent": "floatOrPercent",
-         "coString": "string", "coEnum": "enum", "coPoint": "point", "coPoint3": "point3", "coPointsGroups": "points"}
-MODES = {"comSimple": "simple", "comAdvanced": "advanced", "comExpert": "expert", "comDevelop": "develop"}
-
-
-def read_type(name):
-    if name in TYPES:
-        return TYPES[name], False
-    singular = {"coFloatsOrPercents": "coFloatOrPercent"}.get(name, name[:-1])
-    return TYPES[singular], True
-
-
-def read_number(expr):
-    expr = expr.strip().rstrip("f")
-    return float(expr) if re.match(r"^-?(\d+\.?\d*|\.\d+)(e-?\d+)?$", expr) else None
-
-
-def read_default(expr, symbols):
-    """The default as text, or None when it is not a literal."""
-    m = re.match(r"^new\s+ConfigOption(\w+?)(?:<[\w:]+>)?\s*[({](.*)[)}]$", expr.strip(), re.S)
-    if not m:
-        return None
-    args = [a for a in split_args(m.group(2).strip().strip("{}")) if a]
-    if m.group(1).startswith("FloatOrPercent") and len(args) == 2:
-        return args[0].rstrip(".") + ("%" if args[1] == "true" else "")
-    values = []
-    for a in args:
-        either = re.match(r"^FloatOrPercent\((.*)\)$", a)
-        point = re.match(r"^Vec2d\((.*)\)$", a)
-        if either:
-            number, percent = split_args(either.group(1))
-            values.append(f"{read_number(number):g}" + ("%" if percent == "true" else ""))
-            continue
-        if point:
-            values.append("x".join(f"{read_number(n):g}" for n in split_args(point.group(1))))
-            continue
-        text, number = literal(a), read_number(symbols.get(a, a))
-        if text is not None:
-            values.append(text)
-        elif number is not None:
-            values.append(f"{number:g}")
-        elif a in ("true", "false"):
-            values.append("1" if a == "true" else "0")
-        elif a.split("::")[-1].strip("()") in symbols:
-            values.append(symbols[a.split("::")[-1].strip("()")])
-        else:
-            return None
-    return ",".join(values)
-
-
-def read_definitions():
-    source = strip_disabled(strip_comments(CONFIG.read_text(encoding="utf-8")))
-    symbols = {}
-    for text, symbol in re.findall(r'\{\s*"([^"]+)"\s*,\s*(?:int\()?\s*((?:\w+::)*\w+)\)?\s*\}', source):
-        symbols.setdefault(symbol.split("::")[-1], text)
-    symbols.update(re.findall(r"#define\s+(\w+)\s+([\d.]+)", CONSTANTS.read_text(encoding="utf-8")))
-    start = source.index("void PrintConfigDef::init_common_params()")
-    end = source.index("void PrintConfigDef::init_sla_params()")
-    text = source[start:end]
-
-    # Loops and helpers that define several options with one body.
-    def unroll(m):
-        body_end = match_close(text, m.end() - 1)
-        body = text[m.end():body_end - 1]
-        return "".join(re.sub(rf"\badd\({m.group(1)}\b", f'add("{k}"', body) for k in re.findall(r'"(\w+)"', m.group(2)))
-
-    m = re.search(r"for \(const char\* (\w+) : \{([^}]*)\}\) \{", text)
-    if m:
-        text = text[:m.start()] + unroll(m) + text[match_close(text, m.end() - 1):]
-    m = re.search(r"auto add_belt_remap = \[this\]\(.*?\)\s*\{", text, re.S)
-    if m:
-        helper_end = match_close(text, m.end() - 1)
-        helper = text[m.end():helper_end - 1]
-        calls = re.compile(r"add_belt_remap\((.*?)\);", re.S)
-
-        def call(c):
-            key, label, tip, axis, mode = split_args(c.group(1))
-            body = helper.replace("add(key", f"add({key}").replace("= label;", f"= {label};").replace("= tooltip;", f"= {tip};")
-            return body.replace("(default_axis)", f"({axis})").replace("= mode;", f"= {mode};")
-        text = text[:m.start()] + calls.sub(call, text[helper_end:])
-
-    # Speed, acceleration and jerk limits: one body for each axis, with names and labels made from its letter.
-    m = re.search(r"std::vector<AxisDefault> axes \{(.*?)\};\s*for \(const AxisDefault &axis : axes\) \{", text, re.S)
-    if m:
-        loop_end = match_close(text, m.end() - 1)
-        body, rolled = text[m.end():loop_end - 1], []
-        for name, speed, acceleration, jerk in re.findall(
-                r'\{\s*"(\w)"\s*,\s*\{([^}]*)\}\s*,\s*\{([^}]*)\}\s*,\s*\{([^}]*)\}\s*\}', m.group(1)):
-            step = re.sub(r'"(\w+)" \+ axis\.name', rf'"\g<1>{name}"', body)
-            step = re.sub(r'\(boost::format\("([^"]*)%1%([^"]*)"\) % axis_upper\)\.str\(\)', rf'"\g<1>{name.upper()}\g<2>"', step)
-            for field, values in (("max_feedrate", speed), ("max_acceleration", acceleration), ("max_jerk", jerk)):
-                step = step.replace(f"(axis.{field})", "{" + values + "}")
-            rolled.append(step)
-        text = text[:m.start()] + "".join(rolled) + text[loop_end:]
-
-    definitions, order, aliases = {}, [], {}
-    adds = list(re.finditer(r'(?:auto\s+)?(\w+)?\s*(?:=\s*)?(?:def\s*=\s*)?this->add(_nullable)?\(\s*"(\w+)"\s*,\s*(\w+)\s*\)', text))
-    for i, m in enumerate(adds):
-        key = m.group(3)
-        block = text[m.end():adds[i + 1].start() if i + 1 < len(adds) else len(text)]
-        block = re.split(r"\n\s*for \(auto& opt_key|\nvoid ", block)[0]
-        kind, is_list = read_type(m.group(4))
-        d = {"key": key, "type": kind, "list": is_list, "mode": "simple", "values": [], "valueLabels": []}
-        alias = re.search(r"auto\*?\s+(\w+)\s*=\s*(?:def\s*=\s*)?$", text[:m.start()][-80:] + "") or \
-            re.search(r"(def_\w+)\s*=\s*def\s*;", block)
-        full = re.search(r"(def_\w+)\s*=\s*(?:def\s*=\s*)?this->add(?:_nullable)?\(\s*\"" + key + '"', text[max(0, m.start() - 60):m.end()])
-        for a in (alias, full):
-            if a:
-                aliases[a.group(1)] = key
-        for s in split_statements(block):
-            f = re.match(r"^(?:def|def_\w+)->(\w+)\s*(=|\.(?:push_back|emplace_back)\(|\()\s*(.*)$", s, re.S)
-            if not f:
-                continue
-            name, op, value = f.group(1), f.group(2), f.group(3).strip()
-            if name in ("label", "full_label", "tooltip", "sidetext", "category"):
-                d[{"full_label": "fullLabel", "sidetext": "unit"}.get(name, name)] = literal(value)
-            elif name in ("min", "max"):
-                d[name] = read_number(value)
-            elif name == "mode":
-                d["mode"] = MODES[value]
-            elif name in ("multiline", "readonly") and value == "true":
-                d[name] = True
-            elif name in ("enum_values", "enum_labels"):
-                target = "values" if name == "enum_values" else "valueLabels"
-                copied = re.match(r"^(def_\w+)->enum_(values|labels)$", value)
-                if op == "=" and copied:
-                    d[target] = list(definitions[aliases[copied.group(1)]][target])
-                elif op == "=":
-                    d[target] = [literal(v) for v in split_args(value.strip("{} "))]
-                else:
-                    d[target].append(literal(value[:-1]))
-            elif name == "set_default_value":
-                d["default"] = read_default(value[:-1], symbols)
-        definitions[key] = d
-        order.append(key)
-
-    # filament_* values that override the printer's: copies of the printer's definition.
-    overrides = re.search(r"filament_extruder_override_keys\s*(?:=\s*)?\{([^}]*)\}", source)
-    simple = {"filament_retraction_length", "filament_z_hop", "filament_long_retractions_when_cut", "filament_retraction_distances_when_cut"}
-    for key in re.findall(r'"(\w+)"', overrides.group(1)) if overrides else []:
-        base = definitions.get(key.replace("filament_", "", 1))
-        if base:
-            definitions[key] = {**base, "key": key, "nullable": True, "mode": "simple" if key in simple else "advanced"}
-    return definitions
-
-
 # --- Coverage ---------------------------------------------------------------------------------------------------------
 
 def preset_keys():
@@ -545,8 +394,8 @@ def page_id(kind, title):
 
 
 def build():
-    layout, definitions, stored = read_layout(), read_definitions(), preset_keys()
-    report, problems = [], []
+    layout, stored = read_layout(), preset_keys()
+    report = []
     for section in layout:
         kind, keys = section["kind"], list(dict.fromkeys(stored[section["kind"]]))
         for page in section["pages"]:
@@ -562,25 +411,15 @@ def build():
             section["pages"].append({"id": page_id(kind, "Other"), "title": "Other", "groups": [
                 {"title": None, "lines": [{"options": [{"key": k}]} for k in other]}]})
         excluded = [k for k in keys if k in EXCLUDED]
-        undefined = [k for k in placed + other if k not in definitions]
         foreign = [k for k in placed if k not in keys]
         twice = sorted({k for k in placed if placed.count(k) > 1})
-        problems += [f"{kind}: {k} is on a page but has no definition" for k in undefined]
         report.append({"kind": kind, "pages": len(section["pages"]), "groups": sum(len(p["groups"]) for p in section["pages"]),
                        "stored": len(keys), "placed": len(set(placed) & set(keys)), "other": other, "excluded": excluded,
                        "foreign": foreign, "twice": twice})
-    shown = {o["key"] for s in layout for p in s["pages"] for g in p["groups"] for l in g["lines"] for o in l["options"]}
-    for key in sorted(shown & definitions.keys()):
-        d = definitions[key]
-        if d["type"] == "enum" and (not d["values"] or None in d["values"] + d["valueLabels"]
-                                    or (d["valueLabels"] and len(d["values"]) != len(d["valueLabels"]))):
-            problems.append(f"{key}: enum values cannot be read")
-        if "label" in d and d["label"] is None:
-            problems.append(f"{key}: label cannot be read")
-    return layout, {k: definitions[k] for k in definitions if k in shown}, report, problems
+    return layout, report
 
 
-def render(report, problems, definitions):
+def render(report):
     out = ["# Settings coverage", "", "Generated by ios/scripts/app/extract_settings.py from the upstream sources.", "",
            "| Presets | Pages | Groups | Stored settings | On a page | On \"Other\" | Excluded |", "|---|---|---|---|---|---|---|"]
     for r in report:
@@ -594,10 +433,6 @@ def render(report, problems, definitions):
             out.append(f"- On a page but not in this preset's list: {', '.join(r['foreign'])}")
         if r["twice"]:
             out.append(f"- On more than one line: {', '.join(r['twice'])}")
-    no_default = [k for k, d in definitions.items() if d.get("default") is None]
-    out += ["", "## Definitions", "", f"- {len(definitions)} read from PrintConfig.cpp",
-            f"- Default not a literal ({len(no_default)}): {', '.join(no_default) or 'none'}", "", "## Problems", ""]
-    out += [f"- {p}" for p in problems] or ["None."]
     return "\n".join(out) + "\n"
 
 
@@ -614,18 +449,15 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
-        layout, definitions, report, problems = build()
+        layout, report = build()
     except Unsupported as e:
         sys.exit(f"extract_settings.py: cannot read the upstream source: {e}")
-    text = render(report, problems, definitions)
+    text = render(report)
     if args.out:
         write(args.out / "Settings/layout.json", json.dumps({"presets": layout}, ensure_ascii=False, indent=1) + "\n")
-        write(args.out / "Settings/definitions.json", json.dumps(list(definitions.values()), ensure_ascii=False, indent=1) + "\n")
         write(args.out / "settings-report.md", text)
     if args.check or not args.out:
         print(text)
-    if problems:
-        sys.exit("extract_settings.py: " + "; ".join(problems))
 
 
 if __name__ == "__main__":

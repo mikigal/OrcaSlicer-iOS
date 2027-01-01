@@ -30,13 +30,18 @@ nonisolated enum AccessibilityID {
         static let keyboardDone = "settings.keyboardDone"
         static let helpDone = "settings.help.done"
         static let reset = "settings.help.reset"
+        static let addValue = "settings.list.add"
 
         /// `id` is a page of layout.json, for example "process.quality".
         static func link(_ id: String) -> String { "settings.link.\(id)" }
         static func page(_ id: String) -> String { "settings.page.\(id)" }
         /// `key` is the option's name in presets, for example "layer_height".
         static func name(_ key: String) -> String { "setting.\(key).name" }
-        static func control(_ key: String) -> String { "setting.\(key)" }
+        /// `index` is the item of a list with a value for each nozzle or extruder.
+        static func control(_ key: String, index: Int = 0) -> String { index == 0 ? "setting.\(key)" : "setting.\(key).\(index)" }
+        static func override(_ key: String) -> String { "setting.\(key).override" }
+        /// `section` is process, filament or printer.
+        static func resetAll(_ section: String) -> String { "settings.resetAll.\(section)" }
         static func problem(_ key: String) -> String { "setting.\(key).problem" }
     }
 

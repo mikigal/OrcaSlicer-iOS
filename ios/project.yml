@@ -35,7 +35,7 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
-      # layout.json and definitions.json, written by ios/scripts/app/extract_settings.py before XcodeGen runs.
+      # layout.json, written by ios/scripts/app/extract_settings.py before XcodeGen runs.
       - path: build/Generated/Settings
         type: folder
         buildPhase: resources
