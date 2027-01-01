@@ -17,8 +17,10 @@ APP_NAME="SlicerApp"
 # SLICER_SIM_SUFFIX gives a second copy of the repository its own simulators, so that both can run tests at once.
 SIM_NAME_DEFAULT="SlicerApp iPhone${SLICER_SIM_SUFFIX:+ $SLICER_SIM_SUFFIX}"
 SIM_NAME_SMALL="SlicerApp small iPhone${SLICER_SIM_SUFFIX:+ $SLICER_SIM_SUFFIX}"
+SIM_NAME_IPAD="SlicerApp iPad${SLICER_SIM_SUFFIX:+ $SLICER_SIM_SUFFIX}"
 SIM_DEVICE_DEFAULT="${SLICER_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17}"
 SIM_DEVICE_SMALL="${SLICER_SIM_SMALL_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation}"
+SIM_DEVICE_IPAD="${SLICER_SIM_IPAD_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M4}"
 
 die() { echo "error: $*" >&2; exit 1; }
 note() { echo "==> $*" >&2; }
@@ -49,11 +51,14 @@ sim_udid_named() {
 }
 
 # Prints the UDID of the chosen project simulator, creating it when missing.
-# $1: "default" or "small"
+# $1: "default", "small" or "ipad"
 sim_ensure() {
     local name device udid
-    if [[ "$1" == "small" ]]; then name="$SIM_NAME_SMALL"; device="$SIM_DEVICE_SMALL"
-    else name="$SIM_NAME_DEFAULT"; device="$SIM_DEVICE_DEFAULT"; fi
+    case "$1" in
+        small) name="$SIM_NAME_SMALL"; device="$SIM_DEVICE_SMALL" ;;
+        ipad) name="$SIM_NAME_IPAD"; device="$SIM_DEVICE_IPAD" ;;
+        *) name="$SIM_NAME_DEFAULT"; device="$SIM_DEVICE_DEFAULT" ;;
+    esac
 
     udid=$(sim_udid_named "$name")
     if [[ -z "$udid" ]]; then
@@ -75,7 +80,7 @@ sim_boot() {
 
 # Waits until no other script of ours uses this simulator, and keeps it until the script ends. Two test runs on one
 # simulator stop each other's app, which looks like a crash ("signal kill").
-# $1: "default" or "small"
+# $1: "default", "small" or "ipad"
 sim_lock() {
     # One place for all copies of the repository on this machine: they share the simulators.
     local folder="$HOME/Library/Caches/slicer-app-scripts" owner
@@ -95,17 +100,20 @@ sim_lock() {
     trap "rm -f '$lock'" EXIT
 }
 
-# Parses the options every script shares. Sets SIM_KIND and leaves the rest in REST_ARGS.
+# Parses the options every script shares. Sets SIM_KIND, SIM_FLAG for the other scripts, and leaves the rest in REST_ARGS.
 parse_common_args() {
     SIM_KIND="default"
     REST_ARGS=()
     while (($#)); do
         case "$1" in
             --small) SIM_KIND="small" ;;
+            --ipad) SIM_KIND="ipad" ;;
             *) REST_ARGS+=("$1") ;;
         esac
         shift
     done
+    SIM_FLAG=()
+    [[ "$SIM_KIND" == "default" ]] || SIM_FLAG=("--$SIM_KIND")
 }
 
 generate_project() {

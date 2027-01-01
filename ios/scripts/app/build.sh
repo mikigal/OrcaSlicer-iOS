@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the app for the project simulator.
 #
-#   build.sh [--small] [--release]
+#   build.sh [--small|--ipad] [--release]
 source "$(dirname "$0")/common.sh"
 
 parse_common_args "$@"

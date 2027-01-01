@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the app, installs it on the project simulator and launches it.
 #
-#   run.sh [--small] [--dark] [--open] [--screenshot FILE] [--wait SECONDS] [-- app arguments]
+#   run.sh [--small|--ipad] [--dark] [--open] [--screenshot FILE] [--wait SECONDS] [-- app arguments]
 #
 # --screenshot waits (2 s by default) and saves a PNG of the simulator screen.
 # --open also shows the simulator in Simulator.app.
@@ -26,9 +26,7 @@ while (($#)); do
     shift
 done
 
-small_flag=()
-[[ "$SIM_KIND" == "small" ]] && small_flag=(--small)
-"$APP_SCRIPTS_DIR/build.sh" "${small_flag[@]+"${small_flag[@]}"}"
+"$APP_SCRIPTS_DIR/build.sh" "${SIM_FLAG[@]+"${SIM_FLAG[@]}"}"
 
 sim_lock "$SIM_KIND"
 udid=$(sim_ensure "$SIM_KIND")

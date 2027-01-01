@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the app's tests on the project simulator. Results go to ios/build/TestResults.
 #
-#   test.sh [--small] [--quick] [-- extra xcodebuild arguments, for example -only-testing:SlicerAppTests]
+#   test.sh [--small|--ipad] [--quick] [-- extra xcodebuild arguments, for example -only-testing:SlicerAppTests]
 #
 # --quick runs the unit tests only, without UI tests. Use it before every push.
 source "$(dirname "$0")/common.sh"

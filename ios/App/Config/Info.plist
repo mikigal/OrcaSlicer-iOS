@@ -23,6 +23,12 @@
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- One window: there is one engine, and it has one plate. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
 	<!-- iOS knows STL and OBJ. Nobody declares these two for everyone. -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>

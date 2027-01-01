@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the UI tests on both project simulators and exports their screenshots to ios/build/Screenshots/<simulator>/.
+# Runs the UI tests on the three project simulators and exports their screenshots to ios/build/Screenshots/<simulator>/.
 #
 #   screenshots.sh [extra test.sh arguments, for example -- -only-testing:SlicerAppUITests/AppShellUITests]
 source "$(dirname "$0")/common.sh"
@@ -8,9 +8,9 @@ args=("$@")
 ((${#args[@]})) || args=(-- -only-testing:SlicerAppUITests)
 
 status=0
-for kind in default small; do
+for kind in default small ipad; do
     flag=()
-    [[ "$kind" == "small" ]] && flag=(--small)
+    [[ "$kind" == "default" ]] || flag=("--$kind")
     "$APP_SCRIPTS_DIR/test.sh" "${flag[@]+"${flag[@]}"}" "${args[@]}" || status=$?
 
     out="$BUILD_DIR/Screenshots/$kind"
