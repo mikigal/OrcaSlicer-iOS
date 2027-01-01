@@ -80,6 +80,7 @@ ios/scripts/core/build-deps.sh                    # third-party libraries for ma
 ios/scripts/core/test.sh                          # build for macOS and run the core's tests; run before every push
 ios/scripts/core/build.sh iphonesimulator iphoneos  # build for the other platforms; the first build takes about 10 minutes
 ios/scripts/core/compare-simulator.sh             # the same slices on the Mac and in the simulator must give the same G-code
+ios/scripts/core/compare-desktop.sh /path/to/OrcaSlicer.app  # the desktop release must give the same toolpaths; run after an upgrade
 ```
 
 `slicer-cli` slices a model through the contract. Run it without arguments for help:
