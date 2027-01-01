@@ -58,7 +58,7 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
 
     private struct Step {
         let moves: Int
-        let content: ToolpathContent
+        let isReduced: Bool
         let close: Bool
     }
 
@@ -66,10 +66,10 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
     private struct Sample { var step: Int; var gpu: Double; var presented: Double }
 
     @ObservationIgnored let device = MTLCreateSystemDefaultDevice()!
-    @ObservationIgnored private lazy var renderer = try! ToolpathRenderer(device: device)
+    @ObservationIgnored private lazy var renderer = try! SceneRenderer(device: device)
     @ObservationIgnored private lazy var queue = device.makeCommandQueue()!
     @ObservationIgnored private var steps: [Step] = [1_000_000, 5_000_000, 10_000_000].flatMap { moves in
-        ToolpathContent.allCases.flatMap { content in [false, true].map { Step(moves: moves, content: content, close: $0) } }
+        [false, true].flatMap { isReduced in [false, true].map { Step(moves: moves, isReduced: isReduced, close: $0) } }
     }
     @ObservationIgnored private var scene: ToolpathScene?
     @ObservationIgnored private var sceneStep: Step?
@@ -85,7 +85,7 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         guard !finished else { return }
         guard let step = steps.first else { return finish() }
-        if scene == nil || sceneStep?.moves != step.moves || sceneStep?.content != step.content { prepare(step) }
+        if scene == nil || sceneStep?.moves != step.moves { prepare(step) }
         guard let scene, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable else { return }
 
         inFlight.wait()
@@ -93,13 +93,16 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
         let encoder = commands.makeRenderCommandEncoder(descriptor: pass)!
         let aspect = Float(view.drawableSize.width / view.drawableSize.height)
         let top = scene.preview.layers.last?.z ?? 1
-        var camera = ToolpathCamera.fitting(min: [30, 30, 0], max: [226, 226, top], aspect: aspect, yaw: Float(frame) * 0.02)
+        var camera = Camera.fitting(min: [30, 30, 0], max: [226, 226, top], aspect: aspect, yaw: Float(frame) * 0.02)
         if step.close {
             // A hand's width of the wall fills the screen.
             camera.target = SIMD3(128 + 75 * cos(camera.yaw), 128 + 75 * sin(camera.yaw), top * 0.8)
             camera.distance = 25
         }
-        renderer.draw(scene, camera: camera, aspect: aspect, into: encoder)
+        var content = SceneContent()
+        content.toolpaths = scene
+        content.isReduced = step.isReduced
+        renderer.draw(content, camera: camera, width: Int(view.drawableSize.width), height: Int(view.drawableSize.height), into: encoder)
         encoder.endEncoding()
         let isMeasured = frame >= Self.warmUp, number = results.count
         #if !targetEnvironment(simulator) // not available there
@@ -130,7 +133,7 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
         status = "Preparing \(step.moves / 1_000_000) million moves"
         scene = nil
         let start = CACurrentMediaTime()
-        scene = ToolpathScene(preview: .stress(moveCount: step.moves), content: step.content, device: device)
+        scene = ToolpathScene(preview: .stress(moveCount: step.moves), device: device, reduceAbove: step.moves > 1_500_000 ? 1_500_000 : 0)
         preparation = CACurrentMediaTime() - start
         sceneStep = step
         status = "Measuring \(step.moves / 1_000_000) million moves"
@@ -142,8 +145,8 @@ final class ToolpathBenchmark: NSObject, MTKViewDelegate {
         let gpu = all.map(\.gpu).filter { $0 > 0 }.sorted(), shown = all.map(\.presented).filter { $0 > 0 }.sorted()
         let span = (shown.last ?? 0) - (shown.first ?? 0)
         let result = BenchmarkResult(
-            moves: step.moves, content: step.content.rawValue, view: step.close ? "close" : "whole",
-            drawn: scene.drawnCount, gpuMedian: gpu.isEmpty ? 0 : gpu[gpu.count / 2], gpuWorst: gpu.last ?? 0,
+            moves: step.moves, content: step.isReduced ? "reduced" : "all", view: step.close ? "close" : "whole",
+            drawn: scene.lineCount, gpuMedian: gpu.isEmpty ? 0 : gpu[gpu.count / 2], gpuWorst: gpu.last ?? 0,
             framesPerSecond: span > 0 ? Double(shown.count - 1) / span : 0, footprint: Self.footprint(),
             available: Double(os_proc_available_memory()) / 1_048_576, thermalState: ProcessInfo.processInfo.thermalState.rawValue,
             preparation: preparation)
@@ -183,8 +186,8 @@ private struct BenchmarkCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: benchmark.device)
-        view.colorPixelFormat = ToolpathRenderer.colorFormat
-        view.depthStencilPixelFormat = ToolpathRenderer.depthFormat
+        view.colorPixelFormat = SceneRenderer.colorFormat
+        view.depthStencilPixelFormat = SceneRenderer.depthFormat
         view.clearDepth = 0
         view.clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.03, alpha: 1)
         view.preferredFramesPerSecond = 120

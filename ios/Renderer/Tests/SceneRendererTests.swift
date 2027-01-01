@@ -1,0 +1,207 @@
+import CSlicerCore
+import Metal
+import simd
+import SlicerEngine
+import Testing
+@testable import SlicerRenderer
+
+/// Draws offscreen and looks at the pixels.
+struct SceneRendererTests {
+    private let device: any MTLDevice
+    private let renderer: SceneRenderer
+
+    init() throws {
+        device = try #require(MTLCreateSystemDefaultDevice())
+        renderer = try SceneRenderer(device: device)
+    }
+
+    private struct Image {
+        let size: Int
+        let pixels: [SIMD4<UInt8>] // blue, green, red, alpha
+        subscript(x: Int, y: Int) -> SIMD4<UInt8> { pixels[y * size + x] }
+        /// Share of pixels that are not background.
+        var coverage: Double { Double(pixels.count { $0.x > 0 || $0.y > 0 || $0.z > 0 }) / Double(pixels.count) }
+        /// How much neighbours in a column differ, on average: high for flicker and moiré.
+        var roughness: Double {
+            var sum = 0, n = 0
+            for x in 0..<size { for y in 1..<size where self[x, y].w > 0 && self[x, y].z > 40 && self[x, y - 1].z > 40 {
+                sum += abs(Int(self[x, y].z) - Int(self[x, y - 1].z)); n += 1
+            } }
+            return n == 0 ? 0 : Double(sum) / Double(n)
+        }
+    }
+
+    private func image(_ content: SceneContent, _ camera: Camera, size: Int = 256) throws -> Image {
+        func texture(_ format: MTLPixelFormat, _ mode: MTLStorageMode) throws -> any MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size, height: size, mipmapped: false)
+            d.usage = [.renderTarget, .shaderRead]
+            d.storageMode = mode
+            return try #require(device.makeTexture(descriptor: d))
+        }
+        let pass = MTLRenderPassDescriptor()
+        let color = try texture(SceneRenderer.colorFormat, .shared)
+        pass.colorAttachments[0].texture = color
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        pass.depthAttachment.texture = try texture(SceneRenderer.depthFormat, .private)
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 0
+        let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try #require(commands.makeRenderCommandEncoder(descriptor: pass))
+        renderer.draw(content, camera: camera, width: size, height: size, into: encoder)
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        #expect(commands.error == nil)
+        var pixels = [SIMD4<UInt8>](repeating: .zero, count: size * size)
+        color.getBytes(&pixels, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
+        return Image(size: size, pixels: pixels)
+    }
+
+    /// A cube of 20 mm in the middle of the plate, at 118...138, sliced.
+    private func cube() async throws -> (plate: BuildPlate, mesh: ObjectMesh, preview: PreviewData) {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(try #require(MockFixtures.modelURL("cube-20mm.stl")), to: project)
+        let object = try #require(try await engine.objects(in: project).first)
+        return (try await engine.plate(), try await engine.mesh(of: object.id, in: project),
+                try await engine.slice(project) { _ in }.preview())
+    }
+
+    private let cubeCamera = Camera.fitting(min: [118, 118, 0], max: [138, 138, 20], aspect: 1)
+
+    private func content(_ scene: ToolpathScene, layers: Range<Int>? = nil, isReduced: Bool = false) -> SceneContent {
+        var content = SceneContent()
+        content.toolpaths = scene
+        content.layers = layers
+        content.isReduced = isReduced
+        return content
+    }
+
+    // MARK: Toolpaths
+
+    @Test func usesTheEnginesMemory() async throws {
+        let preview = try await cube().preview
+        let scene = try #require(ToolpathScene(preview: preview, device: device))
+        #if !targetEnvironment(simulator)
+        #expect(scene.isZeroCopy)
+        #expect(scene.moves.contents() == UnsafeMutableRawPointer(mutating: preview.moves.baseAddress))
+        #endif
+        #expect(scene.lineCount == preview.moves.count { $0.move == PreviewMoveType.extrude.rawValue })
+        #expect(!scene.canReduce)
+    }
+
+    @Test func drawsASlicedCube() async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
+        let picture = try image(content(scene), cubeCamera)
+        // Solid in the middle, in the orange of outer walls or the red of the top; nothing in the corners.
+        let middle = picture[128, 128]
+        #expect(middle.z > 100 && middle.z > middle.x)
+        #expect(picture[2, 2] == SIMD4(0, 0, 0, 255) && picture[253, 2] == SIMD4(0, 0, 0, 255))
+        #expect(picture.coverage > 0.2 && picture.coverage < 0.6)
+    }
+
+    @Test func layerRangeCutsThePrint() async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
+        let full = try image(content(scene), cubeCamera).coverage
+        let half = try image(content(scene, layers: 0..<50), cubeCamera).coverage
+        #expect(try image(content(scene, layers: 0..<0), cubeCamera).coverage == 0)
+        #expect(half > 0.05 && half < full * 0.9)
+        #expect(try image(content(scene, layers: 0..<500), cubeCamera).coverage == full)
+    }
+
+    /// Fewer lines, but the same picture from outside, also where the slider cuts the print.
+    @Test(arguments: [nil, 0..<50] as [Range<Int>?])
+    func theReducedPictureLooksTheSame(layers: Range<Int>?) async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device, reduceAbove: 1500))
+        #expect(scene.canReduce)
+        // Part of the print is left out, but not its top.
+        let first = scene.firstDetailedLayer(of: layers ?? 0..<100)
+        #expect(first > 10 && first < (layers?.upperBound ?? 100) - 1, "\(first)")
+        #expect(try #require(scene.outside).count < scene.lineCount / 2)
+        let full = try image(content(scene, layers: layers), cubeCamera)
+        let reduced = try image(content(scene, layers: layers, isReduced: true), cubeCamera)
+        let different = zip(full.pixels, reduced.pixels).count { abs(Int($0.z) - Int($1.z)) > 24 }
+        #expect(Double(different) / Double(full.pixels.count) < 0.01, "\(different) pixels")
+    }
+
+    @Test func seenFromAboveTheCubeIsWhereItShouldBe() async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
+        let camera = Camera(target: [128, 128, 20], distance: 100, yaw: -.pi / 2, pitch: 1.5)
+        let picture = try image(content(scene, layers: 99..<100), camera)
+        // 20 mm at 100 mm distance with a field of view of 45 degrees cover about 24% of the height.
+        let lit = (0..<256).filter { picture[$0, 128].z > 0 }
+        #expect(abs(lit.count - 61) <= 4, "\(lit.count)")
+        #expect(abs((lit.first! + lit.last!) / 2 - 128) <= 2)
+    }
+
+    /// 250 layers on about 100 pixels: without the far normals this is a moiré pattern.
+    @Test func distantLayersDoNotFlicker() throws {
+        let scene = try #require(ToolpathScene(preview: .stress(moveCount: 2_500_000), device: device))
+        let camera = Camera(target: [128, 128, 25], distance: 500, yaw: -.pi / 2, pitch: 0.15)
+        let roughness = try image(content(scene), camera).roughness
+        #expect(roughness < 4, "\(roughness)")
+    }
+
+    @Test(arguments: [10_000, 123_456])
+    func stressDataIsConsistent(count: Int) throws {
+        let preview = PreviewData.stress(moveCount: count)
+        #expect(preview.moves.count == count)
+        #expect(preview.layers.reduce(0) { $0 + Int($1.move_count) } == count)
+        #expect(preview.moves.allSatisfy { $0.x.isFinite && $0.x > 0 && $0.x < 256 && $0.y > 0 && $0.y < 256 })
+        // Ready for a Metal buffer without a copy.
+        #expect(Int(bitPattern: preview.moves.baseAddress) % Int(getpagesize()) == 0)
+        #expect(try #require(ToolpathScene(preview: preview, device: device)).lineCount > count * 9 / 10)
+    }
+
+    // MARK: Plate and models
+
+    @Test func drawsAModelOnThePlate() async throws {
+        let (plate, mesh, _) = try await cube()
+        var content = SceneContent()
+        content.plate = PlateGeometry(plate: plate, device: device)
+        let empty = try image(content, cubeCamera)
+        content.meshes = [try #require(MeshGeometry(mesh: mesh, device: device))]
+        let picture = try image(content, cubeCamera)
+        // The model is green, the plate grey.
+        #expect(picture[128, 128].y > picture[128, 128].z + 30)
+        #expect(abs(Int(empty[128, 128].y) - Int(empty[128, 128].z)) < 20 && empty.coverage > 0.9)
+        let bounds = try #require(content.bounds)
+        #expect(bounds.min == [0, 0, 0] && bounds.max == [256, 256, 20])
+    }
+
+    @Test func gridStaysInsideThePlate() {
+        let square = PlateGeometry.gridLines([[0, 0], [30, 0], [30, 20], [0, 20]], spacing: 10, z: 0)
+        // Lines at x = 10 and 20 and at y = 10, and four sides.
+        #expect(square.count / 6 == 2 + 1 + 4)
+        let circle = (0..<64).map { i -> SIMD2<Float> in
+            let angle = Float(i) / 32 * .pi
+            return SIMD2(100 + 100 * cos(angle), 100 + 100 * sin(angle))
+        }
+        let points = PlateGeometry.gridLines(circle, spacing: 10, z: 0)
+        for i in stride(from: 0, to: points.count, by: 3) {
+            let point = SIMD2<Float>(points[i], points[i + 1])
+            #expect(simd_distance(point, SIMD2<Float>(100, 100)) < 100.01)
+        }
+    }
+
+    // MARK: Camera
+
+    @Test func gesturesMoveTheCamera() {
+        var camera = Camera(target: [128, 128, 0], distance: 300, yaw: -.pi / 2, pitch: 0.5)
+        camera.orbit(by: [0, 10_000])
+        #expect(camera.pitch < .pi / 2)
+        camera.orbit(by: [0, -10_000])
+        #expect(camera.pitch > -.pi / 2)
+        camera.zoom(by: 2)
+        #expect(camera.distance == 150)
+        camera.zoom(by: 1000)
+        #expect(camera.distance == 5)
+
+        // From the front, moving the fingers right moves the picture right, so the camera looks further left.
+        camera = Camera(target: [128, 128, 0], distance: 300, yaw: -.pi / 2, pitch: 0.5)
+        camera.pan(by: [100, 0], height: 800)
+        #expect(camera.target.x < 128 && abs(camera.target.y - 128) < 0.01)
+    }
+}

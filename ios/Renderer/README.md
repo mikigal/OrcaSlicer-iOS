@@ -1,6 +1,10 @@
-# Toolpath renderer
+# Renderer
 
-Draws the sliced preview with Metal. The shader reads the engine's `sc_preview_move` buffer directly, without a copy. A line is a strip of two triangles that always faces the camera and is shaded as if it were round. The only extra memory is an index of 4 bytes for each drawn line. Layers are ranges of that index, so the layer slider changes two numbers.
+`SceneRenderer` draws the plate, models and the sliced preview with Metal.
+
+## Toolpaths
+
+The shader reads the engine's `sc_preview_move` buffer directly, without a copy. A line is a strip of two triangles that always faces the camera and is shaded as if it were round. The only extra memory is an index of 4 bytes for each drawn line. Layers are ranges of that index, so the layer slider changes two numbers.
 
 ## Measured on an iPhone 15 Pro
 
@@ -21,6 +25,6 @@ Two other ways to build a line were slower and are gone: a prism with 8 vertices
 
 - Memory is not the limit, as long as the core keeps only the compact moves.
 - Up to about 1 million moves can always be drawn completely.
-- Above that, draw the outside and the top visible layer while the view moves, and everything once it rests.
-- Lines thinner than a pixel cause a moiré pattern from afar. Still to be fixed.
+- Above 1.5 million lines, `isReduced` draws the outside and the top visible layers with up to 500,000 lines. Use it while the view moves, and draw everything once it rests. One top layer is not enough: one sees deep into sparse infill.
+- Lines thinner than about two pixels are shaded like the surface they belong to. Shaded as round lines they form a moiré pattern.
 - libvgcode is not needed.

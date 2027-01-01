@@ -102,7 +102,7 @@ targets:
         excludes: ["*.txt"]
       # Copied as text and compiled on the device, so that nobody needs Xcode's separate Metal toolchain yet. Xcode
       # would compile a file that ends in .metal even here.
-      - path: Renderer/Sources/Toolpaths.metal.txt
+      - path: Renderer/Sources/Shaders.metal.txt
         buildPhase: resources
     dependencies:
       - target: SlicerEngine

@@ -18,11 +18,12 @@ struct Move {
 };
 static_assert(sizeof(Move) == 32, "sc_preview_move has changed");
 
-// Same layout as ToolpathUniforms in ToolpathRenderer.swift.
+// Same layout as `Uniforms` in Camera.swift.
 struct Uniforms {
     float4x4 viewProjection;
     float4 cameraPosition;
     float4 lightDirection;
+    float pixelSize; // of one pixel at distance 1, in millimetres
 };
 
 struct VertexOut {
@@ -36,6 +37,7 @@ struct Segment {
     float3 along, side;
     float halfWidth, halfHeight;
     half3 color;
+    bool isWall;
 };
 
 static Segment read_segment(uint index, const device Move *moves, constant half4 *palette) {
@@ -54,6 +56,7 @@ static Segment read_segment(uint index, const device Move *moves, constant half4
     s.along = float3(a, 0);
     s.side = float3(-a.y, a.x, 0);
     s.color = palette[min(uint(move.role), 31u)].rgb;
+    s.isWall = move.role >= 1 && move.role <= 3; // SC_ROLE_INNER_WALL to SC_ROLE_OVERHANG_WALL
     return s;
 }
 
@@ -63,7 +66,9 @@ vertex VertexOut toolpath_vertex(uint vid [[vertex_id]], uint instance [[instanc
                                  constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]]) {
     Segment s = read_segment(visible[instance], moves, palette);
     float3 base = vid >= 2 ? s.end + s.along * (0.5 * s.halfWidth) : s.start - s.along * (0.5 * s.halfWidth);
-    float3 toCamera = normalize(u.cameraPosition.xyz - base);
+    float3 toCamera = u.cameraPosition.xyz - base;
+    float distance = length(toCamera);
+    toCamera /= distance;
     float3 across = cross(s.along, toCamera);
     float len = length(across);
     across = len > 1e-4 ? across / len : s.side;
@@ -72,11 +77,47 @@ vertex VertexOut toolpath_vertex(uint vid [[vertex_id]], uint instance [[instanc
     float reach = max(length(e), 1e-5);
     float side = (vid & 1) ? 1 : -1;
     // The fragment shader rounds the strip: the normal turns from the camera to the edge.
-    return { u.viewProjection * float4(base + across * (side * reach), 1), normalize(across * (side * 1.2) + toCamera), s.color };
+    float3 rounded = normalize(across * (side * 1.2) + toCamera);
+    // Lines thinner than about two pixels would flicker and form moiré patterns. They get the normal of the surface
+    // they belong to instead.
+    float3 surface = s.isWall ? s.side * (dot(toCamera, s.side) < 0 ? -1.0 : 1.0) : float3(0, 0, toCamera.z < 0 ? -1 : 1);
+    float pixels = 2 * reach / (distance * u.pixelSize);
+    float3 normal = normalize(mix(surface, rounded, smoothstep(1.0, 3.5, pixels)));
+    return { u.viewProjection * float4(base + across * (side * reach), 1), normal, s.color };
 }
 
 fragment half4 toolpath_fragment(VertexOut in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
     half3 n = half3(normalize(in.normal));
     half light = 0.45h + 0.45h * saturate(dot(n, half3(u.lightDirection.xyz))) + 0.1h * saturate(n.z);
     return half4(in.color * light, 1);
+}
+
+// Plate and models ----------------------------------------------------------------------------------------------------
+
+vertex float4 flat_vertex(uint vid [[vertex_id]], const device packed_float3 *points [[buffer(0)]],
+                          constant Uniforms &u [[buffer(2)]]) {
+    return u.viewProjection * float4(float3(points[vid]), 1);
+}
+
+fragment half4 flat_fragment(constant half4 &color [[buffer(1)]]) {
+    return color;
+}
+
+struct MeshOut {
+    float4 position [[position]];
+    float3 world;
+};
+
+vertex MeshOut mesh_vertex(uint vid [[vertex_id]], const device packed_float3 *points [[buffer(0)]],
+                           constant Uniforms &u [[buffer(2)]]) {
+    float3 world = points[vid];
+    return { u.viewProjection * float4(world, 1), world };
+}
+
+// Flat shading from the triangle itself: the engine's meshes have no normals.
+fragment half4 mesh_fragment(MeshOut in [[stage_in]], constant Uniforms &u [[buffer(0)]], constant half4 &color [[buffer(1)]]) {
+    float3 n = normalize(cross(dfdx(in.world), dfdy(in.world)));
+    if (dot(n, u.cameraPosition.xyz - in.world) < 0) n = -n;
+    half light = 0.4h + 0.45h * half(saturate(dot(n, u.lightDirection.xyz))) + 0.15h * half(saturate(n.z));
+    return half4(color.rgb * light, 1);
 }
