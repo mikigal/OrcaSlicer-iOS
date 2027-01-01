@@ -57,7 +57,7 @@ private struct PreviewView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: output.file)
+                ShareLink(item: output.file, preview: .plate(output.summary.filename, workspace))
                     // The engine says this G-code must not be printed, or it is not the plate as it is now.
                     .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
                     .accessibilityIdentifier(AccessibilityID.Preview.share)

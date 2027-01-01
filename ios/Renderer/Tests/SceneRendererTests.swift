@@ -248,6 +248,41 @@ struct SceneRendererTests {
         }
     }
 
+    // MARK: Pictures
+
+    @Test(arguments: [(128, 128), (300, 200), (48, 48)])
+    func picturesShowTheModelsOnly(width: Int, height: Int) async throws {
+        let renderer = try SceneRenderer(device: device, sampleCount: 4), queue = try #require(device.makeCommandQueue())
+        let geometry = try #require(MeshGeometry(mesh: try await cube().mesh, device: device))
+        let mesh = PlacedMesh(geometry, isSelected: true)
+        let picture = try #require(renderer.picture(of: [mesh], width: width, height: height, queue: queue))
+        #expect(picture.rgba.count == width * height * 4)
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] { Array(picture.rgba[(y * width + x) * 4..<(y * width + x) * 4 + 4]) }
+        // Empty around the model, and green like every model that is not selected.
+        #expect(pixel(0, 0) == [0, 0, 0, 0] && pixel(width - 1, height - 1) == [0, 0, 0, 0])
+        let middle = pixel(width / 2, height / 2)
+        #expect(middle[3] == 255 && middle[1] > middle[0] + 30)
+        let covered = stride(from: 3, to: picture.rgba.count, by: 4).count { picture.rgba[$0] > 0 }
+        #expect(Double(covered) / Double(width * height) > 0.15)
+        // Half covered edges keep the colour of the model and do not get dark.
+        for i in stride(from: 0, to: picture.rgba.count, by: 4) where picture.rgba[i + 3] > 60 && picture.rgba[i + 3] < 200 {
+            #expect(picture.rgba[i + 1] > 100)
+        }
+        #expect(picture.cgImage?.width == width)
+        #expect(renderer.picture(of: [], width: width, height: height, queue: queue) == nil)
+    }
+
+    /// The engine will ask for pictures on its own threads.
+    @Test func picturesCanBeDrawnOnSeveralThreads() async throws {
+        let renderer = try SceneRenderer(device: device, sampleCount: 4), queue = try #require(device.makeCommandQueue())
+        let mesh = PlacedMesh(try #require(MeshGeometry(mesh: try await cube().mesh, device: device)))
+        let first = renderer.picture(of: [mesh], width: 64, height: 64, queue: queue)?.rgba
+        await withTaskGroup(of: [UInt8]?.self) { group in
+            for _ in 0..<8 { group.addTask { renderer.picture(of: [mesh], width: 64, height: 64, queue: queue)?.rgba } }
+            for await rgba in group { #expect(rgba == first && rgba != nil) }
+        }
+    }
+
     // MARK: Camera
 
     @Test func gesturesMoveTheCamera() {

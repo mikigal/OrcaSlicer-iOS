@@ -63,7 +63,7 @@ private struct PlateView: View {
             }
             if !workspace.models.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: PlateProject(workspace: workspace), preview: SharePreview(workspace.projectName))
+                    ShareLink(item: PlateProject(workspace: workspace), preview: .plate(workspace.projectName, workspace))
                         .accessibilityLabel("Share Project")
                         .accessibilityIdentifier(AccessibilityID.Plate.shareProject)
                 }
@@ -221,6 +221,13 @@ private struct PlateView: View {
         .tint(.action)
         .disabled(workspace.models.isEmpty)
         .accessibilityIdentifier(AccessibilityID.Plate.slice)
+    }
+}
+
+extension SharePreview where Image == SwiftUI.Image, Icon == Never {
+    /// The name of a file with a picture of the plate.
+    static func plate(_ name: String, _ workspace: Workspace) -> Self {
+        SharePreview(name, image: workspace.picture.map { SwiftUI.Image(decorative: $0, scale: 1) } ?? SwiftUI.Image(systemName: "cube"))
     }
 }
 

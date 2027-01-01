@@ -110,6 +110,20 @@ struct WorkspaceTests {
         #expect(PlateLayout.freeSpot(size: [60, 60], occupied: [.init(center: [50, 50], size: [20, 20])], plate: plate) == nil)
     }
 
+    @Test func thePictureFollowsTheModels() async throws {
+        let w = try await workspace()
+        #expect(w.picture == nil)
+        await w.open([try model("cube-20mm.stl")])
+        let first = try #require(w.picture?.dataProvider?.data as Data?)
+        var p = try #require(w.models.first).object.placement
+        p.scale = [1, 1, 3]
+        w.place(w.models[0].id, at: p)
+        await w.finishPlacing()
+        #expect(w.picture?.dataProvider?.data as Data? != first)
+        await w.remove(w.models[0].id)
+        #expect(w.picture == nil)
+    }
+
     @Test func theProjectIsSavedUnderTheModelsName() async throws {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])

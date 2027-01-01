@@ -41,11 +41,12 @@ public struct SceneContent {
 }
 
 /// Draws the plate, models and toolpaths into any render pass.
-public final class SceneRenderer {
+public final class SceneRenderer: @unchecked Sendable { // nothing changes after init
     public static let colorFormat = MTLPixelFormat.bgra8Unorm_srgb
     public static let depthFormat = MTLPixelFormat.depth32Float
 
     public let device: any MTLDevice
+    let sampleCount: Int
     private let toolpaths: any MTLRenderPipelineState
     private let flat: any MTLRenderPipelineState
     private let mesh: any MTLRenderPipelineState
@@ -55,6 +56,7 @@ public final class SceneRenderer {
     public init(device: any MTLDevice, sampleCount: Int = 1) throws {
         final class BundleToken {}
         self.device = device
+        self.sampleCount = sampleCount
         guard let source = Bundle(for: BundleToken.self).url(forResource: "Shaders.metal", withExtension: "txt") else {
             throw EngineError(.internalError, "The app's shaders are missing.")
         }

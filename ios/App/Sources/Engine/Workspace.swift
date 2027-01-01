@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Metal
 import Observation
@@ -57,6 +58,8 @@ final class Workspace {
     var selected: ObjectID?
     /// What the 3D views show at first. Changes with the models, not while one is moved.
     private(set) var focus = SceneCanvas.Focus(min: .zero, max: .one)
+    /// A small picture of the models, for the share sheet.
+    private(set) var picture: CGImage?
     private(set) var slicing = Slicing.idle
     private(set) var output: Output?
     /// The plate or a setting has changed since the last slice.
@@ -231,6 +234,7 @@ final class Workspace {
         models = list
         if !list.contains(where: { $0.id == selected }) { selected = nil }
         updateFocus()
+        await updatePicture()
     }
 
     private func updateFocus() {
@@ -296,7 +300,15 @@ final class Workspace {
                 }
             }
             placing = nil
+            await updatePicture()
         }
+    }
+
+    private func updatePicture() async {
+        let meshes = models.compactMap { model in model.geometry.map { PlacedMesh($0, transform: model.transform) } }
+        guard let graphics = Graphics.shared else { return }
+        let renderer = graphics.renderer, queue = graphics.queue
+        picture = await Task.detached { renderer.picture(of: meshes, width: 256, height: 256, queue: queue)?.cgImage }.value
     }
 
     /// Waits until the engine has all placements.

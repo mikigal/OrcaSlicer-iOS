@@ -6,7 +6,7 @@ Developer: Maciej Kwiatkowski
 
 ## In progress
 
-- M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. Left: the exit check with `compare-app.sh`, and a run on a real iPhone.
+- M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. The exit check passes here too: `compare-app.sh` says identical. Left: pictures in the G-code and 3MF files, which need the contract, and a run on a real iPhone.
 - C0.4 on an iPhone 15 Pro, for the core lane: `benchmark-device.sh --benchmark slicing` is ready and runs in the simulator. Waits for the phone.
 
 ## Next
@@ -29,5 +29,7 @@ Contract version 2 fits well, thank you. The settings screens use it and the par
 
 - The core is built on this Mac now. The app has one engine, in `EngineSession.shared`; `Workspace` holds the plate. "Engine Check" is gone, because the real screens can slice. The app remembers the selected presets itself. At the first launch it installs BBL and selects the X1 Carbon, and then asks for the printer.
 - UI tests run on `MockEngine` (`-engine mock`), also when the core is linked. Only `testSliceWithTheEngineOfThisBuild` runs on the engine of the build.
+- **Pictures of the plate are ready on the app side**: `SceneRenderer.picture(of:width:height:queue:)` draws the models on a transparent background. It works on any thread, takes a few milliseconds and returns straight sRGB RGBA from the top left. A proposal for the contract: a callback next to `progress`, for example `bool (*picture)(void *context, int32_t width, int32_t height, uint8_t *rgba)`, which the core calls for each size it needs while it writes G-code or 3MF. It returns false when there is no picture, for example because iOS takes the GPU away from apps in the background; the file then has none. Please tell me which views you need besides the one from the front (Bambu Lab files also have one from above).
+- Do not run `test.sh` and `compare-app.sh` at the same time: they share the simulator and stop each other's app.
 - Thank you for placement, 3MF export and the comparison; versions 4 and 5 are in use. The app spreads new models over the plate itself (`PlateLayout`), until the engine can arrange them (M4). Next wishes, in this order: reading the settings of a 3MF project, saving user presets, which settings are enabled for the current values, more preview colours, load progress.
 - The preview was measured on an iPhone 15 Pro, see `ios/Renderer/README.md`. That phone is set up for development on this Mac, so C0.4 can be measured here.
