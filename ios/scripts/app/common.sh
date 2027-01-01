@@ -14,8 +14,9 @@ SCHEME="SlicerApp"
 APP_NAME="SlicerApp"
 
 # The project's own simulators. Override the device types with these variables if a runtime lacks them.
-SIM_NAME_DEFAULT="SlicerApp iPhone"
-SIM_NAME_SMALL="SlicerApp small iPhone"
+# SLICER_SIM_SUFFIX gives a second copy of the repository its own simulators, so that both can run tests at once.
+SIM_NAME_DEFAULT="SlicerApp iPhone${SLICER_SIM_SUFFIX:+ $SLICER_SIM_SUFFIX}"
+SIM_NAME_SMALL="SlicerApp small iPhone${SLICER_SIM_SUFFIX:+ $SLICER_SIM_SUFFIX}"
 SIM_DEVICE_DEFAULT="${SLICER_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17}"
 SIM_DEVICE_SMALL="${SLICER_SIM_SMALL_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation}"
 
@@ -76,8 +77,10 @@ sim_boot() {
 # simulator stop each other's app, which looks like a crash ("signal kill").
 # $1: "default" or "small"
 sim_lock() {
-    local lock="$BUILD_DIR/sim-$1.lock" owner
-    mkdir -p "$BUILD_DIR"
+    # One place for all copies of the repository on this machine: they share the simulators.
+    local folder="$HOME/Library/Caches/slicer-app-scripts" owner
+    local lock="$folder/sim-$1${SLICER_SIM_SUFFIX:+-$SLICER_SIM_SUFFIX}.lock"
+    mkdir -p "$folder"
     until (set -o noclobber; echo $$ > "$lock") 2>/dev/null; do
         owner=$(cat "$lock" 2>/dev/null || true)
         if [[ -n "$owner" ]] && ! kill -0 "$owner" 2>/dev/null; then
