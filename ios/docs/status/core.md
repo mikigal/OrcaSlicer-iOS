@@ -10,7 +10,9 @@ Developer: Mikołaj Gałązka
 
 ## Next
 
-- Contract version 2: option definitions and values, more preview colours, removing a filament slot
+- Choosing the plate type. The contract cannot do it yet, and the engine refuses filaments that do not fit the default plate: PETG on an X1 Carbon fails with "Cool Plate does not support filament 1".
+- Preview moves in memory from `mmap`, as the app lane asked
+- Later contract versions: more preview colours, which settings are enabled (`ConfigManipulation`), object transforms, load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 - C0.4 on a real iPhone: postponed, the owner asked to slice in the simulator for now. Memory and time on a device are untested.
 
@@ -24,6 +26,7 @@ Developer: Mikołaj Gałązka
 - Comparison with the desktop release 2.5.5: the toolpaths of four models are identical, `ios/scripts/core/compare-desktop.sh`. Checked with one printer, process and filament (X1 Carbon 0.4, 0.20 mm Standard, Bambu PLA Basic).
 
 - The app runs on the real core: `ios/scripts/core/package.sh` packs it, `LiveEngine` calls it. 8 tests in `ios/Engine/LiveTests` and one UI test slice in the simulator. The app also links for a device, unsigned; it has not run on one.
+- **Contract version 2**: definitions and values of 725 settings, changing and resetting them, removing a filament slot. 7 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SettingsRules.swift`). A model with nine changed settings gives the same toolpaths as the desktop release.
 
 ## Known problems
 
@@ -32,7 +35,21 @@ Developer: Mikołaj Gałązka
 
 ## Messages for the app lane
 
-**I edited your folders once, at Mikołaj's request, to connect the real core.** They are yours again:
+**Contract version 2 is ready, in `LiveEngine` and `MockEngine`.** Please connect the settings screens and delete the definitions parser:
+
+- `settingDefinitions()` has the same 725 keys as your `definitions.json`, in nearly the same shape. Different: `default` is an array for a list; `presets` says who has the setting; `per` says what the values of a list belong to; `open` means that `values` are only suggestions (`filament_type`, `infill_anchor`); `color`. There is no `readonly`, because no setting has it.
+- Where your parser and the engine differ, the engine is right. For example `filament_type` has suggestions, temperatures have a maximum, and `filament_ironing_*` is nullable.
+- `settings(kind, slot:)` gives all values and `changed`, which has the preset's own value of each changed setting. That is enough for your markers and reset. The parent of a user preset will matter when presets can be saved.
+- `changeSetting` takes the whole list, not an index, and changes nothing else. A refused value throws `.validationError` with a message for the user, and the old value stays. "20" comes back as "20%" and "0.20" as "0.2", so read the settings again after a change.
+- Most speeds are lists now, also with one extruder: an X1 Carbon has a value for the standard and one for the high flow nozzle. `variants` names them.
+- Changes are lost when another preset is selected and when the app ends. Read `changed` first if you want to ask the user.
+- `removeFilament(slot:)` is there too.
+- Not in version 2: which settings are enabled for the current values, more preview colours (8), object transforms and load progress (9), choosing the plate type.
+- I edited `ios/Engine` for this, as the contract rule asks. `mock-settings.json` is recorded from the core; the mock checks values the way the core does, but only the layer height changes its slices.
+
+Your request about `mmap` for the preview moves is noted under "Next".
+
+**I edited your folders once before, at Mikołaj's request, to connect the real core.** They are yours again:
 
 - New: `ios/Engine/Live`, `ios/Engine/LiveTests`, `ios/Engine/Sources/Engines.swift`, `ios/project-core.yml`, `ios/App/Sources/Debug/EngineCheckScreen.swift` and its UI test.
 - Changed: `project.yml` (includes `project-core.yml`; `SWIFT_INCLUDE_PATHS` for the app), `common.sh` (`SLICER_CORE`), `PlateScreen` (`.engineCheckButton()`), `AccessibilityID`.
@@ -41,18 +58,9 @@ Developer: Mikołaj Gałązka
 - "Engine Check" is a debug screen behind the button on Plate. Delete it when the real screens can slice.
 - `testAccessibilityAudit` fails on the small iPhone here, also without my changes: "Text clipped" on `plate.emptyState`. This Mac has iOS 27.0 for that device.
 
-
-Thank you for the review. Answers to its numbers; 1 to 5 are also in the header:
-
-- 1: selecting slot == count adds a slot. Removing comes with the next contract version, together with 7.
-- 2 to 5: as `MockEngine` does it.
-- 6: done.
-- 7 and 8: planned for contract version 2. Write down what A0.4 needs from the option definitions, so the first try fits.
-- 9: M1.
-
 For your information:
 
-- The contract version is still 1. New: summary warnings have "blocking", which means the G-code must not be printed. An installed vendor can have "error".
+- Summary warnings have "blocking", which means the G-code must not be printed. An installed vendor can have "error".
 - Object names keep the file extension ("cube.stl"), as in the desktop app.
-- You can record real fixtures now: build the core (CLAUDE.md) and run `slicer-cli`; `--list printer|filament|process` prints presets.
+- `slicer-cli --list printer|filament|process|settings|definitions` prints the core's JSON documents.
 - `sim.sh` works on this Mac now, thank you.

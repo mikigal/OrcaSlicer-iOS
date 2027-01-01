@@ -1,0 +1,11 @@
+[
+  {"key": "layer_height", "presets": ["process"], "type": "float", "list": false, "mode": "simple", "default": "0.2",
+   "label": "Layer height", "tooltip": "Slicing height for each layer.", "category": "Quality", "unit": "mm", "min": 0},
+  {"key": "sparse_infill_pattern", "presets": ["process"], "type": "enum", "list": false, "mode": "simple", "default": "crosshatch",
+   "label": "Sparse infill pattern", "values": ["rectilinear", "gyroid"], "valueLabels": ["Rectilinear", "Gyroid"]},
+  {"key": "filament_z_hop", "presets": ["filament"], "type": "float", "list": true, "per": "variant", "mode": "simple",
+   "default": ["0.4"], "label": "Z-hop height", "unit": "mm", "min": 0, "max": 5, "nullable": true},
+  {"key": "filament_type", "presets": ["filament"], "type": "string", "list": true, "per": "filament", "mode": "simple",
+   "default": ["PLA"], "values": ["ABS", "PLA"], "valueLabels": ["ABS", "PLA"], "open": true},
+  {"key": "compatible_printers", "presets": ["filament", "process"], "type": "string", "list": true, "mode": "simple", "default": []}
+]

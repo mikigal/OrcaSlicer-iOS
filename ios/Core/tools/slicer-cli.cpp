@@ -17,7 +17,11 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --process NAME    process preset; the printer's default when left out
   --filament NAME   filament preset; repeat it for more slots
   --output FILE     where to write the G-code
-  --list KIND       print the printer, filament or process presets and stop
+  --set KIND.KEY=VALUE
+                    change a setting of the printer, the process or the first filament, for example
+                    process.layer_height=0.28 or, for a list, 'filament.nozzle_temperature=["210","210"]'
+  --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
+                    selected presets, or the definitions of all settings
   --quiet           do not print progress
 )";
 
@@ -35,6 +39,36 @@ static std::string take(char *text)
     std::string copy = text;
     sc_string_free(text);
     return copy;
+}
+
+static sc_preset_kind kind_named(const std::string &name)
+{
+    if (name == "printer") return SC_PRESET_PRINTER;
+    if (name == "filament") return SC_PRESET_FILAMENT;
+    if (name == "process") return SC_PRESET_PROCESS;
+    std::fprintf(stderr, "Unknown kind of preset: %s\n%s", name.c_str(), USAGE);
+    std::exit(2);
+}
+
+// KIND.KEY=VALUE. A value that is not a JSON array is a text.
+static void change(sc_engine *engine, const std::string &change, sc_error &error)
+{
+    const size_t dot = change.find('.'), equals = change.find('=');
+    if (dot == std::string::npos || equals == std::string::npos || equals < dot) {
+        std::fputs(USAGE, stderr);
+        std::exit(2);
+    }
+    std::string value = change.substr(equals + 1);
+    if (value.empty() || value.front() != '[') {
+        std::string text = "\"";
+        for (const char c : value)
+            if (c == '\n') text += "\\n";
+            else if (c == '"' || c == '\\') text += std::string("\\") + c;
+            else text += c;
+        value = text + "\"";
+    }
+    const std::string key = change.substr(dot + 1, equals - dot - 1);
+    check(sc_setting_set(engine, kind_named(change.substr(0, dot)), 0, key.c_str(), value.c_str(), &error), error, "Changing a setting");
 }
 
 static double megabytes(uint64_t bytes)
@@ -63,7 +97,7 @@ struct Progress
 int main(int argc, char **argv)
 {
     std::string              resources, data, vendor, printer, process, output, list;
-    std::vector<std::string> filaments, models;
+    std::vector<std::string> filaments, changes, models;
     Progress                 progress;
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
@@ -86,6 +120,7 @@ int main(int argc, char **argv)
         else if (option == "--printer") printer = value;
         else if (option == "--process") process = value;
         else if (option == "--filament") filaments.push_back(value);
+        else if (option == "--set") changes.push_back(value);
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
         else {
@@ -124,10 +159,23 @@ int main(int argc, char **argv)
         check(sc_preset_select(engine, SC_PRESET_PROCESS, 0, process.c_str(), &error), error, "Selecting the process");
     for (size_t slot = 0; slot < filaments.size(); ++slot)
         check(sc_preset_select(engine, SC_PRESET_FILAMENT, int32_t(slot), filaments[slot].c_str(), &error), error, "Selecting a filament");
+    for (const std::string &setting : changes)
+        change(engine, setting, error);
     if (!list.empty()) {
-        const sc_preset_kind kind = list == "printer" ? SC_PRESET_PRINTER : list == "filament" ? SC_PRESET_FILAMENT : SC_PRESET_PROCESS;
-        check(sc_presets_json(engine, kind, &json, &error), error, "Listing presets");
-        std::puts(take(json).c_str());
+        if (list == "definitions") {
+            check(sc_setting_definitions_json(engine, &json, &error), error, "Reading the definitions");
+            std::puts(take(json).c_str());
+        } else if (list == "settings") {
+            std::string all;
+            for (const char *kind : {"printer", "filament", "process"}) {
+                check(sc_settings_json(engine, kind_named(kind), 0, &json, &error), error, "Reading the settings");
+                all += std::string(all.empty() ? "{" : ",") + "\"" + kind + "\":" + take(json);
+            }
+            std::puts((all + "}").c_str());
+        } else {
+            check(sc_presets_json(engine, kind_named(list), &json, &error), error, "Listing presets");
+            std::puts(take(json).c_str());
+        }
         sc_engine_destroy(engine);
         return 0;
     }

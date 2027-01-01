@@ -19,8 +19,22 @@ public protocol SlicerEngine: Actor {
     /// `slot` is the filament slot, starting at 0; use 0 for printers and processes. Choosing a printer can replace
     /// the filament or process, so read `selection()` again afterwards.
     func selectPreset(_ kind: PresetKind, slot: Int, name: String) throws(EngineError)
+    /// The later slots move up. A printer needs at least one slot, or one for each of its tools.
+    func removeFilament(slot: Int) throws(EngineError)
     func selection() throws(EngineError) -> PresetSelection
     func plate() throws(EngineError) -> BuildPlate
+
+    // Settings
+    /// Every setting a person can edit. Does not change while the app runs.
+    func settingDefinitions() throws(EngineError) -> [SettingDefinition]
+    /// The settings of a selected preset. `slot` as in `selectPreset`.
+    func settings(_ kind: PresetKind, slot: Int) throws(EngineError) -> PresetSettings
+    /// Changes a setting for the next slices and leaves the preset as it is. Filament slots with the same preset share
+    /// the change, and it is lost when the preset is no longer selected. A value the engine cannot use fails with
+    /// `.validationError` and a message for the user; the old value stays.
+    func changeSetting(_ key: String, to value: SettingValue, in kind: PresetKind, slot: Int) throws(EngineError)
+    /// Goes back to the value stored in the preset, for all settings when `key` is nil.
+    func resetSetting(_ key: String?, in kind: PresetKind, slot: Int) throws(EngineError)
 
     // Projects
     func createProject() throws(EngineError) -> ProjectID

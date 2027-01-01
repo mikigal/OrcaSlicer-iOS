@@ -1,0 +1,3 @@
+{"preset": "0.20mm Standard @BBL X1C", "values": {"layer_height": "0.28", "outer_wall_speed": ["200", "350"]},
+ "changed": {"layer_height": "0.2"},
+ "variants": [{"extruder": 0, "name": "Direct Drive Standard"}, {"extruder": 0, "name": "Direct Drive High Flow"}]}

@@ -5,6 +5,7 @@ add_library(slicer_core STATIC
     src/job.cpp
     src/project.cpp src/project.hpp
     src/result.cpp src/result.hpp
+    src/settings.cpp src/settings.hpp
 )
 target_include_directories(slicer_core PUBLIC include PRIVATE src)
 target_compile_options(slicer_core PRIVATE -Wall -Wextra -Wno-unused-parameter)

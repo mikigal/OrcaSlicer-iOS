@@ -47,6 +47,9 @@ struct Engine
     nlohmann::json json(const std::function<sc_status(char **, sc_error *)> &call);
     nlohmann::json selection();
     sc_status      select(sc_preset_kind kind, const char *name, int32_t slot = 0);
+    nlohmann::json settings(sc_preset_kind kind, int32_t slot = 0);
+    sc_status      set(sc_preset_kind kind, const std::string &key, const nlohmann::json &value, int32_t slot = 0);
+    sc_status      reset(sc_preset_kind kind, const char *key = nullptr, int32_t slot = 0);
 
     TempFolder folder;
     sc_engine *handle = nullptr;

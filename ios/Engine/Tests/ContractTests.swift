@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 1)
+        #expect(SC_CONTRACT_VERSION == 2)
     }
 
     @Test func statusesMapBothWays() {
@@ -63,6 +63,30 @@ struct ContractTests {
 
     @Test func selectionDecodes() throws {
         #expect(try sample(PresetSelection.self, "selection.json").filaments == ["Bambu PLA Basic @BBL X1C"])
+    }
+
+    @Test func settingDefinitionsDecode() throws {
+        let list = try sample([SettingDefinition].self, "setting-definitions.json")
+        #expect(list.map(\.type) == [.float, .enum, .float, .string, .string])
+        let height = list[0], hop = list[2]
+        #expect(height.presets == [.process] && height.mode == .simple && height.unit == "mm")
+        #expect(height.min == 0 && height.max == nil && !height.isList && !height.isNullable)
+        #expect(height.defaultValue == .text("0.2"))
+        #expect(list[1].values.count == list[1].valueLabels.count)
+        #expect(hop.isList && hop.isNullable && hop.scope == .variant && hop.defaultValue == .list(["0.4"]))
+        #expect(list[4].presets == [.filament, .process] && list[4].scope == nil)
+    }
+
+    @Test func settingsDecode() throws {
+        let settings = try sample(PresetSettings.self, "settings.json")
+        #expect(settings.values["outer_wall_speed"] == .list(["200", "350"]))
+        #expect(settings.changed == ["layer_height": .text("0.2")])
+        #expect(settings.variants.map(\.extruder) == [0, 0])
+    }
+
+    @Test func settingValuesEncode() {
+        #expect(ContractJSON.encode(.text("a\n\"b")) == "\"a\\n\\\"b\"")
+        #expect(ContractJSON.encode(.list(["1", "nil"])) == "[\"1\",\"nil\"]")
     }
 
     @Test func plateDecodes() throws {

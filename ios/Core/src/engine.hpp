@@ -7,7 +7,9 @@
 
 #include <boost/filesystem/path.hpp>
 
+#include <array>
 #include <atomic>
+#include <map>
 #include <string>
 
 struct sc_engine
@@ -18,10 +20,16 @@ struct sc_engine
     boost::filesystem::path system_dir; // installed vendors
     boost::filesystem::path temp_dir;
     std::string             load_errors;
+    // Settings changed since their preset was selected: for each sc_preset_kind, by preset name. The engine itself can
+    // only hold the changes of one filament.
+    std::array<std::map<std::string, Slic3r::DynamicPrintConfig>, 3> changes;
     std::atomic<bool>       slicing{false};
 };
 
 namespace core {
+
+Slic3r::PresetCollection &collection(sc_engine &engine, sc_preset_kind kind);
+void                      require_printer(const sc_engine &engine);
 
 // The settings a slice runs with. Same steps as Plater::priv::update_background_process() in the desktop app.
 Slic3r::DynamicPrintConfig slicing_config(sc_engine &engine);

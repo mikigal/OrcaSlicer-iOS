@@ -1,0 +1,134 @@
+import Foundation
+
+/// The settings of MockEngine's presets, recorded from the core by ios/scripts/core/record_fixture.py, and the changes
+/// made to them. Follows the rules of sc_setting_set().
+struct MockSettings {
+    /// JSON documents as the core returned them.
+    private struct Recording: Decodable {
+        let definitions: [SettingDefinition]
+        let printer: [PresetSettings]
+        let filament: [PresetSettings]
+        let process: [PresetSettings]
+
+        static let bundled = Result {
+            guard let url = MockFixtures.url("mock-settings.json") else { throw CocoaError(.fileNoSuchFile) }
+            return try JSONDecoder().decode(Recording.self, from: Data(contentsOf: url))
+        }
+    }
+
+    private struct PresetID: Hashable {
+        let kind: PresetKind
+        let name: String
+    }
+
+    let definitions: [SettingDefinition]
+    private let stored: [PresetID: PresetSettings]
+    private var changes: [PresetID: [String: SettingValue]] = [:]
+
+    init() throws(EngineError) {
+        let recording: Recording
+        do {
+            recording = try Recording.bundled.get()
+        } catch {
+            throw EngineError(.presetError, "The mock settings are missing or damaged: \(error)")
+        }
+        definitions = recording.definitions
+        let all = [(PresetKind.printer, recording.printer), (.filament, recording.filament), (.process, recording.process)]
+        stored = Dictionary(uniqueKeysWithValues: all.flatMap { kind, presets in
+            presets.map { (PresetID(kind: kind, name: $0.preset), $0) }
+        })
+    }
+
+    func settings(_ kind: PresetKind, _ name: String) throws(EngineError) -> PresetSettings {
+        let id = PresetID(kind: kind, name: name)
+        guard let preset = stored[id] else {
+            throw EngineError(.presetError, "The mock has no settings for \(name).")
+        }
+        let changes = changes[id] ?? [:]
+        return PresetSettings(preset: name, values: preset.values.merging(changes) { $1 },
+                              changed: preset.values.filter { changes[$0.key] != nil }, variants: preset.variants)
+    }
+
+    mutating func set(_ key: String, to value: SettingValue, _ kind: PresetKind, _ name: String) throws(EngineError) {
+        let definition = try definition(key, kind)
+        guard let old = try settings(kind, name).values[key] else {
+            throw EngineError(.invalidArgument, "\(name) has no setting \(key).", settingKey: key)
+        }
+        let new: SettingValue
+        switch value {
+        case .text(let text) where !definition.isList:
+            new = .text(try Self.read(text, definition))
+        case .list(let items) where definition.isList:
+            var texts: [String] = []
+            for item in items { texts.append(try Self.read(item, definition)) }
+            guard definition.scope == nil || texts.count == old.texts.count else {
+                throw EngineError(.invalidArgument, "The setting \(key) needs \(old.texts.count) values.", settingKey: key)
+            }
+            new = .list(texts)
+        default:
+            throw EngineError(.invalidArgument, "The setting \(key) needs \(definition.isList ? "a list" : "a text").", settingKey: key)
+        }
+        let id = PresetID(kind: kind, name: name)
+        changes[id, default: [:]][key] = new == stored[id]?.values[key] ? nil : new
+    }
+
+    /// Resets all settings when `key` is nil.
+    mutating func reset(_ key: String?, _ kind: PresetKind, _ name: String) throws(EngineError) {
+        let id = PresetID(kind: kind, name: name)
+        if let key {
+            _ = try definition(key, kind)
+            changes[id]?[key] = nil
+        } else {
+            changes[id] = nil
+        }
+    }
+
+    /// Presets lose their changes when they are no longer selected.
+    mutating func keepChanges(of selection: [PresetKind: [String]]) {
+        changes = changes.filter { selection[$0.key.kind]?.contains($0.key.name) == true }
+    }
+
+    private func definition(_ key: String, _ kind: PresetKind) throws(EngineError) -> SettingDefinition {
+        guard let definition = definitions.first(where: { $0.key == key && $0.presets.contains(kind) }) else {
+            throw EngineError(.invalidArgument, "There is no \(kind.contractName) setting \(key).", settingKey: key)
+        }
+        return definition
+    }
+
+    /// The text in the form the core writes, so "0.20" becomes "0.2".
+    private static func read(_ text: String, _ definition: SettingDefinition) throws(EngineError) -> String {
+        func refuse(_ reason: String) -> EngineError {
+            EngineError(.validationError, "\(definition.fullLabel ?? definition.label ?? definition.key): \(reason)",
+                        settingKey: definition.key)
+        }
+        if definition.isNullable, text == "nil" { return text }
+
+        switch definition.type {
+        case .int, .float, .percent, .floatOrPercent:
+            let isPercent = text.hasSuffix("%") && (definition.type == .percent || definition.type == .floatOrPercent)
+            let digits = isPercent ? String(text.dropLast()) : text
+            let isNumber = definition.type == .int ? digits.wholeMatch(of: /[+-]?[0-9]+/) != nil
+                : digits.wholeMatch(of: /[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)/) != nil
+            guard isNumber, let number = Double(digits) else { throw refuse("\"\(text)\" is not a number.") }
+            guard number >= definition.min ?? -.infinity, number <= definition.max ?? .infinity,
+                  definition.type != .int || Int32(exactly: number) != nil else {
+                throw refuse("\(text) is out of range.")
+            }
+            let written = Int(exactly: number).map(String.init) ?? String(number)
+            return isPercent || definition.type == .percent ? written + "%" : written
+        case .bool:
+            guard text == "0" || text == "1" else { throw refuse("\"\(text)\" is neither 0 nor 1.") }
+        case .enum:
+            guard definition.values.contains(text) else { throw refuse("there is no choice \"\(text)\".") }
+        case .point, .points:
+            let separator: Character = definition.isList ? "x" : ","
+            let points = definition.type == .points ? text.split(separator: ",", omittingEmptySubsequences: false) : [text[...]]
+            guard points.allSatisfy({ point in
+                let numbers = point.split(separator: separator, omittingEmptySubsequences: false)
+                return numbers.count == 2 && numbers.allSatisfy { $0.wholeMatch(of: /[+-]?[0-9]+(\.[0-9]*)?/) != nil }
+            }) else { throw refuse("\"\(text)\" is not a point.") }
+        case .string: break
+        }
+        return text
+    }
+}

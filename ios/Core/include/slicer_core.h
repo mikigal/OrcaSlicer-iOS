@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 1
+#define SC_CONTRACT_VERSION 2
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -93,11 +93,15 @@ sc_status sc_vendor_install(sc_engine *engine, const char *vendor_id, sc_error *
 sc_status sc_presets_json(sc_engine *engine, sc_preset_kind kind, char **json, sc_error *error);
 
 // `slot` is the filament slot, starting at 0. Use 0 for printers and processes. A filament for the slot after the last
-// one adds a slot; slots cannot be removed yet.
+// one adds a slot.
 // Choosing a printer also replaces a filament or process that does not fit it. Read the selection again afterwards.
+// A preset that is no longer selected loses its changed settings.
 // A filament or process that does not fit the printer is refused with SC_PRESET_ERROR.
 // The selection is not remembered between launches yet.
 sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, sc_error *error);
+
+// Removes a filament slot; the later ones move up. A printer needs at least one, or one for each of its tools.
+sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error);
 
 // {"printer": "...", "process": "...", "filaments": ["..."]}
 sc_status sc_selection_json(sc_engine *engine, char **json, sc_error *error);
@@ -105,6 +109,51 @@ sc_status sc_selection_json(sc_engine *engine, char **json, sc_error *error);
 // The build plate of the selected printer, in plate coordinates:
 // {"shape": [[0, 0], [256, 0], [256, 256], [0, 256]], "exclude": [[0, 0], [18, 0], [18, 28], [0, 28]], "height": 250}
 sc_status sc_plate_json(sc_engine *engine, char **json, sc_error *error);
+
+// --- Settings --------------------------------------------------------------------------------------------------------
+
+// A value is the text the engine writes to preset files: "0.2", "1" for true, "15%", "gyroid". Numbers always have a
+// decimal point. A setting with "list" has an array of such texts.
+// A point is "10,20", but "10x20" as an item of a list. An item of type "points" is "0x0,10x0,10x20".
+// An item of a "nullable" list can be "nil". The filament then leaves the setting of the same name without "filament_"
+// as it is.
+
+// Every setting a person can edit. Read it once, it does not change while the app runs:
+// [{"key": "layer_height", "presets": ["process"], "type": "float", "list": false, "mode": "simple", "default": "0.2",
+//   "label": "Layer height", "fullLabel": "...", "tooltip": "...", "category": "Quality", "unit": "mm", "min": 0}]
+// "presets" holds one or more of "printer", "filament" and "process".
+// "type" is float, int, bool, percent, floatOrPercent, string, enum, point or points.
+// "mode" is simple, advanced, expert or develop.
+// A list with "per" keeps its length. Its values belong to:
+//   "variant"      each entry of "variants" in sc_settings_json(), for example a standard and a high flow nozzle
+//   "variantMode"  the same with two values for each entry, for normal and silent mode
+//   "extruder"     each extruder
+//   "filament"     the filament, so there is one
+//   "other"        something the tooltip explains
+// Some presets store fewer values, or none: go by the length you get. Other lists can have any length.
+// An enum has "values" and "valueLabels". With "open": true these are only suggestions.
+// "nullable", "multiline" and "color" are there when they are true. Texts, "min" and "max" are missing when
+// there are none. Texts are in English, as in upstream's translation files.
+// Left out on purpose: names and identifiers, scripts and plugins, and the connection to a printer with its passwords.
+sc_status sc_setting_definitions_json(sc_engine *engine, char **json, sc_error *error);
+
+// The settings of a selected preset, with the changes made since it was selected. `slot` as in sc_preset_select().
+// {"preset": "0.20mm Standard @BBL X1C", "values": {"layer_height": "0.28", "outer_wall_speed": ["200"]},
+//  "changed": {"layer_height": "0.2"}, "variants": [{"extruder": 0, "name": "Direct Drive Standard"}]}
+// "changed" holds the changed settings with the values stored in the preset. The "variants" of a filament have no
+// "extruder".
+sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, char **json, sc_error *error);
+
+// Changes one setting of a selected preset. `value` is JSON: a text, or an array of texts for a list.
+// The preset itself stays as it is, and the next slice uses the change. Filament slots with the same preset share it.
+// Changes are not remembered between launches yet.
+// Text the engine cannot read and numbers out of range are refused with SC_VALIDATION_ERROR, and the old value stays.
+// The number of extruders cannot be changed yet, because nozzle_diameter keeps its length.
+sc_status sc_setting_set(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *key, const char *value,
+                         sc_error *error);
+
+// Goes back to the value stored in the preset. With a NULL `key`, all settings of the preset do.
+sc_status sc_setting_reset(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *key, sc_error *error);
 
 // --- Project ---------------------------------------------------------------------------------------------------------
 

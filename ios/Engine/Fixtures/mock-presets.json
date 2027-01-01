@@ -38,13 +38,13 @@
     { "name": "Generic PLA @System", "vendor": "OrcaFilamentLibrary", "compatible_printers": ["Voron 2.4 350 0.4 nozzle"] }
   ],
   "processes": [
-    { "name": "0.20mm Standard @BBL X1C", "vendor": "BBL", "layer_height": 0.2, "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
-    { "name": "0.16mm Optimal @BBL X1C", "vendor": "BBL", "layer_height": 0.16, "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
-    { "name": "0.28mm Extra Draft @BBL X1C", "vendor": "BBL", "layer_height": 0.28, "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
-    { "name": "0.20mm Standard @BBL A1M", "vendor": "BBL", "layer_height": 0.2, "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
-    { "name": "0.12mm Fine @BBL A1M", "vendor": "BBL", "layer_height": 0.12, "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
-    { "name": "0.20mm Standard @MK4", "vendor": "Prusa", "layer_height": 0.2, "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
-    { "name": "0.20mm Standard @Voron", "vendor": "Voron", "layer_height": 0.2, "compatible_printers": ["Voron 2.4 350 0.4 nozzle"] }
+    { "name": "0.20mm Standard @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "0.16mm Optimal @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "0.28mm Extra Draft @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },
+    { "name": "0.20mm Standard @BBL A1M", "vendor": "BBL", "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
+    { "name": "0.12mm Fine @BBL A1M", "vendor": "BBL", "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
+    { "name": "0.20mm Standard @MK4", "vendor": "Prusa", "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
+    { "name": "0.20mm Standard @Voron", "vendor": "Voron", "compatible_printers": ["Voron 2.4 350 0.4 nozzle"] }
   ],
   "selection": {
     "printer": "Bambu Lab X1 Carbon 0.4 nozzle",

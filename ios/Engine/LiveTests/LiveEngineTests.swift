@@ -19,6 +19,7 @@ import Testing
             try await engine.installVendor(id: "BBL")
         }
         try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab X1 Carbon 0.4 nozzle")
+        try await engine.selectPreset(.process, slot: 0, name: "0.20mm Standard @BBL X1C")
         return engine
     }
 
@@ -52,6 +53,28 @@ import Testing
         let other = try #require(try await engine.presets(.filament).first { !$0.compatible })
         await #expect { try await engine.selectPreset(.filament, slot: 0, name: other.name) } throws: { kind(of: $0) == .presetError }
         await #expect { try await engine.selectPreset(.filament, slot: .max, name: "") } throws: { kind(of: $0) == .invalidArgument }
+    }
+
+    @Test func settingsFollowTheContract() async throws {
+        try await checkSettingsRules(engine())
+    }
+
+    /// The mock's recording is out of date when this fails: run ios/scripts/core/record_fixture.py.
+    @Test func mockHasTheSameSettings() async throws {
+        let engine = try await engine(), mock = try MockEngine(behavior: .instant)
+        #expect(try await engine.settingDefinitions() == mock.settingDefinitions())
+        for kind in PresetKind.allCases {
+            #expect(try await engine.settings(kind, slot: 0) == mock.settings(kind, slot: 0))
+        }
+    }
+
+    @Test func aChangedLayerHeightChangesTheSlice() async throws {
+        let engine = try await engine()
+        let project = try await project("cube-20mm.stl", in: engine)
+        try await engine.changeSetting("layer_height", to: .text("0.25"), in: .process, slot: 0)
+        let result = try await engine.slice(project) { _ in }
+        try await engine.resetSetting(nil, in: .process, slot: 0)
+        #expect(result.summary.layers == 80) // one of 0.2 mm and 79 of 0.25 mm
     }
 
     @Test func objects() async throws {

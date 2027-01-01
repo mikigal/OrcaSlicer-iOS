@@ -67,11 +67,13 @@ public actor LiveEngine: SlicerEngine {
     }
 
     public func selectPreset(_ kind: PresetKind, slot: Int, name: String) throws(EngineError) {
-        guard let slot = Int32(exactly: slot) else {
-            throw EngineError(.invalidArgument, "Slot \(slot) does not exist.")
-        }
-        let engine = try engine()
+        let engine = try engine(), slot = try cSlot(slot)
         try check { sc_preset_select(engine, kind.cValue, slot, name, $0) }
+    }
+
+    public func removeFilament(slot: Int) throws(EngineError) {
+        let engine = try engine(), slot = try cSlot(slot)
+        try check { sc_filament_remove(engine, slot, $0) }
     }
 
     public func selection() throws(EngineError) -> PresetSelection {
@@ -82,6 +84,36 @@ public actor LiveEngine: SlicerEngine {
     public func plate() throws(EngineError) -> BuildPlate {
         let engine = try engine()
         return try decode(BuildPlate.self, "sc_plate_json") { sc_plate_json(engine, $0, $1) }
+    }
+
+    private func cSlot(_ slot: Int) throws(EngineError) -> Int32 {
+        guard let slot = Int32(exactly: slot) else {
+            throw EngineError(.invalidArgument, "Slot \(slot) does not exist.")
+        }
+        return slot
+    }
+
+    // MARK: Settings
+
+    public func settingDefinitions() throws(EngineError) -> [SettingDefinition] {
+        let engine = try engine()
+        return try decode([SettingDefinition].self, "sc_setting_definitions_json") { sc_setting_definitions_json(engine, $0, $1) }
+    }
+
+    public func settings(_ kind: PresetKind, slot: Int) throws(EngineError) -> PresetSettings {
+        let engine = try engine(), slot = try cSlot(slot)
+        return try decode(PresetSettings.self, "sc_settings_json") { sc_settings_json(engine, kind.cValue, slot, $0, $1) }
+    }
+
+    public func changeSetting(_ key: String, to value: SettingValue, in kind: PresetKind, slot: Int) throws(EngineError) {
+        let engine = try engine(), slot = try cSlot(slot)
+        let json = ContractJSON.encode(value)
+        try check { sc_setting_set(engine, kind.cValue, slot, key, json, $0) }
+    }
+
+    public func resetSetting(_ key: String?, in kind: PresetKind, slot: Int) throws(EngineError) {
+        let engine = try engine(), slot = try cSlot(slot)
+        try check { sc_setting_reset(engine, kind.cValue, slot, key, $0) }
     }
 
     // MARK: Projects

@@ -1,5 +1,6 @@
 // Engine set-up and presets.
 #include "engine.hpp"
+#include "settings.hpp"
 
 #include <libslic3r_version.h>
 #include <libslic3r/Model.hpp>
@@ -13,9 +14,11 @@
 
 using namespace Slic3r;
 namespace fs = boost::filesystem;
+using core::collection;
 using core::Error;
 using core::guard;
 using core::require;
+using core::require_printer;
 using nlohmann::json;
 
 static std::atomic<bool> s_engine_exists{false};
@@ -76,7 +79,7 @@ static bool is_installed(const sc_engine &engine, const std::string &vendor_id)
 
 // --- Selection -------------------------------------------------------------------------------------------------------
 
-static PresetCollection &collection(sc_engine &engine, sc_preset_kind kind)
+PresetCollection &core::collection(sc_engine &engine, sc_preset_kind kind)
 {
     switch (kind) {
     case SC_PRESET_PRINTER: return engine.presets.printers;
@@ -183,7 +186,7 @@ static void select_process(sc_engine &engine, const std::string &name)
     engine.presets.update_compatible(PresetSelectCompatibleType::Never, PresetSelectCompatibleType::OnlyIfWasCompatible);
 }
 
-static void require_printer(const sc_engine &engine)
+void core::require_printer(const sc_engine &engine)
 {
     if (engine.presets.printers.get_edited_preset().is_default)
         throw Error(SC_PRESET_ERROR, "No printer is selected.");
@@ -192,7 +195,8 @@ static void require_printer(const sc_engine &engine)
 DynamicPrintConfig core::slicing_config(sc_engine &engine)
 {
     require_printer(engine);
-    PresetBundle &presets = engine.presets;
+    const ChangedFilaments changed(engine);
+    PresetBundle          &presets = engine.presets;
     if (presets.get_printer_extruder_count() > 1) {
         std::vector<int> maps        = presets.project_config.option<ConfigOptionInts>("filament_map")->values;
         std::vector<int> volume_maps = presets.get_default_nozzle_volume_types_for_filaments(maps);
@@ -297,6 +301,7 @@ sc_status sc_vendor_install(sc_engine *engine, const char *vendor_id, sc_error *
         // Loading resets the selection, so take the names along.
         engine->presets.export_selections(engine->app_config);
         load_presets(*engine);
+        core::apply_changes(*engine);
         if (engine->presets.vendors.count(id) == 0)
             throw Error(SC_PRESET_ERROR, engine->load_errors.empty() ? "These presets could not be read." : engine->load_errors);
     });
@@ -337,11 +342,33 @@ sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot,
         if (kind != SC_PRESET_PRINTER)
             require_printer(*engine);
         switch (kind) {
-        case SC_PRESET_PRINTER: return select_printer(*engine, name);
-        case SC_PRESET_FILAMENT: return select_filament(*engine, slot, name);
-        case SC_PRESET_PROCESS: return select_process(*engine, name);
+        case SC_PRESET_PRINTER: select_printer(*engine, name); break;
+        case SC_PRESET_FILAMENT: select_filament(*engine, slot, name); break;
+        case SC_PRESET_PROCESS: select_process(*engine, name); break;
+        default: throw Error(SC_INVALID_ARGUMENT, "Unknown kind of preset.");
         }
-        throw Error(SC_INVALID_ARGUMENT, "Unknown kind of preset.");
+        core::apply_changes(*engine);
+    });
+}
+
+sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine);
+        require_printer(*engine);
+        PresetBundle &presets = engine->presets;
+        const size_t  count   = presets.filament_presets.size();
+        if (slot < 0 || (size_t) slot >= count)
+            throw Error(SC_INVALID_ARGUMENT, "There is no filament slot " + std::to_string(slot) + ".");
+        // As in PresetBundle::min_filament_count(), which is private.
+        const bool   one_for_all = presets.printers.get_edited_preset().config.opt_bool("single_extruder_multi_material");
+        const size_t needed      = one_for_all ? 1 : std::max(presets.get_printer_extruder_count(), 1);
+        if (count <= needed)
+            throw Error(SC_INVALID_ARGUMENT, "This printer needs all its filament slots.");
+        presets.update_num_filaments((unsigned int) slot);
+        presets.filaments.select_preset_by_name(presets.filament_presets.front(), true); // as in select_filament()
+        presets.update_compatible(PresetSelectCompatibleType::Never);
+        core::apply_changes(*engine);
     });
 }
 

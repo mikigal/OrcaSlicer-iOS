@@ -11,6 +11,10 @@ enum ContractJSON {
         }
     }
 
+    static func encode(_ value: SettingValue) -> String {
+        String(decoding: try! JSONEncoder().encode(value), as: UTF8.self) // texts always encode
+    }
+
     /// Serialises a JSON value built from dictionaries, arrays, strings, numbers and booleans.
     static func encode(_ value: Any) -> String {
         // Only called with values MockEngine builds itself, so failure is a programming error.

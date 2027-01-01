@@ -82,9 +82,10 @@ ios/scripts/core/build.sh iphonesimulator iphoneos  # build for the other platfo
 ios/scripts/core/compare-simulator.sh             # the same slices on the Mac and in the simulator must give the same G-code
 ios/scripts/core/compare-desktop.sh /path/to/OrcaSlicer.app  # the desktop release must give the same toolpaths; run after an upgrade
 ios/scripts/core/package.sh                       # pack the core for the app into ios/build/SlicerCore.xcframework
+ios/scripts/core/record_fixture.py                # record the settings of MockEngine's presets; run after an upgrade or when LiveEngineTests asks for it
 ```
 
-`slicer-cli` slices a model through the contract. Run it without arguments for help:
+`slicer-cli` slices a model through the contract. `--set process.layer_height=0.28` changes a setting. Run it without arguments for help:
 
 ```bash
 ios/build/macosx/core/Core/slicer-cli --resources resources --data /tmp/slicer-data --vendor BBL --printer "Bambu Lab X1 Carbon 0.4 nozzle" --output /tmp/cube.gcode tests/data/20mm_cube.obj

@@ -39,6 +39,7 @@ public actor MockEngine: SlicerEngine {
     private let fixture: PresetFixture
     private var installedVendors: Set<String>
     private var selected: PresetFixture.Selection
+    private var settings: MockSettings
     private var projects: [ProjectID: [MockObject]] = [:]
     private var nextProjectID: UInt64 = 1
     private var nextObjectID: ObjectID = 1
@@ -55,6 +56,7 @@ public actor MockEngine: SlicerEngine {
         } catch {
             throw EngineError(.presetError, "The mock presets are damaged: \(error)")
         }
+        settings = try MockSettings()
         self.behavior = behavior
         engineVersion = fixture.engineVersion
         installedVendors = Set(fixture.vendors.filter(\.installed).map(\.id))
@@ -108,6 +110,22 @@ public actor MockEngine: SlicerEngine {
                 selected.filaments[slot] = name
             }
         }
+        dropChanges()
+    }
+
+    public func removeFilament(slot: Int) throws(EngineError) {
+        guard selected.filaments.indices.contains(slot) else {
+            throw EngineError(.invalidArgument, "Filament slot \(slot) does not exist.")
+        }
+        guard selected.filaments.count > 1 else {
+            throw EngineError(.invalidArgument, "This printer needs all its filament slots.")
+        }
+        selected.filaments.remove(at: slot)
+        dropChanges()
+    }
+
+    private func dropChanges() {
+        settings.keepChanges(of: [.printer: [selected.printer], .filament: selected.filaments, .process: [selected.process]])
     }
 
     public func selection() throws(EngineError) -> PresetSelection {
@@ -116,6 +134,36 @@ public actor MockEngine: SlicerEngine {
 
     public func plate() throws(EngineError) -> BuildPlate {
         try ContractJSON.decode(BuildPlate.self, from: plateJSON(), function: "sc_plate_json")
+    }
+
+    // MARK: Settings
+
+    public func settingDefinitions() throws(EngineError) -> [SettingDefinition] {
+        settings.definitions
+    }
+
+    public func settings(_ kind: PresetKind, slot: Int) throws(EngineError) -> PresetSettings {
+        try settings.settings(kind, selectedName(kind, slot))
+    }
+
+    public func changeSetting(_ key: String, to value: SettingValue, in kind: PresetKind, slot: Int) throws(EngineError) {
+        try settings.set(key, to: value, kind, selectedName(kind, slot))
+    }
+
+    public func resetSetting(_ key: String?, in kind: PresetKind, slot: Int) throws(EngineError) {
+        try settings.reset(key, kind, selectedName(kind, slot))
+    }
+
+    private func selectedName(_ kind: PresetKind, _ slot: Int) throws(EngineError) -> String {
+        let names = switch kind {
+        case .printer: [selected.printer]
+        case .filament: selected.filaments
+        case .process: [selected.process]
+        }
+        guard names.indices.contains(slot) else {
+            throw EngineError(.invalidArgument, "There is no \(kind.contractName) slot \(slot).")
+        }
+        return names[slot]
     }
 
     // MARK: Projects
@@ -179,7 +227,8 @@ public actor MockEngine: SlicerEngine {
         let objects = try objectsOf(project)
         let plate = try plate()
         let selection = selected
-        let layerHeight = fixture.processes.first { $0.name == selection.process }?.layerHeight ?? 0.2
+        // The only setting the mock's toolpaths follow.
+        let layerHeight = try settings(.process, slot: 0).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
 
         isSlicing = true
         defer { isSlicing = false }
@@ -199,7 +248,7 @@ public actor MockEngine: SlicerEngine {
             if index == stages.count / 2, let failure = behavior.sliceFailure { throw failure }
         }
 
-        let paths = MockToolpaths.generate(boxes: boxes, settings: .init(layerHeight: Float(layerHeight)))
+        let paths = MockToolpaths.generate(boxes: boxes, settings: .init(layerHeight: layerHeight))
         let filament = selection.filaments.first ?? ""
         let summary: [String: Any] = [
             "time": paths.totalTime,
@@ -390,7 +439,6 @@ private struct PresetFixture: Decodable, Sendable {
         let name: String
         let vendor: String
         let compatiblePrinters: [String]
-        let layerHeight: Double?
         func fits(_ printer: String) -> Bool { compatiblePrinters.contains(printer) }
     }
 

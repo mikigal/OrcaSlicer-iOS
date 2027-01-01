@@ -170,3 +170,18 @@ sc_preview Slice::preview()
     REQUIRE(sc_result_preview(result, &preview, engine.error.out()) == SC_OK);
     return preview;
 }
+
+nlohmann::json Engine::settings(sc_preset_kind kind, int32_t slot)
+{
+    return json([&](char **out, sc_error *e) { return sc_settings_json(handle, kind, slot, out, e); });
+}
+
+sc_status Engine::set(sc_preset_kind kind, const std::string &key, const nlohmann::json &value, int32_t slot)
+{
+    return sc_setting_set(handle, kind, slot, key.c_str(), value.dump().c_str(), error.out());
+}
+
+sc_status Engine::reset(sc_preset_kind kind, const char *key, int32_t slot)
+{
+    return sc_setting_reset(handle, kind, slot, key, error.out());
+}

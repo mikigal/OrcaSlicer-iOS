@@ -52,6 +52,39 @@ struct MockEngineTests {
             throws: { kind(of: $0) == .presetError }
     }
 
+    // MARK: Settings
+
+    @Test func settingsFollowTheContract() async throws {
+        try await checkSettingsRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func everyPresetHasItsSettings() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let definitions = try await engine.settingDefinitions()
+        #expect(definitions.count > 650)
+        for vendor in try await engine.vendors() { try await engine.installVendor(id: vendor.id) }
+        for printer in try await engine.presets(.printer) {
+            try await engine.selectPreset(.printer, slot: 0, name: printer.name)
+            for kind in PresetKind.allCases {
+                for preset in try await engine.presets(kind) where preset.compatible {
+                    try await engine.selectPreset(kind, slot: 0, name: preset.name)
+                    let values = try await engine.settings(kind, slot: 0).values
+                    #expect(Set(values.keys) == Set(definitions.filter { $0.presets.contains(kind) }.map(\.key)), "\(preset.name)")
+                }
+                // Choosing printers above ended with another one.
+                if kind == .printer { try await engine.selectPreset(.printer, slot: 0, name: printer.name) }
+            }
+        }
+    }
+
+    @Test func aChangedLayerHeightChangesTheSlice() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        try await engine.changeSetting("layer_height", to: .text("0.4"), in: .process, slot: 0)
+        #expect(try await engine.slice(project) { _ in }.summary.layers == 50)
+    }
+
     // MARK: Projects
 
     @Test func modelsLandTogetherInTheMiddleOfThePlate() async throws {
