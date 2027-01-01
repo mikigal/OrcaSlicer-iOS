@@ -1,0 +1,136 @@
+import SlicerEngine
+import SwiftUI
+
+/// One printer: what it is doing, and how to stop it.
+struct PrinterScreen: View {
+    let store: PrinterStore
+    let id: UUID
+    @State private var isStopping = false
+    @State private var isRemoving = false
+    @State private var isEditing = false
+    @State private var isWaiting = false
+    @State private var failure: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if let printer = store.printers.first(where: { $0.id == id }) {
+            List {
+                if store.isSimulated { SimulatedNote() }
+                if let state = store.states[id] {
+                    status(printer, state)
+                    temperatures(state)
+                    if !state.trays.isEmpty { trays(state.trays) }
+                } else if !printer.link.abilities.contains(.status) {
+                    Text("This printer can receive files. What it is doing is shown on its own page.")
+                }
+                details(printer)
+            }
+            .navigationTitle(printer.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier(AccessibilityID.Printers.detail)
+            .task(id: printer) { await store.watch(printer) }
+            .sheet(isPresented: $isEditing) { AddPrinterSheet(store: store, editing: printer) }
+            .alert("The Printer Did Not Do That", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(failure ?? "")
+            }
+            .confirmationDialog("Stop this print? It cannot be continued.", isPresented: $isStopping, titleVisibility: .visible) {
+                Button("Stop Print", role: .destructive) { perform { () async throws(PrinterError) in try await store.stop(printer) } }
+            }
+            .confirmationDialog("Remove this printer? Its access data is deleted from this iPhone.", isPresented: $isRemoving, titleVisibility: .visible) {
+                Button("Remove Printer", role: .destructive) {
+                    store.remove(id)
+                    dismiss()
+                }
+            }
+        }
+    }
+
+    private func status(_ printer: Printer, _ state: PrinterState) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(state.title, systemImage: state.symbol).font(.headline)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(state.title)
+                    .accessibilityIdentifier(AccessibilityID.Printers.status)
+                if let reason = state.reason { Text(reason).font(.subheadline) }
+                if let job = state.job, state.activity != .idle { Text(job).font(.subheadline).foregroundStyle(Color.subdued) }
+                if state.hasPrint, let progress = state.progress {
+                    ProgressView(value: progress).accessibilityHidden(true)
+                    HStack {
+                        Text(state.progressText ?? "")
+                        Spacer()
+                        if let layer = state.layer, let count = state.layerCount { Text("Layer \(layer) of \(count)") }
+                    }
+                    .font(.footnote.monospacedDigit())
+                }
+            }
+            if printer.link.abilities.contains(.control), state.hasPrint {
+                switch state.activity {
+                case .paused:
+                    Button("Resume", systemImage: "play.fill") { perform { () async throws(PrinterError) in try await store.resume(printer) } }
+                        .accessibilityIdentifier(AccessibilityID.Printers.resume)
+                case .printing:
+                    Button("Pause", systemImage: "pause.fill") { perform { () async throws(PrinterError) in try await store.pause(printer) } }
+                        .accessibilityIdentifier(AccessibilityID.Printers.pause)
+                default: EmptyView()
+                }
+                Button("Stop", systemImage: "stop.fill", role: .destructive) { isStopping = true }
+                    .accessibilityIdentifier(AccessibilityID.Printers.stop)
+            }
+        }
+        .disabled(isWaiting)
+    }
+
+    private func perform(_ action: @escaping () async throws(PrinterError) -> Void) {
+        isWaiting = true
+        Task {
+            do throws(PrinterError) { try await action() } catch { failure = error.message }
+            isWaiting = false
+        }
+    }
+
+    @ViewBuilder private func temperatures(_ state: PrinterState) -> some View {
+        let all = [("Nozzle", state.nozzle), ("Bed", state.bed), ("Chamber", state.chamber)].compactMap { name, value in value.map { (name, $0) } }
+        if !all.isEmpty {
+            Section {
+                ForEach(all, id: \.0) { name, t in
+                    LabeledContent(name, value: "\(Int(t.current.rounded())) °C" + (t.target > 0 ? " of \(Int(t.target.rounded())) °C" : ""))
+                }
+            } header: {
+                Text("Temperatures").foregroundStyle(Color.subdued)
+            }
+        }
+    }
+
+    private func trays(_ trays: [PrinterState.Tray]) -> some View {
+        Section {
+            ForEach(trays) { tray in
+                HStack {
+                    FilamentSwatch(color: tray.color)
+                    Text(tray.label)
+                    Spacer()
+                    Text(tray.material ?? "Empty").foregroundStyle(Color.subdued)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Filament").foregroundStyle(Color.subdued)
+        }
+    }
+
+    private func details(_ printer: Printer) -> some View {
+        Section {
+            if let model = printer.model { LabeledContent("Model", value: model) }
+            LabeledContent("Connection", value: printer.link.title)
+            LabeledContent("Address", value: printer.address)
+            if printer.link.abilities.contains(.webPage), let url = URL(string: printer.address.contains("://") ? printer.address : "http://\(printer.address)") {
+                Link("Open Its Web Page", destination: url)
+            }
+            Button("Edit") { isEditing = true }.accessibilityIdentifier(AccessibilityID.Printers.edit)
+            Button("Remove Printer", role: .destructive) { isRemoving = true }.accessibilityIdentifier(AccessibilityID.Printers.remove)
+        }
+        .tint(.actionText)
+    }
+}

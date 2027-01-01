@@ -5,7 +5,7 @@ import Testing
 struct AppShellTests {
     @Test func tabsAreStable() {
         // UI tests and launch arguments refer to tabs by these raw values.
-        #expect(AppTab.allCases.map(\.rawValue) == ["plate", "preview", "settings"])
+        #expect(AppTab.allCases.map(\.rawValue) == ["plate", "preview", "printers", "settings"])
     }
 
     @MainActor @Test func launchArgumentsChooseTheScreen() {

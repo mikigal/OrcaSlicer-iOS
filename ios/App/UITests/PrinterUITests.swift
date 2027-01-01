@@ -1,0 +1,143 @@
+import XCTest
+
+/// Everything here runs on simulated printers.
+final class PrinterUITests: AppUITestCase {
+    private func type(_ text: String, into identifier: String) {
+        let field = element(identifier)
+        field.tap()
+        field.typeText(text)
+    }
+
+    private func openPreview(_ models: String = "cube-20mm.stl", printers: String = "fast") {
+        launch(screen: "plate", "-open", models, "-printers", printers)
+        assertVisible(AccessibilityID.Plate.models)
+        element(AccessibilityID.Plate.slice).tap()
+        assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
+    }
+
+    func testAddingAPrinter() {
+        launch(screen: "printers")
+        assertVisible(AccessibilityID.Printers.emptyState)
+        capture("printers-empty")
+        element(AccessibilityID.Printers.addFirst).tap()
+        capture("printers-kinds")
+        element(AccessibilityID.Printers.link("bambu-lan")).tap()
+        XCTAssertFalse(element(AccessibilityID.Printers.connect).isEnabled)
+        capture("printers-form")
+        type("Garage", into: AccessibilityID.Printers.name)
+        type("192.168.0.21", into: AccessibilityID.Printers.address)
+        type("00000000", into: AccessibilityID.Printers.secret)
+        type("00M123\n", into: AccessibilityID.Printers.serial)
+        for _ in 0..<4 where !element(AccessibilityID.Printers.connect).isHittable { app.swipeUp() }
+        element(AccessibilityID.Printers.connect).tap()
+        // An unknown certificate has to be confirmed, and only then the code is checked.
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        capture("printers-trust")
+        app.alerts.buttons["Trust This Printer"].tap()
+        assertVisible(AccessibilityID.Printers.problem)
+        XCTAssertTrue(element(AccessibilityID.Printers.problem).label.contains("access code"))
+        capture("printers-wrong-code")
+        for _ in 0..<4 where !element(AccessibilityID.Printers.secret).isHittable { app.swipeDown() }
+        element(AccessibilityID.Printers.secret).tap()
+        element(AccessibilityID.Printers.secret).typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "12345678\n")
+        for _ in 0..<4 where !element(AccessibilityID.Printers.connect).isHittable { app.swipeUp() }
+        element(AccessibilityID.Printers.connect).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.printer("Garage")).waitForExistence(timeout: 10))
+        element(AccessibilityID.Printers.printer("Garage")).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.status).waitForExistence(timeout: 10))
+        for _ in 0..<4 where !element(AccessibilityID.Printers.remove).isHittable { app.swipeUp() }
+        element(AccessibilityID.Printers.remove).tap()
+        app.buttons["Remove Printer"].firstMatch.tap()
+        assertVisible(AccessibilityID.Printers.emptyState)
+    }
+
+    func testAnOfflinePrinterCanBeSaved() {
+        launch(screen: "printers")
+        element(AccessibilityID.Printers.addFirst).tap()
+        element(AccessibilityID.Printers.link("moonraker")).tap()
+        type("offline\n", into: AccessibilityID.Printers.address)
+        element(AccessibilityID.Printers.connect).tap()
+        assertVisible(AccessibilityID.Printers.problem)
+        element(AccessibilityID.Printers.saveAnyway).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.printer("Klipper (Moonraker)")).waitForExistence(timeout: 5))
+    }
+
+    func testPrinting() {
+        openPreview(printers: "demo")
+        element(AccessibilityID.Preview.print).tap()
+        let start = element(AccessibilityID.Print.start)
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        // The state of the printer arrives a moment later.
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        capture("print-sheet")
+        start.tap()
+        app.buttons["Start Print"].firstMatch.tap()
+        assertVisible(AccessibilityID.Print.progress)
+        capture("print-sending")
+        assertVisible(AccessibilityID.Print.sent, timeout: 40)
+        capture("print-sent")
+        element(AccessibilityID.Print.close).tap()
+
+        tab("Printers").tap()
+        capture("printers-list")
+        element(AccessibilityID.Printers.printer("Workshop")).tap()
+        let pause = element(AccessibilityID.Printers.pause)
+        XCTAssertTrue(pause.waitForExistence(timeout: 15))
+        capture("printer-printing")
+        pause.tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.resume).waitForExistence(timeout: 10))
+        // A busy printer takes no second print.
+        tab("Preview").tap()
+        element(AccessibilityID.Preview.print).tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertFalse(start.isEnabled)
+        element(AccessibilityID.Print.close).tap()
+        tab("Printers").tap()
+        element(AccessibilityID.Printers.stop).tap()
+        app.buttons["Stop Print"].firstMatch.tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.stop).waitForNonExistence(timeout: 10))
+        XCTAssertEqual(element(AccessibilityID.Printers.status).label, "Stopped")
+    }
+
+    /// The demo printer is an X1 Carbon. A plate for another printer must not be started on it.
+    func testAPlateForAnotherPrinterCannotBeStarted() {
+        launch(screen: "plate", "-open", "cube-20mm.stl", "-printers", "fast")
+        element(AccessibilityID.Plate.presets).tap()
+        element(AccessibilityID.Presets.printer).tap()
+        element(AccessibilityID.Presets.preset("Bambu Lab A1 mini 0.4 nozzle")).tap()
+        element(AccessibilityID.Presets.done).tap()
+        element(AccessibilityID.Plate.slice).tap()
+        assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
+        element(AccessibilityID.Preview.print).tap()
+        for _ in 0..<5 where !element(AccessibilityID.Print.warning).exists { app.swipeUp() }
+        XCTAssertTrue(element(AccessibilityID.Print.warning).label.contains("A1 mini"))
+        XCTAssertFalse(element(AccessibilityID.Print.start).isEnabled)
+        capture("print-other-printer")
+    }
+
+    func testLargeText() {
+        launch(screen: "printers", textSize: .accessibility, "-printers", "demo")
+        XCTAssertTrue(element(AccessibilityID.Printers.printer("Workshop")).waitForExistence(timeout: 10))
+        sleep(1)
+        capture("printers-list-large-text")
+        element(AccessibilityID.Printers.printer("Workshop")).tap()
+        assertVisible(AccessibilityID.Printers.status)
+        capture("printer-large-text")
+    }
+
+    func testAccessibilityAudit() throws {
+        launch(screen: "printers", "-printers", "demo")
+        XCTAssertTrue(element(AccessibilityID.Printers.printer("Workshop")).waitForExistence(timeout: 10))
+        // Labels with a symbol are reported as clipped; printers-list-large-text shows them whole.
+        let whole = ["Ready"]
+        try auditAccessibility(unclipped: whole)
+        element(AccessibilityID.Printers.printer("Workshop")).tap()
+        assertVisible(AccessibilityID.Printers.status)
+        try auditAccessibility(unclipped: whole)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        element(AccessibilityID.Printers.add).tap()
+        element(AccessibilityID.Printers.link("bambu-lan")).tap()
+        assertVisible(AccessibilityID.Printers.address)
+        try auditAccessibility(unclipped: whole)
+    }
+}

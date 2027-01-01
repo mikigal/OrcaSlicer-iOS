@@ -3,6 +3,7 @@ import SwiftUI
 enum AppTab: String, CaseIterable, Hashable {
     case plate
     case preview
+    case printers
     case settings
 }
 
@@ -21,6 +22,11 @@ struct RootView: View {
                 PreviewScreen(session: session)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.preview)
+
+            if let printers = PrinterStore.shared {
+                Tab("Printers", systemImage: "printer", value: AppTab.printers) { PrintersScreen(store: printers) }
+                    .accessibilityIdentifier(AccessibilityID.Tab.printers)
+            }
 
             Tab("Settings", systemImage: "slider.horizontal.3", value: AppTab.settings) {
                 SettingsScreen(session: session)

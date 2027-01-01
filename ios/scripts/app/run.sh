@@ -30,6 +30,7 @@ small_flag=()
 [[ "$SIM_KIND" == "small" ]] && small_flag=(--small)
 "$APP_SCRIPTS_DIR/build.sh" "${small_flag[@]+"${small_flag[@]}"}"
 
+sim_lock "$SIM_KIND"
 udid=$(sim_ensure "$SIM_KIND")
 sim_boot "$udid"
 ((open_window)) && open -a Simulator --args -CurrentDeviceUDID "$udid"

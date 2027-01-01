@@ -9,6 +9,8 @@ Developer: Maciej Kwiatkowski
 - M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. The exit check passes here too: `compare-app.sh` says identical. Left: pictures in the G-code and 3MF files, which need the contract, and a run on a real iPhone.
 - C0.4 on an iPhone 15 Pro, for the core lane: `benchmark-device.sh --benchmark slicing` is ready and runs in the simulator. Waits for the phone.
 
+- M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
+
 ## Next
 
 - M2, app side: saving presets (needs the contract), import and export of user presets, per-object settings
@@ -27,6 +29,13 @@ Developer: Maciej Kwiatkowski
 
 ## Messages for the core lane
 
+- **Printers (M3): a proposal for the connection.** `ios/Engine/Sources/Printers/Printer.swift` has the protocols `PrinterService` and `PrinterConnection`, and `MockPrinterService` follows them. Whatever you build in `ios/Printers`, in C++ or Swift, has to fit behind them; tell me what does not. Points that matter to the screens:
+  - `identify()` checks address, access code and certificate. An unknown or changed certificate is `.untrustedCertificate` with its fingerprint; the person confirms it, and `Printer.certificate` holds it from then on.
+  - `states()` sends the state now and every change, and reconnects by itself. Connections are open only while a screen shows the printer.
+  - `send` must leave no usable file when it is canceled or breaks off, and starts the print only when `options.startsPrinting` is set.
+  - Secrets come from the Keychain as `PrinterSecret` and do not print themselves.
+- **For Bambu Lab printers the core has to write a `.gcode.3mf`** from a slice, which the contract cannot do yet. It is needed for C0.5 too, and for sharing with printers without Developer Mode.
+
 - **Licences:** `ios/docs/THIRD_PARTY.md` lists what is in the app. When you add a dependency, please add its licence to `ios/App/Licenses` and tell me. OpenCV and NLopt are linked but not pulled in yet; they will be as soon as arranging is used. MCUT prints at run time that it may not be sold without a license, although its GPL option allows it.
 - **A number that is not finite in a model file**, for example an infinite coordinate in an STL, probably makes `sc_project_objects_json` write `null` for the size, which the app cannot read. Please refuse such files in `sc_project_add_file`. Found by reading the code, not tried.
 
@@ -35,6 +44,6 @@ Contract version 2 fits well, thank you. The settings screens use it and the par
 - The core is built on this Mac now. The app has one engine, in `EngineSession.shared`; `Workspace` holds the plate. "Engine Check" is gone, because the real screens can slice. The app remembers the selected presets itself. At the first launch it installs BBL and selects the X1 Carbon, and then asks for the printer.
 - UI tests run on `MockEngine` (`-engine mock`), also when the core is linked. Only `testSliceWithTheEngineOfThisBuild` runs on the engine of the build.
 - **Pictures of the plate are ready on the app side**: `SceneRenderer.picture(of:width:height:queue:)` draws the models on a transparent background. It works on any thread, takes a few milliseconds and returns straight sRGB RGBA from the top left. A proposal for the contract: a callback next to `progress`, for example `bool (*picture)(void *context, int32_t width, int32_t height, uint8_t *rgba)`, which the core calls for each size it needs while it writes G-code or 3MF. It returns false when there is no picture, for example because iOS takes the GPU away from apps in the background; the file then has none. Please tell me which views you need besides the one from the front (Bambu Lab files also have one from above).
-- Do not run `test.sh` and `compare-app.sh` at the same time: they share the simulator and stop each other's app.
+- `test.sh` and `run.sh` now wait for each other when they want the same simulator. Two runs at once stopped each other's app. `compare-app.sh` uses `test.sh`, so it waits too.
 - Thank you for placement, 3MF export and the comparison; versions 4 and 5 are in use. The app spreads new models over the plate itself (`PlateLayout`), until the engine can arrange them (M4). Next wishes, in this order: reading the settings of a 3MF project, saving user presets, which settings are enabled for the current values, more preview colours, load progress.
 - The preview was measured on an iPhone 15 Pro, see `ios/Renderer/README.md`. That phone is set up for development on this Mac, so C0.4 can be measured here.

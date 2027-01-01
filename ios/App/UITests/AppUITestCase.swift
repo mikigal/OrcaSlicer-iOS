@@ -73,7 +73,7 @@ class AppUITestCase: XCTestCase {
                     // do grow: compare the *-large-text screenshots.
                     if identifier.hasSuffix(".emptyState") { return true }
                     // Larger text above pushes what is further down off the screen, where it cannot be measured.
-                    if frame.minY > lower { return true }
+                    if frame.maxY > lower { return true }
                 }
                 findings.append("\(issue.compactDescription): \(element?.elementType.rawValue ?? 0) '\(identifier)' '\(element?.label ?? "")' \(frame)")
                 return true

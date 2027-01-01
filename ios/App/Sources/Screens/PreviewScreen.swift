@@ -33,6 +33,7 @@ private struct PreviewView: View {
     @Binding var style: ToolpathStyle
     @State private var topLayer: Double
     @State private var showsLegend = false
+    @State private var isPrinting = false
     private let focus: SceneCanvas.Focus
 
     init(workspace: Workspace, output: Workspace.Output, style: Binding<ToolpathStyle>) {
@@ -58,12 +59,22 @@ private struct PreviewView: View {
                         .accessibilityIdentifier(AccessibilityID.Preview.legend)
                 }
             }
+            if PrinterStore.shared != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Print", systemImage: "printer") { isPrinting = true }
+                        .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
+                        .accessibilityIdentifier(AccessibilityID.Preview.print)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: output.file, preview: .plate(output.summary.filename, workspace))
                     // The engine says this G-code must not be printed, or it is not the plate as it is now.
                     .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
                     .accessibilityIdentifier(AccessibilityID.Preview.share)
             }
+        }
+        .sheet(isPresented: $isPrinting) {
+            if let store = PrinterStore.shared { PrintSheet(store: store, workspace: workspace, output: output) }
         }
         .sheet(isPresented: $showsLegend) {
             if let scene = output.scene { LegendSheet(statistics: scene.statistics, style: $style) }
@@ -107,7 +118,7 @@ private struct PreviewView: View {
                     .accessibilityIdentifier(AccessibilityID.Preview.layer)
             }
             HStack {
-                Label(Self.duration(output.summary.time), systemImage: "clock")
+                Label(Format.duration(output.summary.time), systemImage: "clock")
                     .accessibilityIdentifier(AccessibilityID.Preview.time)
                 Spacer()
                 Label(Self.filament(output.summary), systemImage: "scalemass")
@@ -120,11 +131,6 @@ private struct PreviewView: View {
         .padding(.horizontal)
         .padding(.vertical, 10)
         .background(Color(.systemBackground))
-    }
-
-    static func duration(_ seconds: Double) -> String {
-        let units: Set<Duration.UnitsFormatStyle.Unit> = seconds < 3600 ? [.minutes, .seconds] : [.days, .hours, .minutes]
-        return Duration.seconds(seconds.rounded()).formatted(.units(allowed: units, width: .abbreviated))
     }
 
     static func filament(_ summary: SliceSummary) -> String {

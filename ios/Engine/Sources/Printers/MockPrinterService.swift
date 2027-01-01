@@ -1,0 +1,196 @@
+import Foundation
+
+/// Printers that exist only in the app, for tests and for building the screens. Nothing is sent anywhere.
+///
+/// The address decides what happens:
+/// - "offline": nobody answers
+/// - "blocked": Developer Mode is off
+/// - "full": no space for a file
+/// - "breaks": the connection breaks off halfway through a file
+/// - anything else works. Bambu Lab printers want the access code 12345678 and have a certificate to confirm.
+public struct MockPrinterService: PrinterService {
+    public static let accessCode = "12345678"
+    public static let fingerprint = "A1:B2:C3:D4:E5:F6:07:18"
+
+    /// How long one percent of a file or of a print takes.
+    let step: Duration
+    /// One printer for each ID, so that every connection sees the same print.
+    private let printers = Printers()
+
+    public init(step: Duration = .milliseconds(40)) { self.step = step }
+
+    public func connection(to printer: Printer, secret: PrinterSecret) -> any PrinterConnection {
+        MockPrinterConnection(printer, secret, step, printers)
+    }
+
+    actor Printers {
+        private var all: [UUID: MockPrinter] = [:]
+        func printer(_ id: UUID, _ make: @Sendable () -> MockPrinter) -> MockPrinter {
+            if let known = all[id] { return known }
+            let new = make()
+            all[id] = new
+            return new
+        }
+    }
+}
+
+/// The pretended machine.
+actor MockPrinter {
+    private(set) var state: PrinterState
+    private var listeners: [UUID: AsyncStream<PrinterState>.Continuation] = [:]
+    private var job: Task<Void, Never>?
+    private let step: Duration
+
+    init(hasTrays: Bool, step: Duration) {
+        self.step = step
+        state = PrinterState(.idle)
+        state.nozzle = .init(current: 26, target: 0)
+        state.bed = .init(current: 24, target: 0)
+        if hasTrays {
+            state.trays = [.init(id: 0, label: "A1", material: "PLA", color: "1E90FF"), .init(id: 1, label: "A2", material: "PLA", color: "FFFFFF"),
+                           .init(id: 2, label: "A3", material: "PETG", color: "222222"), .init(id: 3, label: "A4", material: nil, color: nil)]
+        }
+    }
+
+    func listen() -> AsyncStream<PrinterState> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream.makeStream(of: PrinterState.self, bufferingPolicy: .bufferingNewest(1))
+        continuation.yield(state)
+        listeners[id] = continuation
+        continuation.onTermination = { [weak self] _ in Task { await self?.forget(id) } }
+        return stream
+    }
+
+    private func forget(_ id: UUID) { listeners[id] = nil }
+
+    private func change(_ change: (inout PrinterState) -> Void) {
+        change(&state)
+        for listener in listeners.values { listener.yield(state) }
+    }
+
+    func start(_ name: String) {
+        change {
+            $0.activity = .preparing("Heating")
+            $0.job = name
+            $0.progress = 0
+            $0.layer = 0
+            $0.layerCount = 100
+            $0.remaining = 600
+            $0.nozzle = .init(current: 120, target: 220)
+            $0.bed = .init(current: 40, target: 55)
+        }
+        job = Task { [step] in
+            try? await Task.sleep(for: step * 10)
+            change { $0.activity = .printing; $0.nozzle = .init(current: 220, target: 220); $0.bed = .init(current: 55, target: 55) }
+            var percent = 0
+            while percent < 100 {
+                try? await Task.sleep(for: step)
+                if Task.isCancelled { return }
+                guard state.activity == .printing else { continue }
+                percent += 1
+                change { $0.progress = Double(percent) / 100; $0.layer = percent; $0.remaining = Double(100 - percent) * 6 }
+            }
+            change { $0.activity = .finished; $0.nozzle = .init(current: 180, target: 0); $0.bed = .init(current: 50, target: 0); $0.remaining = 0 }
+        }
+    }
+
+    func pause() -> Bool {
+        guard state.activity == .printing else { return false }
+        change { $0.activity = .paused(nil) }
+        return true
+    }
+
+    func resume() -> Bool {
+        guard case .paused = state.activity else { return false }
+        change { $0.activity = .printing }
+        return true
+    }
+
+    func stop() -> Bool {
+        guard !state.isFree else { return false }
+        job?.cancel()
+        change { $0.activity = .failed("Stopped"); $0.nozzle = .init(current: 180, target: 0); $0.bed = .init(current: 50, target: 0); $0.remaining = nil }
+        return true
+    }
+}
+
+actor MockPrinterConnection: PrinterConnection {
+    private let printer: Printer
+    private let secret: PrinterSecret
+    private let step: Duration
+    private let printers: MockPrinterService.Printers
+
+    init(_ printer: Printer, _ secret: PrinterSecret, _ step: Duration, _ printers: MockPrinterService.Printers) {
+        self.printer = printer
+        self.secret = secret
+        self.step = step
+        self.printers = printers
+    }
+
+    private func machine() async -> MockPrinter {
+        await printers.printer(printer.id) { [link = printer.link, step] in MockPrinter(hasTrays: link == .bambuLAN, step: step) }
+    }
+
+    /// Everything that can be wrong before a printer listens.
+    private func check() async throws(PrinterError) {
+        try? await Task.sleep(for: step * 5)
+        if Task.isCancelled { throw PrinterError(.canceled, "Canceled.") }
+        switch printer.address {
+        case "offline": throw PrinterError(.unreachable, "No printer answers at this address. Check that it is on and in the same network.")
+        case "blocked": throw PrinterError(.notAllowed, "The printer refuses the connection. Turn on LAN Only mode and Developer Mode in its settings.")
+        default: break
+        }
+        guard printer.link == .bambuLAN else { return }
+        guard printer.certificate == MockPrinterService.fingerprint else {
+            throw PrinterError(.untrustedCertificate(fingerprint: MockPrinterService.fingerprint), "This printer is not known yet.")
+        }
+        guard secret.value == MockPrinterService.accessCode else {
+            throw PrinterError(.wrongCredentials, "The access code is wrong. It is shown on the printer, in the network settings.")
+        }
+    }
+
+    func identify() async throws(PrinterError) -> PrinterIdentity {
+        try await check()
+        return printer.link == .bambuLAN
+            ? PrinterIdentity(model: "Bambu Lab X1 Carbon", serialNumber: printer.serialNumber, firmware: "01.09.00.00")
+            : PrinterIdentity(model: nil, serialNumber: nil, firmware: "mock")
+    }
+
+    func states() -> AsyncStream<PrinterState> {
+        AsyncStream { continuation in
+            let task = Task {
+                continuation.yield(PrinterState(.connecting))
+                do throws(PrinterError) {
+                    try await check()
+                    for await state in await machine().listen() { continuation.yield(state) }
+                } catch {
+                    continuation.yield(PrinterState(.offline(error.message)))
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func send(_ file: URL, as name: String, options: PrintOptions, progress: @escaping @Sendable (Double) -> Void) async throws(PrinterError) {
+        try await check()
+        let machine = await machine()
+        if options.startsPrinting, await !machine.state.isFree { throw PrinterError(.busy, "The printer is busy. Wait until its print is done.") }
+        guard (try? file.checkResourceIsReachable()) == true else { throw PrinterError(.rejected, "The file is gone. Slice the plate again.") }
+        if printer.address == "full" { throw PrinterError(.storageFull, "The printer has no space left for this file.") }
+        for percent in 0...100 {
+            do { try await Task.sleep(for: step) } catch { throw PrinterError(.canceled, "Sending was canceled.") }
+            if printer.address == "breaks", percent == 50 { throw PrinterError(.interrupted, "The connection broke off. Nothing was printed.") }
+            progress(Double(percent) / 100)
+        }
+        if options.startsPrinting { await machine.start(name) }
+    }
+
+    func pause() async throws(PrinterError) { try await control { await $0.pause() } }
+    func resume() async throws(PrinterError) { try await control { await $0.resume() } }
+    func stop() async throws(PrinterError) { try await control { await $0.stop() } }
+
+    private func control(_ action: (MockPrinter) async -> Bool) async throws(PrinterError) {
+        try await check()
+        guard await action(machine()) else { throw PrinterError(.rejected, "The printer is not printing any more.") }
+    }
+}

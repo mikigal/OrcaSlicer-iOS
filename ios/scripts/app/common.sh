@@ -72,6 +72,26 @@ sim_boot() {
         --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
 }
 
+# Waits until no other script of ours uses this simulator, and keeps it until the script ends. Two test runs on one
+# simulator stop each other's app, which looks like a crash ("signal kill").
+# $1: "default" or "small"
+sim_lock() {
+    local lock="$BUILD_DIR/sim-$1.lock" owner
+    mkdir -p "$BUILD_DIR"
+    until (set -o noclobber; echo $$ > "$lock") 2>/dev/null; do
+        owner=$(cat "$lock" 2>/dev/null || true)
+        if [[ -n "$owner" ]] && ! kill -0 "$owner" 2>/dev/null; then
+            rm -f "$lock" # left behind by a script that was killed
+            continue
+        fi
+        [[ "${waiting:-}" == "$owner" ]] || note "The $1 simulator is used by process $owner, waiting"
+        waiting="$owner"
+        sleep 3
+    done
+    # shellcheck disable=SC2064
+    trap "rm -f '$lock'" EXIT
+}
+
 # Parses the options every script shares. Sets SIM_KIND and leaves the rest in REST_ARGS.
 parse_common_args() {
     SIM_KIND="default"

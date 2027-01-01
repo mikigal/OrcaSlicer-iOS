@@ -1,0 +1,97 @@
+import SlicerEngine
+import SwiftUI
+
+extension PrinterLink {
+    var title: String {
+        switch self {
+        case .bambuLAN: "Bambu Lab"
+        case .moonraker: "Klipper (Moonraker)"
+        case .octoprint: "OctoPrint"
+        case .prusalink: "PrusaLink"
+        case .duet: "Duet"
+        case .crealityprint: "Creality"
+        case .elegoolink: "Elegoo"
+        case .flashforge: "Flashforge"
+        case .ultimaker: "UltiMaker"
+        case .repetier: "Repetier"
+        case .mks: "MKS"
+        case .esp3d: "ESP3D"
+        case .flashair: "FlashAir"
+        case .astrobox: "AstroBox"
+        }
+    }
+}
+
+extension PrinterState {
+    var title: String {
+        switch activity {
+        case .connecting: "Connecting"
+        case .offline: "Offline"
+        case .idle: "Ready"
+        case .preparing(let what): what
+        case .printing: "Printing"
+        case .paused: "Paused"
+        case .finished: "Finished"
+        case .failed(let why): why
+        }
+    }
+
+    /// Why it is offline or paused, when the printer says so.
+    var reason: String? {
+        switch activity {
+        case .offline(let reason): reason
+        case .paused(let reason): reason
+        default: nil
+        }
+    }
+
+    var symbol: String {
+        switch activity {
+        case .connecting: "ellipsis"
+        case .offline: "wifi.slash"
+        case .idle: "checkmark.circle"
+        case .preparing: "thermometer.medium"
+        case .printing: "printer.fill"
+        case .paused: "pause.circle"
+        case .finished: "checkmark.circle.fill"
+        case .failed: "exclamationmark.triangle"
+        }
+    }
+
+    /// A print that is going on, whatever its phase.
+    var hasPrint: Bool {
+        switch activity {
+        case .preparing, .printing, .paused: true
+        default: false
+        }
+    }
+
+    /// "42%, 6 min left"
+    var progressText: String? {
+        guard hasPrint, let progress else { return nil }
+        let percent = progress.formatted(.percent.precision(.fractionLength(0)))
+        return remaining.map { "\(percent), \(Format.duration($0)) left" } ?? percent
+    }
+}
+
+enum Format {
+    static func duration(_ seconds: Double) -> String {
+        let units: Set<Duration.UnitsFormatStyle.Unit> = seconds < 3600 ? [.minutes, .seconds] : [.days, .hours, .minutes]
+        return Duration.seconds(seconds.rounded()).formatted(.units(allowed: units, width: .abbreviated))
+    }
+}
+
+/// The colour of a filament. Has an outline, because white filament is invisible otherwise.
+struct FilamentSwatch: View {
+    /// "RRGGBB"; nil for an empty tray.
+    let color: String?
+
+    var body: some View {
+        let parts = color.flatMap(PrinterStore.components)
+        RoundedRectangle(cornerRadius: 5)
+            .fill(parts.map { Color(red: Double($0[0]) / 255, green: Double($0[1]) / 255, blue: Double($0[2]) / 255) } ?? .clear)
+            .strokeBorder(Color.subdued, style: StrokeStyle(lineWidth: 1, dash: parts == nil ? [3] : []))
+            .frame(width: 22, height: 22)
+            .accessibilityHidden(true)
+    }
+}

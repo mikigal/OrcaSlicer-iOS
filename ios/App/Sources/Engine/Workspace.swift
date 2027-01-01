@@ -158,6 +158,9 @@ final class Workspace {
         }
     }
 
+    /// For example "Bambu Lab X1 Carbon".
+    var printerModel: String? { presets[.printer]?.first { $0.name == selection.printer }?.model }
+
     var engineVersion: String { engine.engineVersion }
 
     // MARK: Presets

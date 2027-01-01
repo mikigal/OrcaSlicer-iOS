@@ -5,6 +5,7 @@ nonisolated enum AccessibilityID {
         static let plate = "tab.plate"
         static let preview = "tab.preview"
         static let settings = "tab.settings"
+        static let printers = "tab.printers"
     }
 
     enum Plate {
@@ -33,6 +34,7 @@ nonisolated enum AccessibilityID {
         static let filament = "preview.filament"
         static let share = "preview.share"
         static let outdated = "preview.outdated"
+        static let print = "preview.print"
         static let legend = "preview.legend"
         static let legendDone = "preview.legend.done"
         static let coloring = "preview.legend.coloring"
@@ -80,6 +82,48 @@ nonisolated enum AccessibilityID {
         static func filament(_ slot: Int) -> String { "presets.filament.\(slot)" }
         static func preset(_ name: String) -> String { "presets.preset.\(name)" }
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
+    }
+
+    enum Printers {
+        static let screen = "printers.screen"
+        static let emptyState = "printers.emptyState"
+        static let add = "printers.add"
+        static let addFirst = "printers.addFirst"
+        static let detail = "printers.detail"
+        static let status = "printers.status"
+        static let pause = "printers.pause"
+        static let resume = "printers.resume"
+        static let stop = "printers.stop"
+        static let edit = "printers.edit"
+        static let remove = "printers.remove"
+        static let cancel = "printers.form.cancel"
+        static let name = "printers.form.name"
+        static let address = "printers.form.address"
+        static let serial = "printers.form.serial"
+        static let user = "printers.form.user"
+        static let secret = "printers.form.secret"
+        static let connect = "printers.form.connect"
+        static let problem = "printers.form.problem"
+        static let saveAnyway = "printers.form.saveAnyway"
+        static func printer(_ name: String) -> String { "printers.printer.\(name)" }
+        /// A raw value of PrinterLink.
+        static func link(_ link: String) -> String { "printers.link.\(link)" }
+    }
+
+    enum Print {
+        static let close = "print.close"
+        static let noPrinter = "print.noPrinter"
+        static let printer = "print.printer"
+        static let name = "print.name"
+        static let start = "print.start"
+        static let confirm = "print.confirm"
+        static let send = "print.send"
+        static let cancel = "print.cancel"
+        static let progress = "print.progress"
+        static let failure = "print.failure"
+        static let warning = "print.warning"
+        static let sent = "print.sent"
+        static func tray(_ slot: Int) -> String { "print.tray.\(slot)" }
     }
 
     enum About {

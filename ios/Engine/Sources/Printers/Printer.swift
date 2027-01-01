@@ -1,0 +1,230 @@
+import Foundation
+
+/// How a printer is reached. The raw values of print hosts are upstream's names (`host_type`).
+public enum PrinterLink: String, Codable, Sendable, CaseIterable {
+    /// A Bambu Lab printer in Developer Mode, in the local network.
+    case bambuLAN = "bambu-lan"
+    case moonraker, octoprint, prusalink, duet, crealityprint, elegoolink, flashforge, ultimaker, repetier, mks, esp3d, flashair, astrobox
+
+    /// What a person has to type in.
+    public enum Field: Sendable {
+        case address, accessCode, serialNumber, apiKey, user, password
+    }
+
+    public var fields: [Field] {
+        switch self {
+        case .bambuLAN: [.address, .accessCode, .serialNumber]
+        case .prusalink, .ultimaker: [.address, .user, .password]
+        case .flashforge: [.address, .serialNumber, .apiKey]
+        case .moonraker, .octoprint, .duet, .crealityprint, .elegoolink, .repetier, .mks, .esp3d, .flashair, .astrobox: [.address, .apiKey]
+        }
+    }
+
+    /// Everything else has to be filled in. Many hosts need no key in a home network.
+    public var optionalFields: Set<Field> {
+        switch self {
+        case .bambuLAN, .prusalink, .flashforge, .ultimaker: []
+        default: [.apiKey]
+        }
+    }
+
+    public var abilities: PrinterAbilities {
+        switch self {
+        case .bambuLAN: [.status, .control, .startAfterSending, .filamentMapping, .preparation]
+        case .moonraker: [.status, .control, .startAfterSending, .webPage]
+        case .flashair: []
+        default: [.startAfterSending, .webPage]
+        }
+    }
+}
+
+public struct PrinterAbilities: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// Tells what it is doing.
+    public static let status = PrinterAbilities(rawValue: 1)
+    /// Can be paused and stopped from here.
+    public static let control = PrinterAbilities(rawValue: 2)
+    public static let startAfterSending = PrinterAbilities(rawValue: 4)
+    /// Has trays of filament that the slots of the plate are assigned to.
+    public static let filamentMapping = PrinterAbilities(rawValue: 8)
+    /// Levels the bed, calibrates the flow or records a timelapse on request.
+    public static let preparation = PrinterAbilities(rawValue: 16)
+    public static let webPage = PrinterAbilities(rawValue: 32)
+}
+
+/// A printer a person has added. Holds no secrets, so it can be saved anywhere.
+public struct Printer: Codable, Sendable, Identifiable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var link: PrinterLink
+    /// A name or an IP address, with a port when it is not the usual one.
+    public var address: String
+    public var serialNumber: String?
+    public var user: String?
+    /// As the printer reports it, for example "Bambu Lab X1 Carbon".
+    public var model: String?
+    /// The certificate a person has confirmed. Another one is refused.
+    public var certificate: String?
+
+    public init(id: UUID = UUID(), name: String, link: PrinterLink, address: String, serialNumber: String? = nil, user: String? = nil, model: String? = nil, certificate: String? = nil) {
+        self.id = id
+        self.name = name
+        self.link = link
+        self.address = address
+        self.serialNumber = serialNumber
+        self.user = user
+        self.model = model
+        self.certificate = certificate
+    }
+}
+
+/// An access code, API key or password. Belongs in the Keychain and never in logs, which is why it does not print itself.
+public struct PrinterSecret: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public let value: String
+    public init(_ value: String) { self.value = value }
+
+    public var description: String { value.isEmpty ? "(none)" : "(secret)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
+/// What a printer says about itself.
+public struct PrinterIdentity: Sendable, Equatable {
+    public let model: String?
+    public let serialNumber: String?
+    public let firmware: String?
+
+    public init(model: String?, serialNumber: String?, firmware: String?) {
+        self.model = model
+        self.serialNumber = serialNumber
+        self.firmware = firmware
+    }
+}
+
+public struct PrinterState: Sendable, Equatable {
+    public enum Activity: Sendable, Equatable {
+        case connecting
+        /// With the reason, for people.
+        case offline(String)
+        case idle
+        /// Heating, levelling and so on.
+        case preparing(String)
+        case printing
+        case paused(String?)
+        case finished
+        case failed(String)
+    }
+
+    public struct Temperature: Sendable, Equatable {
+        public let current: Double
+        /// 0 when it is off.
+        public let target: Double
+
+        public init(current: Double, target: Double) {
+            self.current = current
+            self.target = target
+        }
+    }
+
+    /// Filament in the printer.
+    public struct Tray: Sendable, Equatable, Identifiable {
+        public let id: Int
+        /// As on the printer, for example "A1".
+        public let label: String
+        /// For example "PLA"; nil when it is empty.
+        public let material: String?
+        /// "RRGGBB".
+        public let color: String?
+
+        public init(id: Int, label: String, material: String?, color: String?) {
+            self.id = id
+            self.label = label
+            self.material = material
+            self.color = color
+        }
+    }
+
+    public var activity: Activity
+    public var job: String?
+    /// 0 to 1.
+    public var progress: Double?
+    /// Seconds.
+    public var remaining: Double?
+    public var layer: Int?
+    public var layerCount: Int?
+    public var nozzle: Temperature?
+    public var bed: Temperature?
+    public var chamber: Temperature?
+    public var trays: [Tray] = []
+
+    public init(_ activity: Activity) { self.activity = activity }
+
+    /// A new print can start.
+    public var isFree: Bool {
+        switch activity {
+        case .idle, .finished, .failed: true
+        case .connecting, .offline, .preparing, .printing, .paused: false
+        }
+    }
+}
+
+public struct PrinterError: Error, Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        /// Nobody answers at the address.
+        case unreachable
+        case wrongCredentials
+        /// The printer answers but refuses, for example because Developer Mode is off.
+        case notAllowed
+        /// The certificate is unknown or has changed. A person has to compare and confirm it.
+        case untrustedCertificate(fingerprint: String)
+        case busy
+        case storageFull
+        /// The connection broke off. What was sent is not usable.
+        case interrupted
+        case rejected
+        case canceled
+    }
+
+    public let kind: Kind
+    /// For the user, in English.
+    public let message: String
+
+    public init(_ kind: Kind, _ message: String) {
+        self.kind = kind
+        self.message = message
+    }
+}
+
+/// How a file is printed.
+public struct PrintOptions: Sendable, Equatable {
+    public var startsPrinting = false
+    public var levelsBed = true
+    public var calibratesFlow = false
+    public var recordsTimelapse = false
+    /// The tray for each filament slot of the plate; nil for slots the print does not use.
+    public var trays: [Int?] = []
+
+    public init() {}
+}
+
+/// An open connection to one printer.
+public protocol PrinterConnection: Actor {
+    /// Connects and asks who it is. Checks address, credentials and certificate.
+    func identify() async throws(PrinterError) -> PrinterIdentity
+    /// The state now and every change, until the caller stops listening. Reconnects by itself. Only for printers with the
+    /// ability `.status`.
+    func states() -> AsyncStream<PrinterState>
+    /// Sends a file under this name, and starts it if the options say so. `progress` goes from 0 to 1, on any thread.
+    /// Cancelling the task stops sending; the printer then has no usable file.
+    func send(_ file: URL, as name: String, options: PrintOptions, progress: @escaping @Sendable (Double) -> Void) async throws(PrinterError)
+    func pause() async throws(PrinterError)
+    func resume() async throws(PrinterError)
+    func stop() async throws(PrinterError)
+}
+
+/// Makes connections. The app has one.
+public protocol PrinterService: Sendable {
+    func connection(to printer: Printer, secret: PrinterSecret) -> any PrinterConnection
+}

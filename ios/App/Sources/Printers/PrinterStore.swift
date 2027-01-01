@@ -1,0 +1,156 @@
+import Foundation
+import Observation
+import SlicerEngine
+import UIKit
+
+/// The printers a person has added, what they are doing, and the file on its way to one of them.
+@Observable
+final class PrinterStore {
+    /// nil when this build cannot reach printers. The screens are left out then.
+    static let shared: PrinterStore? = {
+        #if DEBUG
+        // There is no real connection yet. Release builds must not show pretended printers.
+        let store = PrinterStore(service: MockPrinterService(step: .milliseconds(LaunchOptions.current.usesFastPrinters ? 10 : 100)),
+                                 defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: true)
+        if LaunchOptions.current.hasDemoPrinter { store.addDemo() }
+        return store
+        #else
+        return nil
+        #endif
+    }()
+
+    enum Sending {
+        case running(printer: UUID, progress: Double)
+        case failed(PrinterError)
+    }
+
+    private(set) var printers: [Printer] = []
+    private(set) var states: [UUID: PrinterState] = [:]
+    private(set) var sending: Sending?
+    /// Nothing here is real.
+    let isSimulated: Bool
+
+    private let service: any PrinterService
+    private let defaults: UserDefaults?
+    private let keychain: Keychain
+    private var transfer: Task<Void, Never>?
+    private static let key = "printers"
+
+    /// - Parameter defaults: where the list is kept; nil forgets it.
+    init(service: any PrinterService, defaults: UserDefaults?, keychain: Keychain = Keychain(), isSimulated: Bool) {
+        self.service = service
+        self.defaults = defaults
+        self.keychain = keychain
+        self.isSimulated = isSimulated
+        if let data = defaults?.data(forKey: Self.key) { printers = (try? JSONDecoder().decode([Printer].self, from: data)) ?? [] }
+    }
+
+    private func save() { defaults?.set(try? JSONEncoder().encode(printers), forKey: Self.key) }
+
+    private func addDemo() {
+        let demo = Printer(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Workshop", link: .bambuLAN, address: "192.168.0.20", serialNumber: "00M00A000000000", model: "Bambu Lab X1 Carbon",
+                           certificate: MockPrinterService.fingerprint)
+        _ = try? add(demo, PrinterSecret(MockPrinterService.accessCode))
+    }
+
+    // MARK: The list
+
+    /// Connects without saving anything. Returns the printer with what it told about itself.
+    func check(_ printer: Printer, _ secret: PrinterSecret) async throws(PrinterError) -> Printer {
+        let identity = try await service.connection(to: printer, secret: secret).identify()
+        var known = printer
+        known.model = identity.model
+        if let serial = identity.serialNumber { known.serialNumber = serial }
+        return known
+    }
+
+    func add(_ printer: Printer, _ secret: PrinterSecret) throws(PrinterError) {
+        guard keychain.save(secret, for: printer.id) else {
+            throw PrinterError(.rejected, "The access data cannot be saved in the Keychain of this iPhone.")
+        }
+        if let i = printers.firstIndex(where: { $0.id == printer.id }) { printers[i] = printer } else { printers.append(printer) }
+        save()
+    }
+
+    func remove(_ id: UUID) {
+        printers.removeAll { $0.id == id }
+        states[id] = nil
+        keychain.delete(id)
+        save()
+    }
+
+    func savedSecret(_ id: UUID) -> PrinterSecret { keychain.secret(for: id) }
+
+    private func connection(_ printer: Printer) -> any PrinterConnection {
+        service.connection(to: printer, secret: keychain.secret(for: printer.id))
+    }
+
+    // MARK: State and control
+
+    /// Keeps the states up to date until the task is cancelled: while a screen shows them.
+    func watch(_ printer: Printer) async {
+        guard printer.link.abilities.contains(.status) else { return }
+        for await state in await connection(printer).states() {
+            guard printers.contains(where: { $0.id == printer.id }) else { return }
+            states[printer.id] = state
+        }
+    }
+
+    func pause(_ printer: Printer) async throws(PrinterError) { try await connection(printer).pause() }
+    func resume(_ printer: Printer) async throws(PrinterError) { try await connection(printer).resume() }
+    func stop(_ printer: Printer) async throws(PrinterError) { try await connection(printer).stop() }
+
+    // MARK: Sending
+
+    var isSending: Bool { if case .running = sending { true } else { false } }
+
+    /// Sends a file and returns at once. `finished` is called when the printer has it.
+    func send(_ file: URL, as name: String, to printer: Printer, options: PrintOptions, finished: @escaping () -> Void) {
+        guard !isSending else { return }
+        sending = .running(printer: printer.id, progress: 0)
+        // A little extra time when the app goes to the background. iOS decides how much; a large file may need longer.
+        let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.cancelSending() }
+        transfer = Task {
+            defer { UIApplication.shared.endBackgroundTask(background) }
+            do throws(PrinterError) {
+                try await connection(printer).send(file, as: name, options: options) { progress in
+                    Task { @MainActor in
+                        // These can arrive late.
+                        if case .running(let id, let shown) = self.sending, progress > shown { self.sending = .running(printer: id, progress: progress) }
+                    }
+                }
+                sending = nil
+                finished()
+            } catch {
+                sending = error.kind == .canceled ? nil : .failed(error)
+            }
+        }
+    }
+
+    func cancelSending() { transfer?.cancel() }
+    func forgetFailure() { if case .failed = sending { sending = nil } }
+    /// For tests.
+    func finishSending() async { await transfer?.value }
+
+    // MARK: Filaments
+
+    /// The best tray for each filament: the same material, and of those the nearest colour. nil when none fits.
+    nonisolated static func match(_ filaments: [(material: String, color: String?)], to trays: [PrinterState.Tray]) -> [Int?] {
+        filaments.map { filament in
+            trays.filter { $0.material?.caseInsensitiveCompare(filament.material) == .orderedSame }
+                .min { distance($0.color, filament.color) < distance($1.color, filament.color) }?.id
+        }
+    }
+
+    private nonisolated static func distance(_ a: String?, _ b: String?) -> Int {
+        guard let a = a.flatMap(components), let b = b.flatMap(components) else { return 0 }
+        return zip(a, b).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
+    }
+
+    /// From "RRGGBB", with or without "#" and alpha.
+    nonisolated static func components(_ hex: String) -> [Int]? {
+        let digits = hex.trimmingPrefix("#")
+        guard digits.count >= 6, let value = Int(digits.prefix(6), radix: 16) else { return nil }
+        return [value >> 16 & 255, value >> 8 & 255, value & 255]
+    }
+}
