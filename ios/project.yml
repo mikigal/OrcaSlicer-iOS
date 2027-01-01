@@ -4,6 +4,10 @@
 # Both live in App/Config/Project.xcconfig.
 name: SlicerApp
 
+include:
+  - path: project-core.yml
+    enable: ${SLICER_CORE}
+
 options:
   deploymentTarget:
     iOS: "26.0"
@@ -46,6 +50,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # SlicerEngine's interface uses the C contract's types.
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         MARKETING_VERSION: "0.1"
@@ -97,6 +103,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).tests
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
         BUNDLE_LOADER: $(TEST_HOST)
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/SlicerApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SlicerApp
 

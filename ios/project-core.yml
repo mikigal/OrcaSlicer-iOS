@@ -1,0 +1,36 @@
+# Links the real slicing core. Included by project.yml when ios/build/SlicerCore.xcframework exists; make it with
+# ios/scripts/core/package.sh. Without it the app builds with MockEngine only.
+targets:
+  SlicerEngine:
+    sources:
+      - path: Engine/Live
+      # The parts of upstream's resources folder that the engine reads.
+      - path: ../resources/profiles
+        type: folder
+        buildPhase: &engineResources
+          copyFiles:
+            destination: resources
+            subpath: EngineResources
+      - path: ../resources/info
+        type: folder
+        buildPhase: *engineResources
+      - path: ../resources/flush
+        type: folder
+        buildPhase: *engineResources
+      - path: ../resources/filament_mixing
+        type: folder
+        buildPhase: *engineResources
+    dependencies:
+      - framework: build/SlicerCore.xcframework
+        embed: false
+      - sdk: ModelIO.framework
+      - sdk: libc++.tbd
+      - sdk: libiconv.tbd
+      - sdk: libz.tbd
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SLICER_CORE
+
+  SlicerEngineTests:
+    sources:
+      - path: Engine/LiveTests

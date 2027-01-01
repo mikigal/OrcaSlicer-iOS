@@ -1,0 +1,203 @@
+import CSlicerCore
+import Foundation
+
+/// `SlicerEngine` on the real core, through slicer_core.h. Only in builds that link SlicerCore.xcframework.
+///
+/// The core allows one engine at a time, so the app keeps one for as long as it runs.
+public actor LiveEngine: SlicerEngine {
+    public nonisolated let contractVersion = sc_contract_version()
+    public nonisolated let engineVersion = String(cString: sc_engine_version())
+
+    private let thread = CoreThread(name: "Slicer core")
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { thread.asUnownedSerialExecutor() }
+
+    private let resources: URL
+    private let data: URL
+    private let temporary: URL
+    private var opened: EngineHandle?
+    private var projects: [ProjectID: ProjectHandle] = [:]
+    private var nextProjectID: UInt64 = 1
+
+    /// - Parameters:
+    ///   - resources: upstream's resources folder, read-only.
+    ///   - data: installed and user presets; created when missing.
+    ///   - temporary: sliced files; created when missing.
+    public init(resources: URL, data: URL, temporary: URL) {
+        self.resources = resources
+        self.data = data
+        self.temporary = temporary
+    }
+
+    /// The engine with the app's own folders and the resources bundled with this framework.
+    public init() throws(EngineError) {
+        guard let resources = Bundle(for: EngineHandle.self).url(forResource: "EngineResources", withExtension: nil) else {
+            throw EngineError(.fileError, "The engine's resources are missing from the app bundle.")
+        }
+        self.init(resources: resources,
+                  data: .applicationSupportDirectory.appending(path: "Engine"),
+                  temporary: .temporaryDirectory.appending(path: "Engine"))
+    }
+
+    /// Opened on first use, so that reading the presets happens on the core's thread.
+    private func engine() throws(EngineError) -> OpaquePointer {
+        if let opened { return opened.pointer }
+        guard contractVersion == SC_CONTRACT_VERSION else {
+            throw EngineError(.internalError, "The core has contract version \(contractVersion), the app needs \(SC_CONTRACT_VERSION).")
+        }
+        let handle = try EngineHandle(resources: resources, data: data, temporary: temporary)
+        opened = handle
+        return handle.pointer
+    }
+
+    // MARK: Presets
+
+    public func vendors() throws(EngineError) -> [Vendor] {
+        let engine = try engine()
+        return try decode([Vendor].self, "sc_vendors_json") { sc_vendors_json(engine, $0, $1) }
+    }
+
+    public func installVendor(id: String) throws(EngineError) {
+        let engine = try engine()
+        try check { sc_vendor_install(engine, id, $0) }
+    }
+
+    public func presets(_ kind: PresetKind) throws(EngineError) -> [Preset] {
+        let engine = try engine()
+        return try decode([Preset].self, "sc_presets_json") { sc_presets_json(engine, kind.cValue, $0, $1) }
+    }
+
+    public func selectPreset(_ kind: PresetKind, slot: Int, name: String) throws(EngineError) {
+        guard let slot = Int32(exactly: slot) else {
+            throw EngineError(.invalidArgument, "Slot \(slot) does not exist.")
+        }
+        let engine = try engine()
+        try check { sc_preset_select(engine, kind.cValue, slot, name, $0) }
+    }
+
+    public func selection() throws(EngineError) -> PresetSelection {
+        let engine = try engine()
+        return try decode(PresetSelection.self, "sc_selection_json") { sc_selection_json(engine, $0, $1) }
+    }
+
+    public func plate() throws(EngineError) -> BuildPlate {
+        let engine = try engine()
+        return try decode(BuildPlate.self, "sc_plate_json") { sc_plate_json(engine, $0, $1) }
+    }
+
+    // MARK: Projects
+
+    public func createProject() throws(EngineError) -> ProjectID {
+        let engine = try engine()
+        var pointer: OpaquePointer?
+        try check { sc_project_create(engine, &pointer, $0) }
+        let id = ProjectID(rawValue: nextProjectID)
+        nextProjectID += 1
+        projects[id] = ProjectHandle(pointer!, engine: opened!)
+        return id
+    }
+
+    public func destroyProject(_ project: ProjectID) {
+        projects[project] = nil
+    }
+
+    public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_add_file(project.pointer, url.path(percentEncoded: false), $0) }
+    }
+
+    public func objects(in project: ProjectID) throws(EngineError) -> [ModelObject] {
+        let project = try handle(project)
+        return try decode([ModelObject].self, "sc_project_objects_json") {
+            sc_project_objects_json(project.pointer, $0, $1)
+        }
+    }
+
+    public func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_remove_object(project.pointer, object, $0) }
+    }
+
+    public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+        let project = try handle(project)
+        var mesh = sc_mesh()
+        try check { sc_project_object_mesh(project.pointer, object, &mesh, $0) }
+        defer { sc_mesh_clear(&mesh) }
+        return ObjectMesh(positions: Array(UnsafeBufferPointer(start: mesh.positions, count: mesh.vertex_count * 3)),
+                          indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
+    }
+
+    private func handle(_ project: ProjectID) throws(EngineError) -> ProjectHandle {
+        guard let handle = projects[project] else {
+            throw EngineError(.invalidArgument, "The project does not exist.")
+        }
+        return handle
+    }
+
+    // MARK: Slicing
+
+    public func slice(_ project: ProjectID, progress: @escaping @Sendable (SliceProgress) -> Void) async throws(EngineError)
+        -> any SliceResult {
+        let project = try handle(project)
+        let observer = SliceObserver(progress)
+        // The core holds the observer until it calls `finished`.
+        let context = Unmanaged.passRetained(observer)
+        var callbacks = sc_job_callbacks(
+            context: context.toOpaque(),
+            progress: { context, percent, stage in
+                let observer = Unmanaged<SliceObserver>.fromOpaque(context!).takeUnretainedValue()
+                observer.progress(SliceProgress(percent: Int(percent), stage: stage.map { String(cString: $0) } ?? ""))
+            },
+            finished: { context, _, _ in
+                Unmanaged<SliceObserver>.fromOpaque(context!).takeRetainedValue().finish()
+            })
+        var pointer: OpaquePointer?
+        do {
+            try check { sc_slice_start(project.pointer, &callbacks, &pointer, $0) }
+        } catch {
+            context.release() // `finished` is not called when the start fails
+            throw error
+        }
+
+        let job = JobHandle(pointer!)
+        defer { job.destroy() }
+        await withTaskCancellationHandler {
+            await observer.waitUntilFinished()
+        } onCancel: {
+            job.cancel()
+        }
+
+        var result: OpaquePointer?
+        try check { sc_job_take_result(pointer, &result, $0) }
+        return try LiveSliceResult(result!, engine: project.engine)
+    }
+}
+
+/// Hears from a running job on the core's threads and lets the engine wait for its end.
+private final class SliceObserver: @unchecked Sendable {
+    let progress: @Sendable (SliceProgress) -> Void
+    private let lock = NSLock()
+    private var isFinished = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    init(_ progress: @escaping @Sendable (SliceProgress) -> Void) {
+        self.progress = progress
+    }
+
+    func finish() {
+        let waiter = lock.withLock {
+            isFinished = true
+            return self.waiter
+        }
+        waiter?.resume()
+    }
+
+    func waitUntilFinished() async {
+        await withCheckedContinuation { continuation in
+            let isFinished = lock.withLock {
+                if !self.isFinished { waiter = continuation }
+                return self.isFinished
+            }
+            if isFinished { continuation.resume() }
+        }
+    }
+}

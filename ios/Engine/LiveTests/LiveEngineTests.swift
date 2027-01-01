@@ -1,0 +1,139 @@
+import CSlicerCore
+import Foundation
+import Testing
+@testable import SlicerEngine
+
+/// The real core behind the Swift protocol. What the core itself does is tested in ios/Core/tests.
+@Suite(.serialized) struct LiveEngineTests {
+    /// The core allows one engine at a time, so all tests share it. Its folder is new in every run.
+    private static let folder = URL.temporaryDirectory.appending(path: "LiveEngineTests-\(UUID().uuidString)")
+    private static let shared = Result {
+        let resources = try #require(Bundle(for: EngineHandle.self).url(forResource: "EngineResources", withExtension: nil))
+        return LiveEngine(resources: resources, data: folder.appending(path: "data"), temporary: folder.appending(path: "temp"))
+    }
+
+    /// The shared engine with an X1 Carbon selected.
+    private func engine() async throws -> LiveEngine {
+        let engine = try Self.shared.get()
+        if try await !engine.vendors().contains(where: { $0.id == "BBL" && $0.installed }) {
+            try await engine.installVendor(id: "BBL")
+        }
+        try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab X1 Carbon 0.4 nozzle")
+        return engine
+    }
+
+    private func project(_ model: String, in engine: LiveEngine) async throws -> ProjectID {
+        let project = try await engine.createProject()
+        try await engine.addFile(#require(MockFixtures.modelURL(model)), to: project)
+        return project
+    }
+
+    private func kind(of error: any Error) -> EngineError.Kind? { (error as? EngineError)?.kind }
+
+    @Test func factoryUsesTheCore() throws {
+        #expect(Engines.hasCore)
+        #expect(try Engines.make() is LiveEngine)
+    }
+
+    @Test func versionsMatchTheHeader() throws {
+        let engine = try Self.shared.get()
+        #expect(engine.contractVersion == SC_CONTRACT_VERSION)
+        #expect(engine.engineVersion == "2.5.5")
+    }
+
+    @Test func presets() async throws {
+        let engine = try await engine()
+        #expect(try await engine.vendors().count > 50)
+        #expect(try await engine.selection().process == "0.20mm Standard @BBL X1C")
+        #expect(try await engine.plate().height == 250)
+        let printers = try await engine.presets(.printer)
+        #expect(printers.filter(\.selected).map(\.model) == ["Bambu Lab X1 Carbon"])
+
+        let other = try #require(try await engine.presets(.filament).first { !$0.compatible })
+        await #expect { try await engine.selectPreset(.filament, slot: 0, name: other.name) } throws: { kind(of: $0) == .presetError }
+        await #expect { try await engine.selectPreset(.filament, slot: .max, name: "") } throws: { kind(of: $0) == .invalidArgument }
+    }
+
+    @Test func objects() async throws {
+        let engine = try await engine()
+        let project = try await project("cube-20mm.stl", in: engine)
+        let object = try #require(try await engine.objects(in: project).first)
+        #expect(object.triangles == 12)
+        #expect(object.size == [20, 20, 20])
+        let mesh = try await engine.mesh(of: object.id, in: project)
+        #expect(mesh.triangleCount == 12)
+        #expect(mesh.indices.allSatisfy { $0 < mesh.vertexCount })
+
+        try await engine.removeObject(object.id, from: project)
+        #expect(try await engine.objects(in: project).isEmpty)
+        await #expect { try await engine.mesh(of: object.id, in: project) } throws: { kind(of: $0) == .invalidArgument }
+
+        await engine.destroyProject(project)
+        await #expect { try await engine.objects(in: project) } throws: { kind(of: $0) == .invalidArgument }
+    }
+
+    @Test func damagedFile() async throws {
+        let engine = try await engine()
+        let project = try await engine.createProject()
+        let url = try #require(MockFixtures.modelURL("damaged.stl"))
+        await #expect { try await engine.addFile(url, to: project) } throws: { kind(of: $0) == .fileError }
+    }
+
+    @Test func slice() async throws {
+        let engine = try await engine()
+        let project = try await project("cube-20mm.stl", in: engine)
+        let log = ProgressLog()
+        let result = try await engine.slice(project) { log.add($0) }
+        await engine.destroyProject(project) // the result must not need it
+
+        let steps = log.all
+        #expect(steps.first?.percent == 0)
+        #expect(steps.last?.percent == 100)
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0.percent <= $1.percent })
+
+        #expect(result.summary.layers == 100)
+        #expect(result.summary.time > 300)
+        #expect(result.summary.filaments.count == 1)
+        #expect(result.summary.filename.hasSuffix(".gcode"))
+
+        let preview = try result.preview()
+        #expect(preview.layers.count == 100)
+        #expect(preview.moves.count > 1000)
+        #expect(preview.layers.reduce(0) { $0 + Int($1.move_count) } == preview.moves.count)
+        #expect(Int(bitPattern: preview.moves.baseAddress) % Int(getpagesize()) == 0)
+
+        let url = Self.folder.appending(path: "cube.gcode")
+        try result.exportGCode(to: url)
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("; generated by OrcaSlicer 2.5.5"))
+        #expect { try result.exportGCode(to: URL(filePath: "/nowhere/cube.gcode")) } throws: { kind(of: $0) == .fileError }
+    }
+
+    @Test func emptyPlateIsRefused() async throws {
+        let engine = try await engine()
+        let project = try await engine.createProject()
+        await #expect { _ = try await engine.slice(project) { _ in } } throws: { kind(of: $0) == .validationError }
+    }
+
+    @Test func cancelingTheTaskCancelsTheSlice() async throws {
+        let engine = try await engine()
+        let project = try await project("tower-20x20x200mm.stl", in: engine)
+        let (started, start) = AsyncStream.makeStream(of: Void.self)
+        let slice = Task { try await engine.slice(project) { _ in start.yield() } }
+        for await _ in started { break }
+        // The engine answers while it slices, and refuses a second slice.
+        #expect(try await engine.objects(in: project).count == 1)
+        await #expect { _ = try await engine.slice(project) { _ in } } throws: { kind(of: $0) == .busy }
+        slice.cancel()
+        await #expect { _ = try await slice.value } throws: { kind(of: $0) == .canceled }
+        // The next slice works.
+        let cube = try await self.project("cube-20mm.stl", in: engine)
+        #expect(try await engine.slice(cube) { _ in }.summary.layers == 100)
+    }
+}
+
+private final class ProgressLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var steps: [SliceProgress] = []
+    var all: [SliceProgress] { lock.withLock { steps } }
+    func add(_ step: SliceProgress) { lock.withLock { steps.append(step) } }
+}

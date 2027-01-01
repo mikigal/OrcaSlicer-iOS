@@ -1,0 +1,84 @@
+import CSlicerCore
+import Foundation
+
+// Owners of the core's handles, and the two ways to call it.
+
+final class EngineHandle: @unchecked Sendable {
+    let pointer: OpaquePointer
+
+    init(resources: URL, data: URL, temporary: URL) throws(EngineError) {
+        var pointer: OpaquePointer?
+        try check { error in
+            resources.path(percentEncoded: false).withCString { resources in
+                data.path(percentEncoded: false).withCString { data in
+                    temporary.path(percentEncoded: false).withCString { temporary in
+                        var options = sc_engine_options(resources_dir: resources, data_dir: data, temp_dir: temporary)
+                        return sc_engine_create(&options, &pointer, error)
+                    }
+                }
+            }
+        }
+        self.pointer = pointer!
+    }
+
+    deinit { sc_engine_destroy(pointer) }
+}
+
+final class ProjectHandle {
+    let pointer: OpaquePointer
+    let engine: EngineHandle // released after the project
+    init(_ pointer: OpaquePointer, engine: EngineHandle) {
+        self.pointer = pointer
+        self.engine = engine
+    }
+    deinit { sc_project_destroy(pointer) }
+}
+
+/// A job that another thread can cancel while the engine destroys it.
+final class JobHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pointer: OpaquePointer?
+    init(_ pointer: OpaquePointer) { self.pointer = pointer }
+
+    func cancel() {
+        lock.withLock { sc_job_cancel(pointer) }
+    }
+
+    func destroy() {
+        let pointer = lock.withLock {
+            defer { self.pointer = nil }
+            return self.pointer
+        }
+        sc_job_destroy(pointer)
+    }
+}
+
+/// Calls the core and turns a failure into an `EngineError`.
+func check(_ call: (UnsafeMutablePointer<sc_error>) -> sc_status) throws(EngineError) {
+    var error = sc_error()
+    defer { sc_error_clear(&error) }
+    guard let kind = EngineError.Kind(status: call(&error)) else { return }
+    throw EngineError(kind, error.message.map { String(cString: $0) } ?? "The engine failed without a message.",
+                      settingKey: error.setting_key.map { String(cString: $0) })
+}
+
+/// Calls a function that returns a JSON document and decodes it.
+func decode<T: Decodable>(
+    _ type: T.Type, _ function: String,
+    _ call: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>, UnsafeMutablePointer<sc_error>) -> sc_status
+) throws(EngineError) -> T {
+    var json: UnsafeMutablePointer<CChar>?
+    defer { sc_string_free(json) }
+    try check { call(&json, $0) }
+    return try ContractJSON.decode(type, from: String(cString: json!), function: function)
+}
+
+extension PresetKind {
+    var cValue: sc_preset_kind {
+        switch self {
+        case .printer: SC_PRESET_PRINTER
+        case .filament: SC_PRESET_FILAMENT
+        case .process: SC_PRESET_PROCESS
+        }
+    }
+}

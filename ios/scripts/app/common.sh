@@ -89,6 +89,10 @@ generate_project() {
     require_tool xcodegen "Install it with: brew install xcodegen"
     # The settings screens' data comes from upstream sources. Coverage: ios/build/Generated/settings-report.md
     "$APP_SCRIPTS_DIR/extract_settings.py" --out "$BUILD_DIR/Generated"
+    # Link the real core when it has been built (ios/scripts/core/package.sh); otherwise the app has MockEngine only.
+    SLICER_CORE=NO
+    [[ -d "$BUILD_DIR/SlicerCore.xcframework" ]] && SLICER_CORE=YES
+    export SLICER_CORE
     xcodegen generate --spec "$IOS_DIR/project.yml" --project "$IOS_DIR" --use-cache --quiet
 }
 
