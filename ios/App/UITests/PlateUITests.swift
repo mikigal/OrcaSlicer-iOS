@@ -7,8 +7,8 @@ final class PlateUITests: AppUITestCase {
         assertVisible(AccessibilityID.Preview.canvas, timeout: timeout)
     }
 
-    private func openPlate(_ models: String, dark: Bool = false, realEngine: Bool = false) {
-        launch(screen: "plate", dark: dark, realEngine: realEngine, "-open", models)
+    private func openPlate(_ models: String, textSize: TextSize = .standard, dark: Bool = false, realEngine: Bool = false) {
+        launch(screen: "plate", textSize: textSize, dark: dark, realEngine: realEngine, "-open", models)
         assertVisible(AccessibilityID.Plate.models, timeout: realEngine ? 60 : 10)
     }
 
@@ -29,6 +29,41 @@ final class PlateUITests: AppUITestCase {
         element(AccessibilityID.Preview.share).tap()
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15))
         capture("preview-share")
+    }
+
+    func testLegend() {
+        openPlate("cube-20mm.stl")
+        slice()
+        element(AccessibilityID.Preview.legend).tap()
+        let walls = element(AccessibilityID.Preview.role("outerWall"))
+        XCTAssertTrue(walls.waitForExistence(timeout: 5))
+        XCTAssertFalse(element(AccessibilityID.Preview.scale).exists)
+        capture("preview-legend")
+        walls.switches.firstMatch.tap()
+        element(AccessibilityID.Preview.coloring).tap()
+        app.buttons["Speed"].tap()
+        assertVisible(AccessibilityID.Preview.scale)
+        XCTAssertEqual(element(AccessibilityID.Preview.scale).label, "From 50 mm/s to 300 mm/s")
+        capture("preview-legend-speed")
+    }
+
+    func testLegendWithLargeText() {
+        openPlate("cube-20mm.stl", textSize: .accessibility)
+        slice()
+        capture("preview-slice-large-text")
+        element(AccessibilityID.Preview.legend).tap()
+        assertVisible(AccessibilityID.Preview.coloring)
+        capture("preview-legend-large-text")
+    }
+
+    /// What "Open with" in another app does.
+    func testAFileFromAnotherApp() throws {
+        launch(screen: "settings")
+        let file = FileManager.default.temporaryDirectory.appending(path: "pyramid.obj")
+        try "v 0 0 0\nv 20 0 0\nv 20 20 0\nv 0 20 0\nv 10 10 15\nf 1 4 3 2\nf 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\n".write(to: file, atomically: true, encoding: .utf8)
+        app.open(file)
+        assertValue(element(AccessibilityID.Plate.canvas), "pyramid.obj")
+        capture("plate-from-another-app")
     }
 
     /// The same with the engine of this build: the real core when it is linked.
@@ -102,5 +137,9 @@ final class PlateUITests: AppUITestCase {
         try auditAccessibility()
         slice()
         try auditAccessibility()
+        element(AccessibilityID.Preview.legend).tap()
+        assertVisible(AccessibilityID.Preview.coloring)
+        // With large text the picker puts its value below the label, see preview-legend-large-text.
+        try auditAccessibility(unclipped: ["Color By"])
     }
 }

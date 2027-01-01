@@ -30,6 +30,12 @@ nonisolated enum AccessibilityID {
         static let filament = "preview.filament"
         static let share = "preview.share"
         static let outdated = "preview.outdated"
+        static let legend = "preview.legend"
+        static let legendDone = "preview.legend.done"
+        static let coloring = "preview.legend.coloring"
+        static let scale = "preview.legend.scale"
+        /// `role` is a case of PreviewRole, for example "outerWall".
+        static func role(_ role: String) -> String { "preview.legend.\(role)" }
     }
 
     enum Models {

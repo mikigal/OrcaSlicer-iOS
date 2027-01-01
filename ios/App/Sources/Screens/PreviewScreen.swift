@@ -4,12 +4,13 @@ import SwiftUI
 
 struct PreviewScreen: View {
     let session: EngineSession
+    @State private var style = ToolpathStyle()
 
     var body: some View {
         NavigationStack {
             Group {
                 if let workspace = session.workspace, let output = workspace.output {
-                    PreviewView(workspace: workspace, output: output)
+                    PreviewView(workspace: workspace, output: output, style: $style)
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
                 } else {
@@ -27,10 +28,13 @@ struct PreviewScreen: View {
 private struct PreviewView: View {
     let workspace: Workspace
     let output: Workspace.Output
+    @Binding var style: ToolpathStyle
     @State private var topLayer: Double
+    @State private var showsLegend = false
     private let focus: SceneCanvas.Focus
 
-    init(workspace: Workspace, output: Workspace.Output) {
+    init(workspace: Workspace, output: Workspace.Output, style: Binding<ToolpathStyle>) {
+        _style = style
         self.workspace = workspace
         self.output = output
         _topLayer = State(initialValue: Double(output.preview.layers.count))
@@ -46,12 +50,21 @@ private struct PreviewView: View {
             panel
         }
         .toolbar {
+            if output.scene != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Legend", systemImage: "paintpalette") { showsLegend = true }
+                        .accessibilityIdentifier(AccessibilityID.Preview.legend)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: output.file)
                     // The engine says this G-code must not be printed, or it is not the plate as it is now.
                     .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
                     .accessibilityIdentifier(AccessibilityID.Preview.share)
             }
+        }
+        .sheet(isPresented: $showsLegend) {
+            if let scene = output.scene { LegendSheet(statistics: scene.statistics, style: $style) }
         }
     }
 
@@ -62,6 +75,7 @@ private struct PreviewView: View {
         content.plate = workspace.plateGeometry
         content.toolpaths = output.scene
         content.layers = 0..<Int(topLayer)
+        content.style = style
         return content
     }
 

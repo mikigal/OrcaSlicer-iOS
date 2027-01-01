@@ -47,10 +47,10 @@ class AppUITestCase: XCTestCase {
     }
 
     /// Apple's accessibility audit of the current screen: contrast, text scaling, labels, touch targets. Reports all
-    /// findings at once.
-    func auditAccessibility(file: StaticString = #filePath, line: UInt = #line) throws {
+    /// findings at once. `unclipped` are labels reported as clipped although a screenshot with large text shows them whole.
+    func auditAccessibility(unclipped: [String] = [], file: StaticString = #filePath, line: UInt = #line) throws {
         var findings: [String] = []
-        let tabBar = app.tabBars.firstMatch.frame, navigationBar = app.navigationBars.firstMatch.frame
+        let tabBar = app.tabBars.firstMatch.frame, navigationBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
         let half = app.frame.midY
         func check(_ types: XCUIAccessibilityAuditType) throws {
             try app.performAccessibilityAudit(for: types) { issue in
@@ -58,14 +58,16 @@ class AppUITestCase: XCTestCase {
                 let identifier = element?.identifier ?? "", frame = element?.frame ?? .zero
                 // Content scrolls below the translucent tab bar; text there is meant to be covered.
                 if !tabBar.isEmpty, frame.maxY > tabBar.minY, element?.elementType != .tab { return true }
+                if issue.auditType == .textClipped, element == nil || unclipped.contains(element?.label ?? "") { return true }
+                // The system draws and scales the buttons of bars itself. Holding one shows it large.
+                let isInBar = navigationBars.contains { $0.contains(frame) }
+                if isInBar && [.contrast, .dynamicType].contains(issue.auditType) { return true }
                 // Controls that cannot be used are pale on purpose.
                 if issue.auditType == .contrast && element?.isEnabled == false { return true }
                 if issue.auditType == .dynamicType {
                     // The icon and title of the system's ContentUnavailableView are reported on a small iPhone. They
                     // do grow: compare the *-large-text screenshots.
                     if identifier.hasSuffix(".emptyState") { return true }
-                    // System bar buttons do not grow with the text; holding one shows it large instead.
-                    if navigationBar.contains(frame) { return true }
                     // Larger text above pushes the lower half off the screen, where it cannot be measured.
                     if frame.minY > half { return true }
                 }

@@ -19,6 +19,7 @@ public final class ToolpathScene: @unchecked Sendable { // nothing changes after
     }
 
     public let preview: PreviewData
+    public let statistics: ToolpathStatistics
     public let isZeroCopy: Bool
     let moves: any MTLBuffer
     let all: Lines
@@ -55,6 +56,7 @@ public final class ToolpathScene: @unchecked Sendable { // nothing changes after
             ? Self.lines(preview, device, roles: [.outerWall, .overhangWall, .topSurface, .bottomSurface, .ironing, .skirt, .brim, .support, .primeTower])
             : nil
         detailedLines = reduceAbove / 3
+        statistics = ToolpathStatistics(preview)
         self.preview = preview
     }
 

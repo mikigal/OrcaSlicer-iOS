@@ -6,7 +6,11 @@
 
 The shader reads the engine's `sc_preview_move` buffer directly, without a copy. A line is a strip of two triangles that always faces the camera and is shaded as if it were round. The only extra memory is an index of 4 bytes for each drawn line. Layers are ranges of that index, so the layer slider changes two numbers.
 
+Colours come from the line type or from a value of the move: speed, width or height. `ToolpathStyle` also hides line types. The reduced picture is off then, because one can see inside.
+
 ## Measured on an iPhone 15 Pro
+
+Measured before the colourings existed; they add a little work for each line.
 
 iOS 27.3, 2027-01-01, `ios/scripts/app/benchmark-device.sh`. A synthetic vase, 10,000 moves per layer, turning on the screen. The phone was already warm (thermal state "serious"). The display ran at 60 frames a second at most.
 

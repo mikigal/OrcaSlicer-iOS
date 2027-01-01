@@ -126,6 +126,41 @@ struct SceneRendererTests {
         #expect(Double(different) / Double(full.pixels.count) < 0.01, "\(different) pixels")
     }
 
+    @Test func hiddenLinesAreNotDrawn() async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
+        var content = content(scene)
+        let full = try image(content, cubeCamera).coverage
+        content.style.hidden = [.outerWall, .innerWall]
+        #expect(try image(content, cubeCamera).coverage < full)
+        content.style.hidden = Set(PreviewRole.allCases)
+        #expect(try image(content, cubeCamera).coverage == 0)
+    }
+
+    @Test func colorsFollowTheSpeed() async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
+        var content = content(scene)
+        content.style.coloring = .speed
+        // The mock prints the first layer with 50 mm/s and inner walls with 300.
+        #expect(scene.statistics.range(of: .speed) == 50...300)
+        #expect(scene.statistics.range(of: .lineType) == nil)
+        let camera = Camera(target: [128, 128, 0], distance: 60, yaw: -.pi / 2, pitch: 1.5)
+        content.layers = 0..<1
+        let slow = try image(content, camera)[128, 128]
+        content.layers = 50..<51
+        content.style.hidden = [.sparseInfill, .outerWall]
+        let picture = try image(content, camera)
+        let fast = try #require(picture.pixels.first { $0.y > 60 })
+        // Dark blue for slow lines, yellow for fast ones.
+        #expect(slow.x > slow.z && fast.z > fast.x && fast.y > slow.y, "\(slow) \(fast)")
+    }
+
+    @Test func statisticsListWhatIsInThePrint() async throws {
+        let statistics = ToolpathStatistics(try await cube().preview)
+        #expect(statistics.roles.map(\.role) == [.innerWall, .outerWall, .sparseInfill, .solidInfill, .topSurface, .bottomSurface, .skirt])
+        #expect(abs(statistics.roles.reduce(0) { $0 + $1.share } - 1) < 0.0001)
+        #expect(statistics.range(of: .lineWidth)?.lowerBound == 0.42)
+    }
+
     @Test func seenFromAboveTheCubeIsWhereItShouldBe() async throws {
         let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
         let camera = Camera(target: [128, 128, 20], distance: 100, yaw: -.pi / 2, pitch: 1.5)

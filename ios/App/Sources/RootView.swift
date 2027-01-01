@@ -7,24 +7,33 @@ enum AppTab: String, CaseIterable, Hashable {
 }
 
 struct RootView: View {
+    private let session = EngineSession.shared
     @State private var selection = LaunchOptions.current.tab
 
     var body: some View {
         TabView(selection: $selection) {
             Tab("Plate", systemImage: "square.grid.3x3.square", value: AppTab.plate) {
-                PlateScreen(session: .shared) { selection = .preview }
+                PlateScreen(session: session) { selection = .preview }
             }
             .accessibilityIdentifier(AccessibilityID.Tab.plate)
 
             Tab("Preview", systemImage: "square.3.layers.3d", value: AppTab.preview) {
-                PreviewScreen(session: .shared)
+                PreviewScreen(session: session)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.preview)
 
             Tab("Settings", systemImage: "slider.horizontal.3", value: AppTab.settings) {
-                SettingsScreen(session: .shared)
+                SettingsScreen(session: session)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.settings)
+        }
+        // "Open with" in Files and other apps.
+        .onOpenURL { url in
+            selection = .plate
+            Task {
+                await session.start()
+                await session.workspace?.open([url])
+            }
         }
     }
 }

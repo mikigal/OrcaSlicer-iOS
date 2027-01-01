@@ -6,6 +6,11 @@ struct Uniforms {
     var cameraPosition: SIMD4<Float>
     var lightDirection: SIMD4<Float>
     var pixelSize: Float
+    /// A raw value of ToolpathColoring, the range of its values, and a bit for each hidden role.
+    var coloring: UInt32 = 0
+    var low: Float = 0
+    var high: Float = 1
+    var hidden: UInt32 = 0
 }
 
 /// Looks at a point of the plate from a distance. Millimetres and radians.
