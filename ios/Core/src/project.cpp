@@ -132,19 +132,25 @@ static void place_object(ModelObject &object, const sc_placement &wanted)
     const Matrix3d change  = old_matrix.linear().inverse() * matrix.linear();
     const bool     reshape = matrix.linear() != old_matrix.linear();
     const double   height  = std::min(wanted.position[2], 0.);
-    const Vec3d    shift(wanted.position[0] - current.position[0], wanted.position[1] - current.position[1], 0.);
+    const Vec3d    centre  = object.raw_mesh_bounding_box().center(); // in the object's own coordinates
+    const Vec2d    shift(wanted.position[0] - current.position[0], wanted.position[1] - current.position[1]);
     for (size_t i = 0; i < object.instances.size(); ++i) {
         ModelInstance &instance = *object.instances[i];
-        const Vec3d    centre   = pivot(object, instance) + shift;
+        // Computed from the wanted place and not by adding steps, so that no rounding errors pile up.
+        const Vec2d place  = i == 0 ? Vec2d(wanted.position[0], wanted.position[1]) : Vec2d(to_2d(pivot(object, instance)) + shift);
+        Vec3d       offset = instance.get_offset();
         if (reshape) {
             Transform3d changed = instance.get_matrix();
             changed.linear()    = i == 0 ? matrix.linear() : Matrix3d(changed.linear() * change);
             instance.set_transformation(Geometry::Transformation(changed));
-            instance.set_offset(instance.get_offset() + centre - pivot(object, instance));
-        } else
-            instance.set_offset(instance.get_offset() + shift);
-        if (reshape || height != current.position[2])
-            instance.set_offset(instance.get_offset() + Vec3d(0., 0., height - object.get_instance_min_z(i)));
+        }
+        if (reshape || shift != Vec2d::Zero())
+            offset.head<2>() = place - to_2d(instance.get_matrix().linear() * centre);
+        if (reshape || height != current.position[2]) {
+            instance.set_offset(Z, 0.);
+            offset.z() = height - object.get_instance_min_z(i);
+        }
+        instance.set_offset(offset);
     }
     object.invalidate_bounding_box();
 }

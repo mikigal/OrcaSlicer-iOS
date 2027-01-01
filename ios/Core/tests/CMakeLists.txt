@@ -1,7 +1,7 @@
 add_subdirectory(${REPO_DIR}/tests/catch2 ${CMAKE_BINARY_DIR}/catch2 EXCLUDE_FROM_ALL)
 include(${REPO_DIR}/tests/catch2/extras/Catch.cmake)
 
-add_executable(core-tests support.hpp support.cpp test_engine.cpp test_project.cpp test_settings.cpp test_slicing.cpp)
+add_executable(core-tests support.hpp support.cpp test_engine.cpp test_export_3mf.cpp test_project.cpp test_settings.cpp test_slicing.cpp)
 target_link_libraries(core-tests PRIVATE slicer_core Catch2::Catch2WithMain boost_libs)
 target_compile_definitions(core-tests PRIVATE
     RESOURCES_DIR="${REPO_DIR}/resources" MODELS_DIR="${REPO_DIR}/tests/data" FIXTURES_DIR="${REPO_DIR}/ios/Engine/Fixtures")

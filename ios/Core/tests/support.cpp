@@ -5,6 +5,7 @@
 #include <boost/filesystem/operations.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -22,6 +23,19 @@ std::string read_file(const fs::path &path)
     std::stringstream text;
     text << file.rdbuf();
     return text.str();
+}
+
+std::string read_zip_entry(const fs::path &archive, const std::string &entry)
+{
+    FILE *unzip = ::popen(("/usr/bin/unzip -p '" + archive.string() + "' '" + entry + "'").c_str(), "r");
+    REQUIRE(unzip != nullptr);
+    std::string text;
+    char        buffer[4096];
+    while (const size_t count = std::fread(buffer, 1, sizeof(buffer), unzip))
+        text.append(buffer, count);
+    INFO(entry);
+    REQUIRE(::pclose(unzip) == 0);
+    return text;
 }
 
 TempFolder::TempFolder() : path(fs::temp_directory_path() / fs::unique_path("slicer-core-%%%%%%%%"))

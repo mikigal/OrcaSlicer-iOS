@@ -55,6 +55,10 @@ public protocol SlicerEngine: Actor {
     func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError)
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
+    /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
+    /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
+    /// existing file is only replaced when the new one is complete. `addFile` reads only the objects of such a file.
+    func exportProject(_ project: ProjectID, to url: URL) throws(EngineError)
 
     /// Slices the plate with the selected presets. The project and the selection are copied at the start, so both
     /// can change while it runs. Only one slice runs at a time; another call fails with `.busy`.

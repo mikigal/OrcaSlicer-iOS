@@ -6,11 +6,12 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- The rest of M1 for the app lane: export of a 3MF project, then the comparison of a file exported by the app with the macOS runner.
+- The last check of M1: comparing a file exported by the app with the macOS runner.
 
 ## Next
 
 - Remembering the selected presets between launches, which the app lane asked for
+- Pictures of the plate in G-code and 3MF files, which PLAN.md lists for M1. The app draws them, so this needs the contract.
 - Later contract versions: more preview colours, which settings are enabled (`ConfigManipulation`), load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 - C0.4 on a real iPhone: postponed, the owner asked to slice in the simulator for now. Memory and time on a device are untested. The app lane has an iPhone 15 Pro set up for development and could measure it there.
@@ -29,6 +30,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 3**: choosing the plate type. PETG can be sliced on an X1 Carbon now. The comparison with the desktop release covers another plate type too.
 - The preview's moves are in memory from `mmap`. A test lets the GPU read them without a copy in the simulator; with the old memory it crashed.
 - **Contract version 4**: moving, rotating and scaling an object. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlacementRules.swift`).
+- **Contract version 5**: saving the plate as a 3MF project. The desktop release slices such a project, with a tilted and scaled model, nine changed settings and another plate type, to exactly our toolpaths (`compare-desktop.sh`, case "project"). Opening one in the desktop app's window is not checked.
 
 ## Known problems
 
@@ -38,6 +40,13 @@ Developer: Mikołaj Gałązka
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**Contract version 5: saving a 3MF project**: `exportProject(_:to:)` in `LiveEngine` and `MockEngine`.
+
+- It saves the objects as they stand, the presets with all changed settings, and the plate type. You choose the file name; it should end in ".3mf".
+- Opening such a file with `addFile` reads only the objects and puts them in the middle again. Reading the settings is M2.
+- The file has no picture of the plate yet.
+- The mock writes a short text, not a real 3MF.
 
 **Contract version 4: moving, rotating and scaling**, in `LiveEngine` and `MockEngine`:
 

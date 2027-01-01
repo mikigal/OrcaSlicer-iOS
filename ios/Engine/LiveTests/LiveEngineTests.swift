@@ -68,6 +68,25 @@ import Testing
         try await checkPlacementRules(engine())
     }
 
+    @Test func exportingAProjectFollowsTheContract() async throws {
+        try await checkProjectExportRules(engine())
+    }
+
+    @Test func anExportedProjectOpensAgain() async throws {
+        let engine = try await engine()
+        let project = try await project("cube-20mm.stl", in: engine)
+        let cube = try #require(try await engine.objects(in: project).first)
+        try await engine.placeObject(cube.id, at: ObjectPlacement(position: [50, 60, 0], rotation: [0, 0, 30], scale: [1, 2, 1]), in: project)
+        let url = Self.folder.appending(path: "project.3mf")
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try await engine.exportProject(project, to: url)
+        let opened = try await engine.createProject()
+        try await engine.addFile(url, to: opened)
+        let object = try #require(try await engine.objects(in: opened).first)
+        #expect(object.name == "cube-20mm.stl" && object.triangles == 12)
+        #expect(abs(object.placement.rotation.z - 30) < 1e-4 && abs(object.placement.scale.y - 2) < 1e-6)
+    }
+
     /// The mock's recording is out of date when this fails: run ios/scripts/core/record_fixture.py.
     @Test func mockHasTheSameSettings() async throws {
         let engine = try await engine(), mock = try MockEngine(behavior: .instant)

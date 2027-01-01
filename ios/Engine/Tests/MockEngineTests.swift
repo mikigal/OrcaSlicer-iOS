@@ -123,6 +123,10 @@ struct MockEngineTests {
         try await checkPlacementRules(MockEngine(behavior: .instant))
     }
 
+    @Test func exportingAProjectFollowsTheContract() async throws {
+        try await checkProjectExportRules(MockEngine(behavior: .instant))
+    }
+
     @Test func anglesDescribeTheSameRotation() {
         for angles in [SIMD3<Double>(0, 0, 0), [10, 20, 30], [-170, 80, 100], [0, 90, 40], [0, -90, -40], [180, 0, 0]] {
             let placement = ObjectPlacement(position: .zero, rotation: angles)

@@ -171,6 +171,11 @@ public actor LiveEngine: SlicerEngine {
                           indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
     }
 
+    public func exportProject(_ project: ProjectID, to url: URL) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_export_3mf(project.pointer, url.path(percentEncoded: false), $0) }
+    }
+
     private func handle(_ project: ProjectID) throws(EngineError) -> ProjectHandle {
         guard let handle = projects[project] else {
             throw EngineError(.invalidArgument, "The project does not exist.")

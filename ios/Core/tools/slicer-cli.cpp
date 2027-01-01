@@ -17,6 +17,7 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --process NAME    process preset; the printer's default when left out
   --filament NAME   filament preset; repeat it for more slots
   --output FILE     where to write the G-code
+  --export-3mf FILE also save the project
   --plate TYPE      plate type, for example "Textured PEI Plate"; the printer's default when left out
   --set KIND.KEY=VALUE
                     change a setting of the printer, the process or the first filament, for example
@@ -143,7 +144,7 @@ struct Progress
 
 int main(int argc, char **argv)
 {
-    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale;
+    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
     for (int i = 1; i < argc; ++i) {
@@ -171,6 +172,7 @@ int main(int argc, char **argv)
         else if (option == "--set") changes.push_back(value);
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
+        else if (option == "--export-3mf") export_3mf = value;
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
@@ -249,6 +251,8 @@ int main(int argc, char **argv)
         place(project, position, rotation, scale, error);
     std::fprintf(stderr, "Objects: %s\n", objects(project, error).c_str());
     const double place_time = seconds(placing);
+    if (!export_3mf.empty())
+        check(sc_project_export_3mf(project, export_3mf.c_str(), &error), error, "Saving the project");
 
     const auto       slice = Clock::now();
     sc_job_callbacks callbacks;

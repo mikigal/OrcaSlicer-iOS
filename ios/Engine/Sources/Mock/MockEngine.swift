@@ -237,6 +237,17 @@ public actor MockEngine: SlicerEngine {
         return ObjectMesh(positions: positions, indices: target.indices)
     }
 
+    /// Not a real 3MF file, only something to share: other apps cannot open it.
+    public func exportProject(_ project: ProjectID, to url: URL) throws(EngineError) {
+        let names = try objectsOf(project).map(\.name)
+        let text = "Written by MockEngine, not a 3MF file.\nPrinter: \(selected.printer)\nObjects: \(names.joined(separator: ", "))\n"
+        do {
+            try Data(text.utf8).write(to: url, options: .atomic)
+        } catch {
+            throw EngineError(.fileError, "The project could not be written.")
+        }
+    }
+
     private func index(of object: ObjectID, in project: ProjectID) throws(EngineError) -> Int {
         guard let index = try objectsOf(project).firstIndex(where: { $0.id == object }) else {
             throw EngineError(.invalidArgument, "The project has no object with the ID \(object).")

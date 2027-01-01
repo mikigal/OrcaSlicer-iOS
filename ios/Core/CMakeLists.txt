@@ -2,6 +2,7 @@ add_library(slicer_core STATIC
     include/slicer_core.h
     src/common.cpp src/common.hpp
     src/engine.cpp src/engine.hpp
+    src/export_3mf.cpp
     src/job.cpp
     src/project.cpp src/project.hpp
     src/result.cpp src/result.hpp

@@ -24,7 +24,7 @@ pack() {
     esac
     rm -rf "$out"
     mkdir -p "$out"
-    grep -oE '\bsc_[a-z_]+\(' "$ios_dir/Core/include/slicer_core.h" | tr -d '(' | sort -u | sed 's/^/_/' > "$out/exports.txt"
+    grep -oE '\bsc_[a-z0-9_]+\(' "$ios_dir/Core/include/slicer_core.h" | tr -d '(' | sort -u | sed 's/^/_/' > "$out/exports.txt"
 
     # The libraries are the ones slicer-cli is linked with.
     local archives=() archive
