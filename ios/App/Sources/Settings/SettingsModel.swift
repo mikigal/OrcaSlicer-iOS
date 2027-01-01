@@ -276,4 +276,14 @@ extension SettingDefinition.Mode {
         case .develop: String(localized: "Developer")
         }
     }
+
+    /// For the corner, where a long word leaves too little room for the title of the page.
+    var shortTitle: String {
+        switch self {
+        case .simple: title
+        case .advanced: String(localized: "Advanced (short)", defaultValue: "Advanced", comment: "Settings mode, 10 letters at most")
+        case .expert: String(localized: "Expert (short)", defaultValue: "Expert", comment: "Settings mode, 10 letters at most")
+        case .develop: String(localized: "Developer (short)", defaultValue: "Developer", comment: "Settings mode, 10 letters at most")
+        }
+    }
 }

@@ -1,0 +1,221 @@
+import XCTest
+
+/// The main screens in Polish, mostly for their screenshots: Polish is longer than English, so look at them on the small
+/// iPhone too.
+final class PolishUITests: AppUITestCase {
+    private func scroll(to identifier: String) {
+        for _ in 0..<10 where !element(identifier).exists || !element(identifier).isHittable { app.swipeUp() }
+    }
+
+    func testPlate() {
+        launch(screen: "plate", language: .polish)
+        assertVisible(AccessibilityID.Plate.emptyState)
+        XCTAssertTrue(app.navigationBars["Płyta"].exists)
+        XCTAssertEqual(element(AccessibilityID.Plate.slice).label, "Potnij")
+        capture("polish-plate-empty")
+        for title in ["Podgląd", "Ustawienia", "Płyta"] { tab(title).tap() }
+
+        launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl,cylinder-ascii.stl")
+        assertVisible(AccessibilityID.Plate.models)
+        XCTAssertEqual(element(AccessibilityID.Plate.models).label, "2 modele")
+        capture("polish-plate-models")
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        assertVisible(AccessibilityID.Placement.x)
+        for (tool, name) in [("Przesuń", "move"), ("Obróć", "rotate"), ("Skaluj", "scale")] {
+            app.buttons[tool].tap()
+            capture("polish-placement-\(name)")
+        }
+    }
+
+    func testPresets() {
+        launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl")
+        element(AccessibilityID.Plate.presets).tap()
+        assertVisible(AccessibilityID.Presets.plateType)
+        capture("polish-presets")
+        element(AccessibilityID.Presets.addFilament).tap()
+        XCTAssertTrue(element(AccessibilityID.Presets.filament(1)).waitForExistence(timeout: 5))
+        element(AccessibilityID.Presets.printer).tap()
+        element(AccessibilityID.Presets.vendors).tap()
+        assertVisible(AccessibilityID.Presets.install("Prusa"))
+        capture("polish-presets-manufacturers")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        element(AccessibilityID.Presets.done).tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("2 filamenty"), element(AccessibilityID.Plate.presets).label)
+    }
+
+    func testPreviewAndLegend() {
+        launch(screen: "preview", language: .polish)
+        assertVisible(AccessibilityID.Preview.emptyState)
+        capture("polish-preview-empty")
+        launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl")
+        assertVisible(AccessibilityID.Plate.models)
+        element(AccessibilityID.Plate.slice).tap()
+        assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
+        assertValue(element(AccessibilityID.Preview.canvas), "Warstwa 100 z 100")
+        capture("polish-preview")
+        element(AccessibilityID.Preview.legend).tap()
+        assertVisible(AccessibilityID.Preview.coloring)
+        capture("polish-legend")
+        app.swipeUp()
+        capture("polish-legend-more")
+    }
+
+    func testSettings() {
+        launch(screen: "settings", language: .polish, "-settings-mode", "simple")
+        assertVisible(AccessibilityID.Settings.list)
+        capture("polish-settings")
+        launch(screen: "settings", language: .polish, "-settings-page", "process.quality", "-settings-mode", "simple")
+        assertVisible(AccessibilityID.Settings.page("process.quality"))
+        XCTAssertTrue(app.navigationBars["Jakość"].exists)
+        capture("polish-settings-quality")
+        let name = element(AccessibilityID.Settings.name("layer_height"))
+        XCTAssertEqual(name.label, "Wysokość warstwy")
+        name.tap()
+        assertVisible(AccessibilityID.Settings.helpDone)
+        capture("polish-settings-help")
+        element(AccessibilityID.Settings.helpDone).tap()
+        element(AccessibilityID.Settings.control("precise_outer_wall")).switches.firstMatch.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let reset = element(AccessibilityID.Settings.resetAll("process"))
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        XCTAssertEqual(reset.label, "Cofnij 1 zmianę w procesie")
+        reset.tap()
+        XCTAssertTrue(app.buttons["Cofnij zmiany w procesie"].waitForExistence(timeout: 5))
+        capture("polish-settings-reset")
+
+        for (page, mode) in [("process.speed", "advanced"), ("filament.setting-overrides", "advanced"), ("printer.machine-g-code", "expert"), ("printer.motion-ability", "advanced")] {
+            launch(screen: "settings", language: .polish, "-settings-page", page, "-settings-mode", mode)
+            assertVisible(AccessibilityID.Settings.page(page))
+            capture("polish-settings-\(page.replacing(".", with: "-"))")
+        }
+    }
+
+    func testSearchInBothLanguages() {
+        launch(screen: "settings", language: .polish, "-settings-mode", "simple")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        let speed = element(AccessibilityID.Settings.control("outer_wall_speed"))
+        // Accents do not matter.
+        let polish = "zewnetrzna sciana"
+        field.typeText(polish)
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
+        capture("polish-search")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: polish.count))
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5))
+        field.typeText("outer wall")
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
+        field.typeText(" qqq")
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5))
+        capture("polish-search-nothing")
+    }
+
+    func testFirstRun() {
+        launch(screen: "plate", language: .polish, "-first-run", "yes")
+        assertVisible(AccessibilityID.FirstRun.vendor("Prusa"))
+        XCTAssertTrue(app.navigationBars["Twoja drukarka"].exists)
+        capture("polish-first-run")
+        element(AccessibilityID.FirstRun.vendor("BBL")).tap()
+        assertVisible(AccessibilityID.FirstRun.preset("Bambu Lab A1 mini 0.4 nozzle"))
+        capture("polish-first-run-models")
+    }
+
+    func testPrinters() {
+        launch(screen: "printers", language: .polish)
+        assertVisible(AccessibilityID.Printers.emptyState)
+        capture("polish-printers-empty")
+        element(AccessibilityID.Printers.addFirst).tap()
+        assertVisible(AccessibilityID.Printers.link("bambu-lan"))
+        capture("polish-printers-kinds")
+        element(AccessibilityID.Printers.link("bambu-lan")).tap()
+        assertVisible(AccessibilityID.Printers.address)
+        capture("polish-printers-form")
+        for (field, text) in [(AccessibilityID.Printers.address, "192.168.0.21"), (AccessibilityID.Printers.secret, "00000000"), (AccessibilityID.Printers.serial, "00M123\n")] {
+            element(field).tap()
+            element(field).typeText(text)
+        }
+        scroll(to: AccessibilityID.Printers.connect)
+        element(AccessibilityID.Printers.connect).tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        capture("polish-printers-trust")
+        app.alerts.buttons["Anuluj"].tap()
+
+        launch(screen: "printers", language: .polish, "-printers", "demo")
+        let printer = element(AccessibilityID.Printers.printer("Workshop"))
+        XCTAssertTrue(printer.waitForExistence(timeout: 10))
+        printer.tap()
+        assertVisible(AccessibilityID.Printers.status)
+        XCTAssertTrue(element(AccessibilityID.Printers.status).wait(for: \.label, toEqual: "Gotowa", timeout: 10))
+        capture("polish-printer")
+        scroll(to: AccessibilityID.Printers.remove)
+        capture("polish-printer-end")
+    }
+
+    func testPrinting() {
+        launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl", "-printers", "demo")
+        assertVisible(AccessibilityID.Plate.models)
+        element(AccessibilityID.Plate.slice).tap()
+        assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
+        element(AccessibilityID.Preview.print).tap()
+        let start = element(AccessibilityID.Print.start)
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        capture("polish-print-sheet")
+        start.tap()
+        XCTAssertTrue(app.buttons["Rozpocznij drukowanie"].firstMatch.waitForExistence(timeout: 5))
+        capture("polish-print-confirm")
+        app.buttons["Rozpocznij drukowanie"].firstMatch.tap()
+        assertVisible(AccessibilityID.Print.progress)
+        capture("polish-print-sending")
+        assertVisible(AccessibilityID.Print.sent, timeout: 40)
+        capture("polish-print-sent")
+        element(AccessibilityID.Print.close).tap()
+        tab("Drukarki").tap()
+        capture("polish-printers-list")
+        element(AccessibilityID.Printers.printer("Workshop")).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.pause).waitForExistence(timeout: 15))
+        capture("polish-printer-printing")
+    }
+
+    func testLargeText() {
+        launch(screen: "plate", textSize: .accessibility, language: .polish, "-open", "cube-20mm.stl")
+        assertVisible(AccessibilityID.Plate.models)
+        capture("polish-plate-large-text")
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        assertVisible(AccessibilityID.Placement.x)
+        capture("polish-placement-move-large-text")
+        app.buttons["Skaluj"].tap()
+        capture("polish-placement-scale-large-text")
+        element(AccessibilityID.Placement.done).tap()
+        element(AccessibilityID.Plate.slice).tap()
+        assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
+        capture("polish-preview-large-text")
+        element(AccessibilityID.Preview.legend).tap()
+        assertVisible(AccessibilityID.Preview.coloring)
+        capture("polish-legend-large-text")
+        launch(screen: "settings", textSize: .accessibility, language: .polish, "-settings-page", "filament.setting-overrides", "-settings-mode", "advanced")
+        assertVisible(AccessibilityID.Settings.page("filament.setting-overrides"))
+        capture("polish-settings-large-text")
+        launch(screen: "printers", textSize: .accessibility, language: .polish, "-printers", "demo")
+        XCTAssertTrue(element(AccessibilityID.Printers.printer("Workshop")).waitForExistence(timeout: 10))
+        capture("polish-printers-list-large-text")
+    }
+
+    func testAbout() {
+        launch(screen: "settings", language: .polish)
+        assertVisible(AccessibilityID.Settings.list)
+        scroll(to: AccessibilityID.About.open)
+        element(AccessibilityID.About.open).tap()
+        assertVisible(AccessibilityID.About.source)
+        capture("polish-about")
+        app.swipeUp()
+        capture("polish-about-end")
+        scroll(to: AccessibilityID.About.thirdParty)
+        element(AccessibilityID.About.thirdParty).tap()
+        assertVisible(AccessibilityID.About.thirdPartyList)
+        capture("polish-about-third-party")
+    }
+}

@@ -1,5 +1,5 @@
 {
-  "_comment": "Written by hand for extract_translations.py; everything else comes from localization/i18n/pl. 'missing' has texts upstream does not translate, most of them marked as internal there. 'corrections' replaces mistakes of upstream's catalog in names and choices of settings; remove one when upstream has fixed it.",
+  "_comment": "Written by hand for extract_translations.py; everything else comes from localization/i18n/pl. 'missing' has texts upstream does not translate, most of them marked as internal there. 'corrections' replaces mistakes of upstream's catalog in names and choices of settings; remove one when upstream has fixed it. 'Other' is a page of ours next to upstream's 'Others', and 'layers' is a unit that has to fit after every number.",
   "missing": {
     "Bowden Extra High Flow": "Bowden, bardzo wysoki przepływ",
     "Bowden High Flow": "Bowden, wysoki przepływ",
@@ -23,10 +23,14 @@
     "Enable tower interface features": "Włącz funkcje warstwy łączącej wieży",
     "Intra-layer order": "Kolejność w obrębie warstwy",
     "Minimum wall length": "Minimalna długość ściany",
+    "Other": "Pozostałe",
+    "Printing by object G-code": "G-code drukowania według obiektu",
     "Setting Overrides": "Nadpisywanie ustawień",
     "Slow down for overhangs": "Zwalnianie przy nawisach",
     "Smooth": "Płynny",
     "Support/object XY distance": "Odległość XY między podporą a obiektem",
-    "Tree (manual)": "Drzewo (ręczne)"
+    "Tree (manual)": "Drzewo (ręczne)",
+    "layer": "warst.",
+    "layers": "warst."
   }
 }

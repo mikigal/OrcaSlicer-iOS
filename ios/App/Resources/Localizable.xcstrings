@@ -408,6 +408,24 @@
         }
       }
     },
+    "Advanced (short)" : {
+      "comment" : "Settings mode, 10 letters at most",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Advanced"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaaw."
+          }
+        }
+      }
+    },
     "Alessandro Ranellucci and the RepRap community" : {
       "localizations" : {
         "pl" : {
@@ -679,6 +697,24 @@
         }
       }
     },
+    "Developer (short)" : {
+      "comment" : "Settings mode, 10 letters at most",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Developer"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dewel."
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "pl" : {
@@ -733,6 +769,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eksperckie"
+          }
+        }
+      }
+    },
+    "Expert (short)" : {
+      "comment" : "Settings mode, 10 letters at most",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Expert"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksp."
           }
         }
       }

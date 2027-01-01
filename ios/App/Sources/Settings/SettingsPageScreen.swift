@@ -69,7 +69,7 @@ struct ModeMenu: ToolbarContent {
                     ForEach(SettingDefinition.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
             } label: {
-                Text(mode.title)
+                Text(mode.shortTitle)
             }
             .accessibilityLabel("Settings mode: \(mode.title)")
             .accessibilityIdentifier(AccessibilityID.Settings.mode)
