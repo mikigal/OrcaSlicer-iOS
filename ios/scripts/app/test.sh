@@ -21,6 +21,7 @@ done
 ((quick)) && extra+=(-skip-testing:SlicerAppUITests)
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$APP_SCRIPTS_DIR/test_extract_settings.py" --quiet
+PYTHONDONTWRITEBYTECODE=1 python3 "$APP_SCRIPTS_DIR/test_extract_translations.py" --quiet
 generate_project
 sim_lock "$SIM_KIND"
 udid=$(sim_ensure "$SIM_KIND")
@@ -42,4 +43,5 @@ ln -sfn "$results" "$BUILD_DIR/TestResults/latest.xcresult"
 xcrun xcresulttool get test-results summary --path "$results" 2>/dev/null | jq -r '
     "\(.result): \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped of \(.totalTestCount)"' >&2 || true
 note "Results: $results"
+"$APP_SCRIPTS_DIR/sync_texts.sh" --check || status=1
 exit $status

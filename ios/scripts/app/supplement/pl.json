@@ -1,0 +1,32 @@
+{
+  "_comment": "Written by hand for extract_translations.py; everything else comes from localization/i18n/pl. 'missing' has texts upstream does not translate, most of them marked as internal there. 'corrections' replaces mistakes of upstream's catalog in names and choices of settings; remove one when upstream has fixed it.",
+  "missing": {
+    "Bowden Extra High Flow": "Bowden, bardzo wysoki przepływ",
+    "Bowden High Flow": "Bowden, wysoki przepływ",
+    "Bowden Standard": "Bowden, standardowy",
+    "Default Nozzle Volume Type.": "Domyślny typ objętości dyszy",
+    "Default Nozzle volume type for extruders in this printer.": "Domyślny typ objętości dyszy dla ekstruderów tej drukarki.",
+    "Default extruder id to place filament.": "Domyślny numer ekstrudera, do którego trafia filament.",
+    "Direct Drive Extra High Flow": "Napęd bezpośredni, bardzo wysoki przepływ",
+    "Direct Drive High Flow": "Napęd bezpośredni, wysoki przepływ",
+    "Direct Drive Standard": "Napęd bezpośredni, standardowy",
+    "Extruder variant list": "Lista wariantów ekstrudera",
+    "Extruder variant list.": "Lista wariantów ekstrudera.",
+    "Head wrap detect zone": "Strefa wykrywania owinięcia głowicy",
+    "Map the logical extruder to physical extruder": "Przypisanie ekstruderów logicznych do fizycznych",
+    "Map the logical extruder to physical extruder.": "Przypisuje ekstrudery logiczne do fizycznych.",
+    "Master extruder id": "Numer głównego ekstrudera",
+    "This setting is only used for initial value of manual calibration of pressure advance. Bowden extruder usually has larger PA value. This setting doesn't influence normal slicing.": "To ustawienie określa tylko wartość początkową ręcznej kalibracji Pressure Advance. Ekstruder Bowden ma zwykle większą wartość PA. To ustawienie nie wpływa na zwykłe cięcie."
+  },
+  "corrections": {
+    "Disable": "Wyłącz",
+    "Enable tower interface features": "Włącz funkcje warstwy łączącej wieży",
+    "Intra-layer order": "Kolejność w obrębie warstwy",
+    "Minimum wall length": "Minimalna długość ściany",
+    "Setting Overrides": "Nadpisywanie ustawień",
+    "Slow down for overhangs": "Zwalnianie przy nawisach",
+    "Smooth": "Płynny",
+    "Support/object XY distance": "Odległość XY między podporą a obiektem",
+    "Tree (manual)": "Drzewo (ręczne)"
+  }
+}

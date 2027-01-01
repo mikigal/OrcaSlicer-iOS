@@ -27,6 +27,8 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    # Lists the texts in the code for scripts/app/sync_texts.sh.
+    SWIFT_EMIT_LOC_STRINGS: YES
 
 targets:
   SlicerApp:
@@ -43,6 +45,10 @@ targets:
         buildPhase: resources
       # layout.json, written by ios/scripts/app/extract_settings.py before XcodeGen runs.
       - path: build/Generated/Settings
+        type: folder
+        buildPhase: resources
+      # The engine's texts in other languages, written by ios/scripts/app/extract_translations.py.
+      - path: build/Generated/Translations
         type: folder
         buildPhase: resources
     dependencies:
@@ -174,6 +180,9 @@ schemes:
       config: Debug
     test:
       config: Debug
+      # Tests compare English texts, whatever the simulator speaks.
+      language: en
+      region: US
       targets:
         - name: SlicerEngineTests
           parallelizable: false

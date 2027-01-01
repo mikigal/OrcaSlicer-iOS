@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Takes the translations of what the engine says in English from upstream's catalogs. Run extract_settings.py first.
+
+    extract_translations.py --out DIR     write Translations/<language>.json and translations-report.md
+    extract_translations.py --check DIR   only print the report
+
+<language>.json         English text -> translation, only for texts the app can show
+translations-report.md  coverage: which texts have no translation
+
+The languages are those of ios/App/Resources/Localizable.xcstrings. Their catalogs are in localization/i18n. A file
+ios/scripts/app/supplement/<language>.json, written by hand, adds what a catalog lacks and corrects mistakes.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+from extract_settings import CONFIG, ROOT, STRING, literal, split_args, write
+
+CATALOGS = ROOT / "localization/i18n"
+APP_TEXTS = ROOT / "ios/App/Resources/Localizable.xcstrings"
+DEFINITIONS = ROOT / "ios/Engine/Fixtures/mock-settings.json"
+SUPPLEMENT = Path(__file__).resolve().parent / "supplement"
+# Where Apple's name of a language is not upstream's with a hyphen.
+UPSTREAM_NAMES = {"zh-Hans": "zh_CN", "zh-Hant": "zh_TW"}
+# What the engine reports while it reads files and slices. The desktop app's own sources are not searched.
+ENGINE_SOURCES = ["Flow.cpp", "Format/*.cpp", "GCode.cpp", "GCode/*.cpp", "Model.cpp", "Print.cpp", "PrintBase.cpp", "PrintObject.cpp",
+                  "PrintObjectSlice.cpp", "Support/*.cpp"]
+# The choices of these settings are names: materials, programs, file formats.
+NAMES = {"filament_type", "gcode_flavor", "thumbnails_format"}
+
+
+class Damaged(Exception):
+    pass
+
+
+# --- Catalogs ---------------------------------------------------------------------------------------------------------
+
+def unescape(text):
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "r": "\r"}.get(m.group(1), m.group(1)), text)
+
+
+def read_catalog(path):
+    """English text -> {context or None: translation}. Without fuzzy and empty entries, and without plurals, which the app
+    never looks up."""
+    found, entry, field = {}, {}, None
+
+    def finish():
+        nonlocal entry, field
+        if entry.get("msgid") and entry.get("msgstr") and "msgid_plural" not in entry and not entry.get("fuzzy"):
+            context = unescape(entry["msgctxt"]) if "msgctxt" in entry else None
+            found.setdefault(unescape(entry["msgid"]), {})[context] = unescape(entry["msgstr"])
+        entry, field = {}, None
+
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.strip()
+        keyword = re.match(r'(msgctxt|msgid_plural|msgid|msgstr(?:\[\d+\])?)\s*"(.*)"$', line)
+        if line.startswith("#") or not line or keyword and keyword.group(1) in ("msgctxt", "msgid"):
+            # A comment, an empty line or the first keyword begins the next entry, if this one is complete.
+            if any(k.startswith("msgstr") for k in entry):
+                finish()
+            if line.startswith("#,") and "fuzzy" in line:
+                entry["fuzzy"] = True
+        if keyword:
+            field = keyword.group(1)
+            entry[field] = keyword.group(2)
+        elif re.match(r'".*"$', line) and field:
+            entry[field] += line[1:-1]
+        elif line and not line.startswith("#"):
+            raise Damaged(f"{path}, line {number}: {line[:80]}")
+    finish()
+    return found
+
+
+def settings_contexts():
+    """The contexts PrintConfig.cpp gives to short texts, for example "gram" for "g"."""
+    contexts = {}
+    for m in re.finditer(rf"L_CONTEXT\(\s*({STRING}\s*,\s*{STRING})\s*\)", CONFIG.read_text(encoding="utf-8")):
+        text, context = (literal(a) for a in split_args(m.group(1)))
+        contexts.setdefault(text, set()).add(context)
+    return contexts
+
+
+def translation(entries, contexts):
+    """The entry without a context wins, then one that belongs to settings. Others mean something else."""
+    if None in entries:
+        return entries[None]
+    return next((t for c, t in entries.items() if c in contexts), None)
+
+
+# --- What the app needs -----------------------------------------------------------------------------------------------
+
+def settings_texts(layout, recording):
+    """Every text of the settings and plates, in the order of the app, each once."""
+    texts = []
+    for section in layout:
+        for page in section["pages"]:
+            texts.append(page["title"])
+            for group in page["groups"]:
+                texts.append(group["title"])
+                for line in group["lines"]:
+                    texts += [line.get("label")] + [o.get("label") for o in line["options"]]
+    for d in recording["definitions"]:
+        texts += [d.get("label"), d.get("fullLabel"), d.get("tooltip"), d.get("unit")]
+        if d["key"] not in NAMES:
+            texts += d.get("valueLabels", [])
+    texts += [t["label"] for p in recording["plates"] for t in p["plate"]["types"]]
+    texts += [v["name"] for kind in ("printer", "filament", "process") for p in recording[kind] for v in p.get("variants", [])]
+    # Numbers and lengths are the same everywhere.
+    return [t for t in dict.fromkeys(texts) if t and not re.fullmatch(r"[\d.]+\s*(%|mm)?", t)]
+
+
+def engine_messages():
+    """What upstream marks as translatable in the engine. Messages with placeholders are left out: the engine fills them
+    before the app sees them."""
+    texts = {}
+    for pattern in ENGINE_SOURCES:
+        for path in sorted((ROOT / "src/libslic3r").glob(pattern)):
+            for m in re.finditer(rf"\b_?(?:u8)?L\(\s*({STRING}(?:\s*{STRING})*)\s*\)", path.read_text(encoding="utf-8")):
+                texts[literal(m.group(1))] = None
+    return [t for t in texts if t and not re.search(r"%(\d+%|[-+.\d]*l*[a-z])", t)]
+
+
+def languages():
+    catalog = json.loads(APP_TEXTS.read_text(encoding="utf-8"))
+    used = {code for entry in catalog["strings"].values() for code in entry.get("localizations", {})}
+    return sorted(used - {catalog["sourceLanguage"]})
+
+
+def translate(language, groups, contexts):
+    """Translations for one language, and for each group of texts what is missing and what is the same as in English."""
+    path = CATALOGS / UPSTREAM_NAMES.get(language, language.replace("-", "_"))
+    path = path / f"OrcaSlicer_{path.name}.po"
+    catalog = read_catalog(path) if path.exists() else {}
+    path = SUPPLEMENT / f"{language}.json"
+    supplement = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"missing": {}, "corrections": {}}
+    extra = {**supplement["missing"], **supplement["corrections"]}
+    table, report = {}, []
+    for name, texts in groups.items():
+        missing, same = [], []
+        for text in texts:
+            found = extra.get(text) or translation(catalog.get(text, {}), contexts.get(text, ()))
+            if found is None:
+                missing.append(text)
+            elif found == text:
+                same.append(text)
+            else:
+                table[text] = found
+        report.append({"name": name, "needed": len(texts), "missing": missing, "same": same})
+    needed = {t for texts in groups.values() for t in texts}
+    unused = sorted(set(extra) - needed | {t for t in supplement["missing"] if translation(catalog.get(t, {}), contexts.get(t, ()))})
+    return table, {"language": language, "groups": report, "unused": unused}
+
+
+def build(layout):
+    groups = {"Settings": settings_texts(layout, json.loads(DEFINITIONS.read_text(encoding="utf-8"))), "Messages": engine_messages()}
+    contexts = settings_contexts()
+    return {language: translate(language, groups, contexts) for language in languages()}
+
+
+def render(reports):
+    def listed(texts):
+        return [f"- {json.dumps(t, ensure_ascii=False)}" for t in texts] or ["none"]
+
+    out = ["# Translations of the engine's texts", "", "Generated by ios/scripts/app/extract_translations.py from localization/i18n.", "",
+           "| Language | Texts | Needed | Translated | Same as in English | Missing |", "|---|---|---|---|---|---|"]
+    for r in reports:
+        for g in r["groups"]:
+            missing, same = len(g["missing"]), len(g["same"])
+            out.append(f"| {r['language']} | {g['name']} | {g['needed']} | {g['needed'] - missing - same} | {same} | {missing} |")
+    for r in reports:
+        for g in r["groups"]:
+            out += ["", f"## {r['language']}, {g['name'].lower()}: missing", ""] + listed(g["missing"])
+            out += ["", f"## {r['language']}, {g['name'].lower()}: same as in English", ""] + listed(g["same"])
+        if r["unused"]:
+            out += ["", f"## {r['language']}: in the supplement, but not needed any more", ""] + listed(r["unused"])
+    return "\n".join(out) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--out", type=Path)
+    action.add_argument("--check", type=Path)
+    args = parser.parse_args()
+    folder = args.out or args.check
+    try:
+        result = build(json.loads((folder / "Settings/layout.json").read_text(encoding="utf-8"))["presets"])
+    except (Damaged, FileNotFoundError) as e:
+        sys.exit(f"extract_translations.py: {e}")
+    report = render([r for _, r in result.values()])
+    if args.check:
+        print(report)
+        return
+    for language, (table, _) in result.items():
+        write(folder / f"Translations/{language}.json", json.dumps(table, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    write(folder / "translations-report.md", report)
+    for language, (_, r) in result.items():
+        counts = ", ".join(f"{len(g['missing'])} of {g['needed']} {g['name'].lower()}" for g in r["groups"])
+        print(f"==> No {language} translation for {counts}, see {folder / 'translations-report.md'}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
