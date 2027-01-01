@@ -56,7 +56,7 @@ struct WorkspaceRaceTests {
         await w.finishPlacing()
         await w.remove(w.models[0].id)
         let undo = Task { await w.undo() }
-        await Task.yield()
+        while !w.isBusy { await Task.yield() }
         w.slice()
         await undo.value
         await w.finishSlicing()
@@ -106,9 +106,11 @@ struct WorkspaceRaceTests {
         await w.open([try model("cube-20mm.stl")])
         await w.remove(w.models[0].id)
         let plate = try model("plate-40x30x4mm.obj")
-        async let undo: Void = w.undo()
-        async let open: Void = w.open([plate])
-        _ = await (undo, open)
+        // The other order is fine too, but then undo takes back the file that was just opened.
+        let undo = Task { await w.undo() }
+        while !w.isBusy { await Task.yield() }
+        await w.open([plate])
+        await undo.value
         #expect(w.models.map(\.object.name) == ["cube-20mm.stl", "plate-40x30x4mm.obj"])
         #expect(w.failure == nil)
     }
