@@ -11,6 +11,9 @@ struct SettingsScreen: View {
     let session: EngineSession
     @State private var path: [Destination] = []
     @State private var resetting: SettingsSection?
+    @State private var query = ""
+    /// Made once, when the engine is ready.
+    @State private var search: SettingsSearch?
     // Simple is upstream's default too.
     @AppStorage("settingsMode") private var mode: SettingDefinition.Mode = .simple
 
@@ -33,10 +36,46 @@ struct SettingsScreen: View {
     }
 
     private func pages(_ layout: SettingsLayout, _ model: SettingsModel) -> some View {
+        Group {
+            if query.isEmpty {
+                list(layout, model)
+            } else {
+                SettingsSearchResults(groups: search?.groups(for: query) ?? [], query: query, model: model, mode: mode)
+            }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "All Settings")
+        .navigationTitle("Settings")
+        .toolbar {
+            ModeMenu(mode: $mode)
+            KeyboardDone()
+        }
+        .navigationDestination(for: Destination.self) { destination in
+            if let page = layout.page(id: destination.page) {
+                SettingsPageScreen(page: page, kind: destination.kind, model: model, mode: $mode)
+            }
+        }
+        .onAppear {
+            if search == nil { search = SettingsSearch(layout: layout, definitions: model.definitions) }
+            let options = LaunchOptions.current
+            if let mode = options.settingsMode { self.mode = mode }
+            if path.isEmpty, let id = options.settingsPage,
+               let section = layout.presets.first(where: { $0.pages.contains { $0.id == id } }) {
+                path = [Destination(page: id, kind: section.preset)]
+            }
+        }
+    }
+
+    private func list(_ layout: SettingsLayout, _ model: SettingsModel) -> some View {
         List {
             Section {
                 Text("Changes are used for slicing. They are lost when you choose another preset or close the app.")
                     .font(.footnote)
+                ForEach(layout.presets) { section in
+                    if let count = model.presets[section.preset]?.changed.count, count > 0 {
+                        Button(count == 1 ? "Reset 1 Change in \(section.title)" : "Reset \(count) Changes in \(section.title)", role: .destructive) { resetting = section }
+                            .accessibilityIdentifier(AccessibilityID.Settings.resetAll(section.id))
+                    }
+                }
             }
             ForEach(layout.presets) { section in
                 let preset = model.presets[section.preset]
@@ -44,10 +83,6 @@ struct SettingsScreen: View {
                     ForEach(section.pages) { page in
                         NavigationLink(page.title, value: Destination(page: page.id, kind: section.preset))
                             .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))
-                    }
-                    if let count = preset?.changed.count, count > 0 {
-                        Button(count == 1 ? "Reset 1 Change" : "Reset \(count) Changes", role: .destructive) { resetting = section }
-                            .accessibilityIdentifier(AccessibilityID.Settings.resetAll(section.id))
                     }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -59,24 +94,9 @@ struct SettingsScreen: View {
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.list)
-        .navigationTitle("Settings")
-        .toolbar { ModeMenu(mode: $mode) }
         .confirmationDialog("Go back to the values of the preset?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
                             titleVisibility: .visible, presenting: resetting) { section in
             Button("Reset \(section.title)", role: .destructive) { Task { await model.reset(nil, in: section.preset) } }
-        }
-        .navigationDestination(for: Destination.self) { destination in
-            if let page = layout.page(id: destination.page) {
-                SettingsPageScreen(page: page, kind: destination.kind, model: model, mode: $mode)
-            }
-        }
-        .onAppear {
-            let options = LaunchOptions.current
-            if let mode = options.settingsMode { self.mode = mode }
-            if path.isEmpty, let id = options.settingsPage,
-               let section = layout.presets.first(where: { $0.pages.contains { $0.id == id } }) {
-                path = [Destination(page: id, kind: section.preset)]
-            }
         }
     }
 }

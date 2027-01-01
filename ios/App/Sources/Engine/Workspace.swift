@@ -47,16 +47,21 @@ final class Workspace {
     /// Something else than slicing went wrong. The screens show it once.
     var failure: String?
     private(set) var isOpening = false
+    /// Nobody has chosen a printer yet.
+    private(set) var isFirstRun: Bool
 
     private let engine: any SlicerEngine
     private let store: SelectionStore?
     private let project: ProjectID
     private var job: Task<Void, Never>?
 
-    /// - Parameter store: remembers the selection between launches; nil forgets it.
-    init(engine: any SlicerEngine, store: SelectionStore?) async throws {
+    /// - Parameters:
+    ///   - store: remembers the selection between launches; nil forgets it.
+    ///   - firstRun: whether to ask for the printer; nil asks when the store is empty.
+    init(engine: any SlicerEngine, store: SelectionStore?, firstRun: Bool? = nil) async throws {
         self.engine = engine
         self.store = store
+        isFirstRun = firstRun ?? (store.map { $0.load() == nil } ?? false)
         try await Self.restoreSelection(engine, store)
         settings = SettingsModel(engine: engine)
         project = try await engine.createProject()
@@ -68,8 +73,8 @@ final class Workspace {
 
     // MARK: Presets
 
-    /// The core forgets the selection. Without an earlier one the app starts with a common printer, until it has a
-    /// first-run screen (M2).
+    /// The core forgets the selection. Without an earlier one a common printer is selected, because nothing works
+    /// without any; the first-run screen then asks for the right one.
     private static func restoreSelection(_ engine: any SlicerEngine, _ store: SelectionStore?) async throws {
         if let saved = store?.load(), (try? await engine.selectPreset(.printer, slot: 0, name: saved.printer)) != nil {
             // A preset can be gone after an update. The engine has then chosen one that fits.
@@ -93,7 +98,38 @@ final class Workspace {
         plateGeometry = Graphics.shared.flatMap { PlateGeometry(plate: plate, device: $0.device) }
         try await settings.load()
         try await reloadModels()
+        // An unfinished first run asks again at the next launch.
+        if !isFirstRun { saveSelection() }
+    }
+
+    private func saveSelection() {
         store?.save(.init(printer: selection.printer, process: selection.process, filaments: selection.filaments, plateType: plate.type))
+    }
+
+    /// Selects the printer and does not ask again. nil keeps the selected one.
+    func finishFirstRun(printer: String?) async {
+        if let printer {
+            await select(.printer, printer)
+            guard failure == nil else { return }
+            await selectRecommendedPresets()
+        }
+        isFirstRun = false
+        saveSelection()
+    }
+
+    /// The filament and process the manufacturer recommends. The engine chooses them only for the very first printer, and
+    /// that was the stand-in from `restoreSelection`; for later ones it looks for something close to the old selection.
+    private func selectRecommendedPresets() async {
+        let values = settings.presets[.printer]?.values
+        await changeSelection {
+            // Not every profile names presets that exist.
+            if let name = values?["default_print_profile"]?.texts.first, !name.isEmpty {
+                try? await engine.selectPreset(.process, slot: 0, name: name)
+            }
+            if let name = values?["default_filament_profile"]?.texts.first, !name.isEmpty {
+                try? await engine.selectPreset(.filament, slot: 0, name: name)
+            }
+        }
     }
 
     private func changeSelection(_ change: () async throws -> Void) async {

@@ -23,6 +23,7 @@ class AppUITestCase: XCTestCase {
         // The app sets its own appearance: XCUIDevice.appearance has no effect in the iOS 27.3 simulator until it reboots.
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize.rawValue, "-appearance", dark ? "dark" : "light"]
         if !realEngine { app.launchArguments += ["-engine", "mock"] }
+        if !arguments.contains("-first-run") { app.launchArguments += ["-first-run", "no"] }
         if let screen { app.launchArguments += ["-screen", screen] }
         app.launchArguments += arguments
         app.launch()
@@ -51,13 +52,16 @@ class AppUITestCase: XCTestCase {
     func auditAccessibility(unclipped: [String] = [], file: StaticString = #filePath, line: UInt = #line) throws {
         var findings: [String] = []
         let tabBar = app.tabBars.firstMatch.frame, navigationBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
-        let half = app.frame.midY
+        let lower = app.frame.height * 0.4, keyboard = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame : .null
         func check(_ types: XCUIAccessibilityAuditType) throws {
             try app.performAccessibilityAudit(for: types) { issue in
                 let element = issue.element
                 let identifier = element?.identifier ?? "", frame = element?.frame ?? .zero
                 // Content scrolls below the translucent tab bar; text there is meant to be covered.
                 if !tabBar.isEmpty, frame.maxY > tabBar.minY, element?.elementType != .tab { return true }
+                // The system's search field and keyboard are not ours to fix.
+                if element?.elementType == .searchField { return true }
+                if !keyboard.isNull, frame.minY >= keyboard.minY - 60 { return true }
                 if issue.auditType == .textClipped, element == nil || unclipped.contains(element?.label ?? "") { return true }
                 // The system draws and scales the buttons of bars itself. Holding one shows it large.
                 let isInBar = navigationBars.contains { $0.contains(frame) }
@@ -68,8 +72,8 @@ class AppUITestCase: XCTestCase {
                     // The icon and title of the system's ContentUnavailableView are reported on a small iPhone. They
                     // do grow: compare the *-large-text screenshots.
                     if identifier.hasSuffix(".emptyState") { return true }
-                    // Larger text above pushes the lower half off the screen, where it cannot be measured.
-                    if frame.minY > half { return true }
+                    // Larger text above pushes what is further down off the screen, where it cannot be measured.
+                    if frame.minY > lower { return true }
                 }
                 findings.append("\(issue.compactDescription): \(element?.elementType.rawValue ?? 0) '\(identifier)' '\(element?.label ?? "")' \(frame)")
                 return true

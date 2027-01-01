@@ -61,6 +61,21 @@ final class SettingsUITests: AppUITestCase {
         capture("settings-problem")
     }
 
+    func testSearch() {
+        launch(screen: "settings", "-settings-mode", "simple")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("outer wall")
+        // An advanced setting, found in simple mode and changed in the results.
+        let speed = element(AccessibilityID.Settings.control("outer_wall_speed"))
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
+        capture("settings-search")
+        field.typeText(" qqq")
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5))
+        capture("settings-search-nothing")
+    }
+
     func testModeChangesWhatIsShown() {
         openPage("process.quality")
         let advanced = element(AccessibilityID.Settings.control("line_width"))
@@ -94,6 +109,12 @@ final class SettingsUITests: AppUITestCase {
 
     func testAccessibilityAudit() throws {
         openPage("process.quality")
+        try auditAccessibility()
+        launch(screen: "settings")
+        assertVisible(AccessibilityID.Settings.list)
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("wall speed")
+        assertVisible(AccessibilityID.Settings.results)
         try auditAccessibility()
     }
 }

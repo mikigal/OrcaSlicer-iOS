@@ -38,6 +38,14 @@ nonisolated enum AccessibilityID {
         static func role(_ role: String) -> String { "preview.legend.\(role)" }
     }
 
+    enum FirstRun {
+        static let screen = "firstRun.screen"
+        static let skip = "firstRun.skip"
+        static func vendor(_ id: String) -> String { "firstRun.vendor.\(id)" }
+        static func model(_ name: String) -> String { "firstRun.model.\(name)" }
+        static func preset(_ name: String) -> String { "firstRun.preset.\(name)" }
+    }
+
     enum Models {
         static let edit = "models.edit"
         static let done = "models.done"
@@ -62,6 +70,7 @@ nonisolated enum AccessibilityID {
 
     enum Settings {
         static let screen = "settings.screen"
+        static let results = "settings.results"
         static let list = "settings.list"
         static let mode = "settings.mode"
         static let nothingInMode = "settings.nothingInMode"

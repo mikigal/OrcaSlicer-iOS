@@ -36,7 +36,7 @@ final class EngineSession {
             state = .starting
             startup = Task {
                 do {
-                    let workspace = try await Workspace(engine: try make(), store: store)
+                    let workspace = try await Workspace(engine: try make(), store: store, firstRun: LaunchOptions.current.firstRun)
                     await workspace.open(LaunchOptions.current.models)
                     state = .ready(workspace)
                 } catch {

@@ -65,6 +65,30 @@ struct SettingsTests {
         }
     }
 
+    // MARK: Search
+
+    @Test func searchFindsSettings() throws {
+        let search = SettingsSearch(layout: layout, definitions: model.definitions)
+        func keys(_ query: String) -> [String] { search.groups(for: query).flatMap(\.hits).map(\.id) }
+        #expect(keys("Layer height").first == "layer_height")
+        #expect(keys("LAYER  heíght").first == "layer_height")
+        #expect(keys("height layer").contains("layer_height"))
+        #expect(keys("outer_wall_speed") == ["outer_wall_speed"])
+        // By its group, and by the name of its line.
+        #expect(keys("seam").contains("seam_position"))
+        #expect(keys("nozzle other layers").contains("nozzle_temperature"))
+        #expect(keys("no such thing").isEmpty && keys("  ").isEmpty)
+        let first = try #require(search.groups(for: "Layer height").first)
+        #expect(first.path == "Process, Quality, Layer height" && first.kind == .process)
+    }
+
+    /// Every setting is found by its own name, also those that need a higher mode.
+    @Test func everySettingCanBeFound() {
+        let search = SettingsSearch(layout: layout, definitions: model.definitions)
+        let missing = model.definitions.keys.filter { key in !search.groups(for: key).contains { $0.hits.contains { $0.id == key } } }
+        #expect(missing == [])
+    }
+
     // MARK: Changes
 
     @Test func aChangeReachesTheEngineAndCanBeReset() async throws {

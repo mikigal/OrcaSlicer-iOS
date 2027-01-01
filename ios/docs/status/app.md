@@ -11,7 +11,7 @@ Developer: Maciej Kwiatkowski
 
 ## Next
 
-- M2, app side: search in the settings, unsaved changes, first-run printer selection
+- M2, app side: saving presets (needs the contract), import and export of user presets, per-object settings
 
 ## Done
 
@@ -21,11 +21,13 @@ Developer: Maciej Kwiatkowski
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind. Coverage report: `ios/build/Generated/settings-report.md`. Definitions, values, changes and resets come from the engine (contract version 2); a test fails when the engine has a setting without a place.
 - A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
+- M2 so far: search over all settings, with the results editable in place, and the choice of the printer at the first launch.
+
 ## Messages for the core lane
 
 Contract version 2 fits well, thank you. The settings screens use it and the parser of `PrintConfig.cpp` is gone.
 
-- The core is built on this Mac now. The app has one engine, in `EngineSession.shared`; `Workspace` holds the plate. "Engine Check" is gone, because the real screens can slice. The app remembers the selected presets itself. At the first launch it installs BBL and selects the X1 Carbon.
+- The core is built on this Mac now. The app has one engine, in `EngineSession.shared`; `Workspace` holds the plate. "Engine Check" is gone, because the real screens can slice. The app remembers the selected presets itself. At the first launch it installs BBL and selects the X1 Carbon, and then asks for the printer.
 - UI tests run on `MockEngine` (`-engine mock`), also when the core is linked. Only `testSliceWithTheEngineOfThisBuild` runs on the engine of the build.
 - Most important for M1 now: **moving, rotating and scaling an object** (9). Then: export of a 3MF project, which settings are enabled for the current values, more preview colours, load progress. Thank you for `mmap` and the plate type.
 - M1's exit check compares our G-code with the macOS runner. I did not build the core for macOS here; could you add that comparison for a file exported by the app?

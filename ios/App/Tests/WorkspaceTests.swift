@@ -100,12 +100,38 @@ struct WorkspaceTests {
         #expect(w.selection.filaments == ["Bambu PETG HF @BBL X1C"])
     }
 
+    @Test func theFirstRunAsksUntilAPrinterIsChosen() async throws {
+        let suite = "test-\(UUID().uuidString)"
+        let store = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        #expect(try await workspace(store: store).isFirstRun)
+        let w = try await workspace(store: store)
+        #expect(w.isFirstRun && store.load() == nil)
+        await w.installVendor("Prusa")
+        #expect(w.isFirstRun)
+        await w.finishFirstRun(printer: "Prusa MK4 0.4 nozzle")
+        #expect(!w.isFirstRun && store.load()?.printer == "Prusa MK4 0.4 nozzle")
+        #expect(try await !workspace(store: store).isFirstRun)
+        // Without a store, as in tests, nobody is asked.
+        #expect(try await !workspace().isFirstRun)
+    }
+
+    /// Not presets that merely fit what was selected before.
+    @Test func theFirstRunUsesWhatTheManufacturerRecommends() async throws {
+        let w = try await workspace()
+        await w.select(.filament, "Bambu PETG HF @BBL X1C")
+        await w.select(.process, "0.16mm Optimal @BBL X1C")
+        await w.finishFirstRun(printer: "Bambu Lab X1 Carbon 0.4 nozzle")
+        #expect(w.selection.filaments == ["Bambu PLA Basic @BBL X1C"])
+        #expect(w.selection.process == "0.20mm Standard @BBL X1C")
+    }
+
     @Test func theSelectionIsRemembered() async throws {
         let suite = "test-\(UUID().uuidString)"
         let store = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let first = try await workspace(store: store)
-        await first.select(.printer, "Bambu Lab A1 mini 0.4 nozzle")
+        await first.finishFirstRun(printer: "Bambu Lab A1 mini 0.4 nozzle")
         await first.select(.process, "0.12mm Fine @BBL A1M")
         let second = try await workspace(store: store)
         #expect(second.selection == first.selection)

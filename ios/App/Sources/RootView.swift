@@ -27,6 +27,9 @@ struct RootView: View {
             }
             .accessibilityIdentifier(AccessibilityID.Tab.settings)
         }
+        .sheet(isPresented: .constant(session.workspace?.isFirstRun == true)) {
+            if let workspace = session.workspace { FirstRunScreen(workspace: workspace) }
+        }
         // "Open with" in Files and other apps.
         .onOpenURL { url in
             selection = .plate

@@ -9,6 +9,7 @@ import SwiftUI
 ///     -settings-page ID         a page of layout.json, for example process.quality; use with -screen settings
 ///     -settings-mode simple|advanced|expert|develop
 ///     -open NAME,NAME           sample models to put on the plate, for example cube-20mm.stl
+///     -first-run yes|no         asks for the printer, or does not; without it only when none was chosen yet
 ///     -engine mock              MockEngine, also when the real core is linked
 ///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app
 ///     -benchmark slicing        measures loading and slicing with the engine of this build
@@ -19,6 +20,7 @@ struct LaunchOptions {
     var settingsPage: String?
     var settingsMode: SettingDefinition.Mode?
     var usesMockEngine = false
+    var firstRun: Bool?
     var models: [URL] = []
     var benchmark: String?
 
@@ -42,6 +44,7 @@ struct LaunchOptions {
             guard let url = MockFixtures.modelURL(String(name)) else { fatalError("Unknown sample model: \(name)") }
             return url
         }
+        firstRun = Self.value(of: "-first-run", in: arguments).map { $0 == "yes" }
         usesMockEngine = Self.value(of: "-engine", in: arguments) == "mock"
         benchmark = Self.value(of: "-benchmark", in: arguments)
         switch Self.value(of: "-appearance", in: arguments) {

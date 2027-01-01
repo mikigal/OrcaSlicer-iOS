@@ -124,6 +124,39 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("Prusa MK4"))
     }
 
+    func testFirstRun() {
+        launch(screen: "plate", "-first-run", "yes")
+        let prusa = element(AccessibilityID.FirstRun.vendor("Prusa"))
+        XCTAssertTrue(prusa.waitForExistence(timeout: 10))
+        capture("first-run")
+        prusa.tap()
+        let printer = element(AccessibilityID.FirstRun.preset("Prusa MK4 0.4 nozzle"))
+        XCTAssertTrue(printer.waitForExistence(timeout: 10))
+        capture("first-run-models")
+        printer.tap()
+        XCTAssertTrue(printer.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("Prusa MK4"))
+    }
+
+    /// The presets of Bambu Lab are there from the start, so nothing has to be installed before the models appear.
+    func testFirstRunWithAnInstalledManufacturer() {
+        for searches in [false, true] {
+            launch(screen: "plate", "-first-run", "yes")
+            let vendor = element(AccessibilityID.FirstRun.vendor("BBL"))
+            XCTAssertTrue(vendor.waitForExistence(timeout: 10))
+            if searches {
+                app.searchFields.firstMatch.tap()
+                app.searchFields.firstMatch.typeText("bam")
+            }
+            vendor.tap()
+            let printer = element(AccessibilityID.FirstRun.preset("Bambu Lab A1 mini 0.4 nozzle"))
+            XCTAssertTrue(printer.waitForExistence(timeout: 10), "searches: \(searches)")
+            printer.tap()
+            XCTAssertTrue(printer.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("A1 mini"))
+        }
+    }
+
     func testSlicingCanBeCanceled() {
         openPlate("cube-20mm.stl")
         element(AccessibilityID.Plate.slice).tap()
