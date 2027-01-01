@@ -10,6 +10,9 @@ Made by the project owner on 2027-01-01.
 |---|---|
 | Base | Upstream stable releases only, starting at v2.5.5. Upstream `main` is not followed. |
 | Devices | iPhone first, iPad second. |
+| Minimum system | iOS 26. |
+| First release | FFF (filament) printing only, no SLA (resin). |
+| Not included | CAD Design tab, Python plugins, post-processing scripts. |
 | Settings | Every setting is available on the iPhone from the start, including advanced editing. |
 | Printers | Everything OrcaSlicer supports. Bambu Lab is mandatory. |
 | Bambu Lab | Our own LAN client for printers in Developer Mode. In parallel, ask Bambu Lab about an official integration. |
@@ -252,11 +255,7 @@ The simulator cannot show real memory limits, GPU precision or speed. Anything t
 
 ## 11. Assumptions and open questions
 
-Used until the owner says otherwise:
-
-- Minimum iOS 26.
-- FFF printing only in the first release, with the exclusions in section 3.
-- Interface in English first, other languages in M5.
+Used until the owner says otherwise: the interface is in English first, and other languages follow in M5.
 
 Needed from the owner:
 
