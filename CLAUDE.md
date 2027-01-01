@@ -71,7 +71,13 @@ git remote set-url --push upstream DISABLED
 
 ## Build and test
 
-Add each command here in the commit that makes it work, and only after running it. The core build comes with task C0.1.
+Add each command here in the commit that makes it work, and only after running it.
+
+Core (needs Xcode and `brew install cmake ninja autoconf automake libtool`). Output goes to `ios/build/`:
+
+```bash
+ios/scripts/core/build-deps.sh                    # third-party libraries for macOS, simulator and device; about 25 minutes, once
+```
 
 App (needs Xcode 26 or newer with an iOS simulator runtime, and `brew install xcodegen`). Each script takes `--small` to use the small iPhone simulator:
 
