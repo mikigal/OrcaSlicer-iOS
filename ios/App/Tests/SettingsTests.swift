@@ -125,6 +125,48 @@ struct SettingsTests {
         #expect(model.presets[.process]?.changed.isEmpty == true)
     }
 
+    /// An editor that is still open for the old preset must not write into the new one.
+    @Test func aLateChangeForAnotherPresetIsDropped() async throws {
+        let engine = try MockEngine(behavior: .instant), model = SettingsModel(engine: engine)
+        try await model.load()
+        let field = model.field("machine_start_gcode", in: .printer)
+        try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab A1 mini 0.4 nozzle")
+        try await model.load()
+        let before = model.value(model.field("machine_start_gcode", in: .printer))
+        await model.change(field, to: "G28 ; for the other printer")
+        #expect(model.value(model.field("machine_start_gcode", in: .printer)) == before)
+        #expect(model.presets[.printer]?.changed.isEmpty == true)
+    }
+
+    @Test func gcodeKeepsPlainQuotes() async throws {
+        let field = model.field("machine_start_gcode", in: .printer)
+        await model.change(field, to: "{if filament_type[0]==\u{201C}PLA\u{201D}}\nM117 it\u{2019}s on \u{2014} go")
+        #expect(model.value(field) == "{if filament_type[0]==\"PLA\"}\nM117 it's on -- go")
+        #expect(try definition("printer_notes").normalized("\u{201E}Uwaga\u{201D}") == "\u{201E}Uwaga\u{201D}")
+        await model.reset(nil, in: .printer)
+    }
+
+    @Test func aValueThatIsGoneIsNotRead() throws {
+        #expect(model.value(.init(kind: .process, key: "outer_wall_speed", index: 7)) == nil)
+    }
+
+    @Test func everyFilamentSlotHasItsSettings() async throws {
+        let engine = try MockEngine(behavior: .instant), model = SettingsModel(engine: engine)
+        try await engine.selectPreset(.filament, slot: 1, name: "Bambu PETG HF @BBL X1C")
+        try await engine.selectPreset(.filament, slot: 2, name: "Bambu PLA Basic @BBL X1C")
+        try await model.load()
+        #expect(model.filaments.map(\.preset) == ["Bambu PLA Basic @BBL X1C", "Bambu PETG HF @BBL X1C", "Bambu PLA Basic @BBL X1C"])
+        model.showFilament(1)
+        await model.change(model.field("filament_cost", in: .filament), to: "33")
+        #expect(model.filaments.map(\.changed.count) == [0, 1, 0])
+        #expect(model.changeCount == 1 && model.losesChanges(.filament, slot: 1))
+        // Both PLA slots share a change, so it is not lost when one of them goes.
+        model.showFilament(0)
+        await model.change(model.field("filament_cost", in: .filament), to: "22")
+        #expect(model.filaments.map(\.changed.count) == [1, 1, 1] && model.changeCount == 2)
+        #expect(!model.losesChanges(.filament, slot: 0) && model.losesChanges(.printer, slot: 0) && !model.losesChanges(.process, slot: 0))
+    }
+
     @Test func aFilamentShowsWhatItInherits() throws {
         let field = SettingsModel.Field(kind: .filament, key: "filament_retraction_length", index: 0)
         #expect(model.inherited(field) == (try value("retraction_length", .printer)).first)

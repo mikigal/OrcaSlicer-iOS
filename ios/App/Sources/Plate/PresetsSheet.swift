@@ -4,6 +4,8 @@ import SwiftUI
 /// Printer, plate type, filaments and process.
 struct PresetsSheet: View {
     let workspace: Workspace
+    /// A slot whose changed settings would go with it.
+    @State private var removing: Int?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,7 +34,8 @@ struct PresetsSheet: View {
                         .deleteDisabled(filaments.count < 2)
                     }
                     .onDelete { slots in
-                        Task { for slot in slots.sorted(by: >) { await workspace.removeFilament(slot: slot) } }
+                        guard let slot = slots.first else { return }
+                        if workspace.settings.losesChanges(.filament, slot: slot) { removing = slot } else { Task { await workspace.removeFilament(slot: slot) } }
                     }
                     Button("Add Filament", systemImage: "plus") { Task { await workspace.addFilament() } }
                         .accessibilityIdentifier(AccessibilityID.Presets.addFilament)
@@ -41,6 +44,10 @@ struct PresetsSheet: View {
                     NavigationLink(workspace.selection.process) { PresetPicker(workspace: workspace, kind: .process, slot: 0) }
                         .accessibilityIdentifier(AccessibilityID.Presets.process)
                 }
+            }
+            .confirmationDialog("The changed settings of this filament will be lost.", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                                titleVisibility: .visible, presenting: removing) { slot in
+                Button("Remove Filament", role: .destructive) { Task { await workspace.removeFilament(slot: slot) } }
             }
             .navigationTitle("Presets")
             .navigationBarTitleDisplayMode(.inline)
@@ -102,8 +109,7 @@ private struct PresetPicker: View {
     /// A new printer can replace the process and filaments too.
     private func choose(_ preset: Preset) {
         guard preset.name != current else { return dismiss() }
-        let affected: [PresetKind] = kind == .printer ? PresetKind.allCases : [kind]
-        if affected.contains(where: { workspace.settings.presets[$0]?.changed.isEmpty == false }) {
+        if workspace.settings.losesChanges(kind, slot: slot) {
             confirming = preset
         } else {
             select(preset)

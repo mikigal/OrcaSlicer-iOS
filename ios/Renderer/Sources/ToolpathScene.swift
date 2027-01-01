@@ -42,9 +42,11 @@ public final class ToolpathScene: @unchecked Sendable { // nothing changes after
         #if targetEnvironment(simulator)
         let shared: (any MTLBuffer)? = nil
         #else
-        // The contract promises whole pages. The result must outlive the buffer; this object keeps it.
+        // The contract promises whole pages.
         let shared = Int(bitPattern: base) % page == 0
-            ? device.makeBuffer(bytesNoCopy: UnsafeMutableRawPointer(mutating: base), length: (size + page - 1) / page * page, options: .storageModeShared)
+            ? device.makeBuffer(bytesNoCopy: UnsafeMutableRawPointer(mutating: base), length: (size + page - 1) / page * page, options: .storageModeShared,
+                                // The GPU may still draw when everybody else has let go of the result.
+                                deallocator: { _, _ in withExtendedLifetime(preview) {} })
             : nil
         #endif
         guard let moves = shared ?? device.makeBuffer(bytes: base, length: size, options: .storageModeShared),

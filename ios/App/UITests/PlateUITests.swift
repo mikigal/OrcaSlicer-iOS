@@ -79,6 +79,39 @@ final class PlateUITests: AppUITestCase {
         }
     }
 
+    /// A number belongs to the model it was typed for, also when the next tap is somewhere else.
+    func testAnUnfinishedNumberIsNotLostOrMixedUp() {
+        openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
+        func select(_ name: String) {
+            element(AccessibilityID.Plate.models).tap()
+            element(AccessibilityID.Models.model(name)).tap()
+        }
+        let x = element(AccessibilityID.Placement.x), canvas = element(AccessibilityID.Plate.canvas)
+        select("plate-40x30x4mm.obj")
+        XCTAssertTrue(x.waitForExistence(timeout: 5))
+        let other = x.value as? String
+        select("cube-20mm.stl")
+        assertValue(x, "128")
+        // Typed, and then a tap on Done instead of return.
+        x.tap()
+        x.typeText("60")
+        element(AccessibilityID.Placement.done).tap()
+        select("cube-20mm.stl")
+        assertValue(x, "60")
+        // Typed, and then another model.
+        x.tap()
+        x.typeText("70")
+        select("plate-40x30x4mm.obj")
+        assertValue(x, other ?? "")
+        select("cube-20mm.stl")
+        assertValue(x, "70")
+        // Only touched, and then undone.
+        x.tap()
+        element(AccessibilityID.Plate.undo).tap()
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.redo).isEnabled)
+    }
+
     func testDraggingAModel() {
         openPlate("cube-20mm.stl")
         let canvas = element(AccessibilityID.Plate.canvas)

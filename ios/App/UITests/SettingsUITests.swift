@@ -29,6 +29,37 @@ final class SettingsUITests: AppUITestCase {
         assertValue(field, "0.2")
     }
 
+    /// The start G-code of one printer must never end up in another one.
+    func testAnOpenEditorClosesWithItsPrinter() {
+        launch(screen: "settings", "-settings-page", "printer.machine-g-code", "-settings-mode", "advanced")
+        element(AccessibilityID.Settings.control("machine_start_gcode")).tap()
+        assertVisible(AccessibilityID.Settings.codeEditor)
+        tab("Plate").tap()
+        element(AccessibilityID.Plate.presets).tap()
+        element(AccessibilityID.Presets.printer).tap()
+        element(AccessibilityID.Presets.preset("Bambu Lab A1 mini 0.4 nozzle")).tap()
+        element(AccessibilityID.Presets.done).tap()
+        XCTAssertFalse(element(AccessibilityID.Plate.presets).label.contains("change"))
+        tab("Settings").tap()
+        XCTAssertTrue(element(AccessibilityID.Settings.codeEditor).waitForNonExistence(timeout: 5))
+        tab("Plate").tap()
+        XCTAssertFalse(element(AccessibilityID.Plate.presets).label.contains("change"), element(AccessibilityID.Plate.presets).label)
+    }
+
+    /// The X1 Carbon has two speeds for each setting and the A1 mini one, while the page stays open.
+    func testAPageSurvivesAPrinterWithFewerValues() {
+        launch(screen: "settings", "-settings-page", "process.speed", "-settings-mode", "advanced")
+        assertVisible(AccessibilityID.Settings.page("process.speed"))
+        tab("Plate").tap()
+        element(AccessibilityID.Plate.presets).tap()
+        element(AccessibilityID.Presets.printer).tap()
+        element(AccessibilityID.Presets.preset("Bambu Lab A1 mini 0.4 nozzle")).tap()
+        element(AccessibilityID.Presets.done).tap()
+        tab("Settings").tap()
+        assertVisible(AccessibilityID.Settings.page("process.speed"))
+        XCTAssertTrue(element(AccessibilityID.Settings.control("initial_layer_speed")).exists)
+    }
+
     func testAFilamentCanOverrideThePrinter() {
         openPage("filament.setting-overrides")
         let length = element(AccessibilityID.Settings.control("filament_retraction_length"))

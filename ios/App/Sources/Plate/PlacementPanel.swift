@@ -2,6 +2,11 @@ import simd
 import SlicerEngine
 import SwiftUI
 
+extension ObjectPlacement {
+    /// Four turns by 90 degrees end a tiny bit beside zero.
+    var isTurned: Bool { simd_reduce_max(simd_abs(rotation)) > 0.001 }
+}
+
 /// Moves, rotates and scales the selected model with exact numbers.
 struct PlacementPanel: View {
     private enum Tool: String, CaseIterable {
@@ -79,7 +84,7 @@ struct PlacementPanel: View {
                     .accessibilityIdentifier(AccessibilityID.Placement.proportions)
             }
             // The sides of a turned model are not along the plate, so there a length would change the wrong one.
-            if placement.rotation == .zero {
+            if !placement.isTurned {
                 row {
                     ForEach(Array(["X", "Y", "Z"].enumerated()), id: \.offset) { index, name in
                         field(name, model.object.size[index], "", AccessibilityID.Placement.size(name)) { resize(index, to: $0) }

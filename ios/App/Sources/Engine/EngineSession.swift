@@ -7,7 +7,10 @@ import SlicerEngine
 final class EngineSession {
     static let shared = EngineSession(
         store: LaunchOptions.current.usesMockEngine ? nil : SelectionStore(),
-        make: { LaunchOptions.current.usesMockEngine ? try MockEngine() : try Engines.make() })
+        make: {
+            Workspace.removeOldFiles()
+            return LaunchOptions.current.usesMockEngine ? try MockEngine() : try Engines.make()
+        })
 
     enum State {
         case starting

@@ -72,6 +72,7 @@ private struct PlateView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Open File", systemImage: "plus") { isImporting = true }
+                    .disabled(workspace.isBusy)
                     .accessibilityIdentifier(AccessibilityID.Plate.open)
             }
         }
@@ -114,7 +115,7 @@ private struct PlateView: View {
 
     /// Only the selected model moves, so that turning the view never moves one by mistake.
     private func beginDrag(_ ray: Ray) -> Bool {
-        guard !workspace.isSlicing, let model = model(at: ray), model.id == workspace.selected, let distance = model.geometry?.hit(ray, model.transform) else { return false }
+        guard !workspace.isSlicing, !workspace.isBusy, let model = model(at: ray), model.id == workspace.selected, let distance = model.geometry?.hit(ray, model.transform) else { return false }
         drag = Drag(placement: model.object.placement, start: ray.origin + distance * ray.direction)
         return true
     }
@@ -173,6 +174,9 @@ private struct PlateView: View {
         Group {
             if let model = workspace.models.first(where: { $0.id == workspace.selected }), !workspace.isSlicing {
                 PlacementPanel(workspace: workspace, model: model)
+                    // A new panel for each model, so that an unfinished number goes to the one it was typed for.
+                    .id(model.id)
+                    .disabled(workspace.isBusy)
             } else {
                 slicePanel
             }
@@ -229,7 +233,7 @@ private struct PlateView: View {
     private var details: String {
         let filaments = workspace.selection.filaments
         let filament = filaments.count == 1 ? filaments[0] : "\(filaments.count) filaments"
-        let changes = PresetKind.allCases.reduce(0) { $0 + (workspace.settings.presets[$1]?.changed.count ?? 0) }
+        let changes = workspace.settings.changeCount
         var parts = [filament, workspace.selection.process]
         if changes > 0 { parts.append(changes == 1 ? "1 change" : "\(changes) changes") }
         return parts.joined(separator: " · ")
@@ -243,7 +247,7 @@ private struct PlateView: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(.action)
-        .disabled(workspace.models.isEmpty)
+        .disabled(workspace.models.isEmpty || workspace.isBusy)
         .accessibilityIdentifier(AccessibilityID.Plate.slice)
     }
 }

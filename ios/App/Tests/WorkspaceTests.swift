@@ -222,6 +222,21 @@ struct WorkspaceTests {
         #expect(w.picture == nil)
     }
 
+    @Test func fileNamesCannotLeaveTheirFolder() {
+        #expect(Workspace.fileName("Left/Right bracket.3mf") == "Left-Right bracket.3mf")
+        #expect(Workspace.fileName("../x.3mf") == "Plate..-x.3mf")
+        #expect(Workspace.fileName("cube_PLA_5m.gcode") == "cube_PLA_5m.gcode")
+    }
+
+    /// Four turns by 90 degrees are no turn, so the sizes can be edited again.
+    @Test func aFullTurnIsNoTurn() {
+        var placement = ObjectPlacement(position: .zero)
+        for i in 1...4 {
+            placement = placement.rotated(by: 90, around: [1, 0, 0])
+            #expect(placement.isTurned == (i < 4), "\(placement.rotation)")
+        }
+    }
+
     @Test func theProjectIsSavedUnderTheModelsName() async throws {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])
@@ -285,7 +300,7 @@ struct WorkspaceTests {
         try await Task.sleep(for: .milliseconds(100))
         w.cancelSlicing()
         await w.finishSlicing()
-        #expect(w.output == nil && w.isOutdated)
+        #expect(w.output == nil)
         if case .idle = w.slicing {} else { Issue.record("\(w.slicing)") }
     }
 

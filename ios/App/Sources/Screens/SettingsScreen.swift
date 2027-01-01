@@ -82,6 +82,12 @@ struct SettingsScreen: View {
             ForEach(layout.presets) { section in
                 let preset = model.presets[section.preset]
                 Section {
+                    if section.preset == .filament, model.filaments.count > 1 {
+                        Picker("Filament", selection: Binding(get: { model.filamentSlot }, set: { model.showFilament($0) })) {
+                            ForEach(model.filaments.indices, id: \.self) { Text("\($0 + 1): \(model.filaments[$0].preset)").tag($0) }
+                        }
+                        .accessibilityIdentifier(AccessibilityID.Settings.filamentSlot)
+                    }
                     ForEach(section.pages) { page in
                         NavigationLink(page.title, value: Destination(page: page.id, kind: section.preset))
                             .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))

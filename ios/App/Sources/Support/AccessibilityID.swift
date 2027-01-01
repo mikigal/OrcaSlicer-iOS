@@ -105,6 +105,7 @@ nonisolated enum AccessibilityID {
         static let helpDone = "settings.help.done"
         static let reset = "settings.help.reset"
         static let addValue = "settings.list.add"
+        static let filamentSlot = "settings.filamentSlot"
 
         /// `id` is a page of layout.json, for example "process.quality".
         static func link(_ id: String) -> String { "settings.link.\(id)" }

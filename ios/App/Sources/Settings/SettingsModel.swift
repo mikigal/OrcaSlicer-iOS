@@ -10,6 +10,8 @@ final class SettingsModel {
         let kind: PresetKind
         let key: String
         let index: Int
+        /// The preset it was shown for. A change that arrives after another one was selected is dropped.
+        var preset: String?
     }
 
     struct Refusal: Equatable {
@@ -19,12 +21,16 @@ final class SettingsModel {
     }
 
     private(set) var definitions: [String: SettingDefinition] = [:]
+    /// The selected presets. For filaments the one in `filamentSlot`.
     private(set) var presets: [PresetKind: PresetSettings] = [:]
+    /// Of every filament slot. Slots with the same preset share their changes.
+    private(set) var filaments: [PresetSettings] = []
+    private(set) var filamentSlot = 0
     private(set) var refusals: [Field: Refusal] = [:]
     /// Shown until the engine has answered, so that switches do not jump back.
     private var pending: [Field: String] = [:]
     /// Called after the engine has taken a change.
-    var changed: () -> Void = {}
+    var changed: (PresetKind) -> Void = { _ in }
     private let engine: any SlicerEngine
     private var queue: Task<Void, Never>?
 
@@ -37,8 +43,46 @@ final class SettingsModel {
         if definitions.isEmpty {
             definitions = Dictionary(uniqueKeysWithValues: try await engine.settingDefinitions().map { ($0.key, $0) })
         }
-        for kind in PresetKind.allCases { presets[kind] = try await engine.settings(kind, slot: 0) }
+        for kind in PresetKind.allCases { try await read(kind) }
         refusals = [:]
+    }
+
+    private func read(_ kind: PresetKind) async throws {
+        guard kind == .filament else {
+            presets[kind] = try await engine.settings(kind, slot: 0)
+            return
+        }
+        var all: [PresetSettings] = []
+        for slot in try await engine.selection().filaments.indices { all.append(try await engine.settings(.filament, slot: slot)) }
+        filaments = all
+        showFilament(min(filamentSlot, max(0, all.count - 1)))
+    }
+
+    /// Chooses the filament whose settings are shown and changed.
+    func showFilament(_ slot: Int) {
+        guard filaments.indices.contains(slot) else { return }
+        filamentSlot = slot
+        presets[.filament] = filaments[slot]
+    }
+
+    private func slot(_ kind: PresetKind) -> Int { kind == .filament ? filamentSlot : 0 }
+
+    /// All changed settings of the selected presets.
+    var changeCount: Int {
+        let shared = Dictionary(filaments.map { ($0.preset, $0.changed.count) }, uniquingKeysWith: { a, _ in a })
+        return (presets[.printer]?.changed.count ?? 0) + (presets[.process]?.changed.count ?? 0) + shared.values.reduce(0, +)
+    }
+
+    /// Whether changes may get lost when another preset is selected here, or a filament slot is removed. A new printer can
+    /// replace the other presets too.
+    func losesChanges(_ kind: PresetKind, slot: Int) -> Bool {
+        switch kind {
+        case .printer: return changeCount > 0
+        case .process: return presets[.process]?.changed.isEmpty == false
+        case .filament:
+            guard filaments.indices.contains(slot), !filaments[slot].changed.isEmpty else { return false }
+            return !filaments.indices.contains { $0 != slot && filaments[$0].preset == filaments[slot].preset }
+        }
     }
 
     // MARK: Values
@@ -46,8 +90,21 @@ final class SettingsModel {
     /// The items of a list, or the one value. Empty when the preset stores none.
     func items(_ definition: SettingDefinition, in kind: PresetKind) -> [String] {
         let stored = presets[kind]?.values[definition.key]?.texts ?? []
-        return stored.enumerated().map { pending[Field(kind: kind, key: definition.key, index: $0)] ?? $1 }
+        return stored.enumerated().map { pending[field(definition.key, in: kind, index: $0)] ?? $1 }
     }
+
+    func field(_ key: String, in kind: PresetKind, index: Int = 0) -> Field {
+        Field(kind: kind, key: key, index: index, preset: presets[kind]?.preset)
+    }
+
+    /// nil when the preset has no value there, which can change while a row is still on the screen.
+    func value(_ field: Field) -> String? {
+        guard let definition = definitions[field.key] else { return nil }
+        let items = items(definition, in: field.kind)
+        return items.indices.contains(field.index) ? items[field.index] : nil
+    }
+
+    private func isCurrent(_ field: Field) -> Bool { field.preset == nil || field.preset == presets[field.kind]?.preset }
 
     func isChanged(_ definition: SettingDefinition, in kind: PresetKind) -> Bool {
         presets[kind]?.changed[definition.key] != nil
@@ -99,14 +156,14 @@ final class SettingsModel {
     // MARK: Changes
 
     func change(_ field: Field, to text: String) async {
-        guard let definition = definitions[field.key] else { return }
+        guard let definition = definitions[field.key], isCurrent(field) else { return }
         let text = definition.normalized(text)
         refusals[field] = nil
         pending[field] = text
         await enqueue { [self] in
             defer { if pending[field] == text { pending[field] = nil } }
             // Read now, not when the change was made: an earlier change may have altered the same list.
-            guard var items = presets[field.kind]?.values[field.key]?.texts, items.indices.contains(field.index),
+            guard isCurrent(field), var items = presets[field.kind]?.values[field.key]?.texts, items.indices.contains(field.index),
                   items[field.index] != text else { return }
             items[field.index] = text
             await send(definition, items, field)
@@ -115,35 +172,39 @@ final class SettingsModel {
 
     /// Replaces a list whose length can change.
     func replace(_ definition: SettingDefinition, in kind: PresetKind, with items: [String]) async {
-        let field = Field(kind: kind, key: definition.key, index: 0)
+        let field = field(definition.key, in: kind)
         refusals[field] = nil
-        await enqueue { [self] in await send(definition, items, field) }
+        await enqueue { [self] in if isCurrent(field) { await send(definition, items, field) } }
     }
 
     /// Goes back to the preset's value, for all settings of the preset when `definition` is nil.
     func reset(_ definition: SettingDefinition?, in kind: PresetKind) async {
         refusals = refusals.filter { $0.key.kind != kind || (definition != nil && $0.key.key != definition?.key) }
         await enqueue { [self] in
-            try? await engine.resetSetting(definition?.key, in: kind, slot: 0)
-            await reload(kind)
-            changed()
+            try? await engine.resetSetting(definition?.key, in: kind, slot: slot(kind))
+            try? await read(kind)
+            changed(kind)
         }
     }
 
     private func send(_ definition: SettingDefinition, _ items: [String], _ field: Field) async {
         do {
-            try await engine.changeSetting(field.key, to: definition.isList ? .list(items) : .text(items.first ?? ""), in: field.kind, slot: 0)
+            try await engine.changeSetting(field.key, to: definition.isList ? .list(items) : .text(items.first ?? ""), in: field.kind, slot: slot(field.kind))
             // The engine may write the value differently: "20" becomes "20%".
-            await reload(field.kind)
-            changed()
+            try? await read(field.kind)
+            changed(field.kind)
         } catch {
             let text = items.indices.contains(field.index) ? items[field.index] : ""
             refusals[field] = Refusal(text: text, message: error.message)
         }
     }
 
-    private func reload(_ kind: PresetKind) async {
-        if let settings = try? await engine.settings(kind, slot: 0) { presets[kind] = settings }
+    /// Waits until the engine has all changes.
+    func finishChanges() async {
+        while let task = queue {
+            await task.value
+            if queue == task { queue = nil }
+        }
     }
 
     /// Runs changes one after another.
@@ -168,9 +229,13 @@ extension SettingDefinition {
 
     var isNumber: Bool { [.int, .float, .percent, .floatOrPercent].contains(type) }
 
-    /// Keyboards offer a decimal comma in many regions; the engine always uses a point.
+    /// What the engine can read. Keyboards offer a decimal comma in many regions, and turn the quotes and dashes of G-code
+    /// into typographic ones. Notes keep what was typed.
     func normalized(_ text: String) -> String {
-        isNumber ? text.replacing(",", with: ".").trimmingCharacters(in: .whitespaces) : text
+        if isNumber { return text.replacing(",", with: ".").trimmingCharacters(in: .whitespaces) }
+        guard type == .string, !key.hasSuffix("notes") else { return text }
+        return [("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{201E}", "\""), ("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{2014}", "--")]
+            .reduce(text) { $0.replacing($1.0, with: $1.1) }
     }
 
     /// Typed on a number pad. That has no minus and no percent sign.

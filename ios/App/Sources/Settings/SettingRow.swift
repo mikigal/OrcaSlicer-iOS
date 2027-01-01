@@ -46,7 +46,7 @@ struct SettingRow: View {
     }
 
     private func field(_ index: Int) -> SettingsModel.Field {
-        .init(kind: kind, key: definition.key, index: index)
+        model.field(definition.key, in: kind, index: index)
     }
 }
 
@@ -107,7 +107,7 @@ private struct ValueRow<Name: View>: View {
 
     /// A filament can leave the printer's value as it is, or set its own.
     @ViewBuilder private var override: some View {
-        let value = model.items(definition, in: field.kind)[field.index], inherited = model.inherited(field)
+        let value = model.value(field) ?? "nil", inherited = model.inherited(field)
         let isOn = Binding(get: { value != "nil" }, set: { isOn in
             let start = inherited ?? definition.defaultValue.texts.first { $0 != "nil" } ?? "0"
             Task { await model.change(field, to: isOn ? start : "nil") }
@@ -147,11 +147,11 @@ private struct ValueControl: View {
     let model: SettingsModel
 
     var body: some View {
-        let value = model.items(definition, in: field.kind)[field.index]
+        let value = model.value(field) ?? ""
         Group {
             if isCode || definition.isMultiline {
                 NavigationLink {
-                    CodeEditorScreen(title: title, text: value) { text in await model.change(field, to: text) }
+                    CodeEditorScreen(title: title, field: field, model: model)
                 } label: {
                     Text(value.isEmpty ? "Empty" : "Edit").foregroundStyle(Color.subdued)
                 }
@@ -168,6 +168,8 @@ private struct ValueControl: View {
             } else {
                 HStack(spacing: 4) {
                     ValueField(definition: definition, title: title, value: model.refusals[field]?.text ?? value) { change($0) }
+                        // Another preset gets a new field, so that an unfinished text stays with the old one.
+                        .id(field)
                     if !definition.values.isEmpty { suggestions }
                     if let unit = definition.unit(for: value) {
                         Text(unit).foregroundStyle(Color.subdued).accessibilityHidden(true)
@@ -273,11 +275,25 @@ private struct SettingHelp: View {
     }
 }
 
-/// G-code and other long texts. Hands the text over when the screen closes.
+/// G-code and other long texts. Hands the text over when the screen closes, and closes when another preset is selected:
+/// its text belongs to the preset it was opened for.
 private struct CodeEditorScreen: View {
     let title: String
-    @State var text: String
-    let commit: (String) async -> Void
+    let model: SettingsModel
+    // State, because SwiftUI makes this view again with the field of the new preset while the screen stays open.
+    @State private var field: SettingsModel.Field
+    @State private var original: String
+    @State private var text: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(title: String, field: SettingsModel.Field, model: SettingsModel) {
+        self.title = title
+        self.model = model
+        let value = model.value(field) ?? ""
+        _field = State(initialValue: field)
+        _original = State(initialValue: value)
+        _text = State(initialValue: value)
+    }
 
     var body: some View {
         TextEditor(text: $text)
@@ -288,42 +304,65 @@ private struct CodeEditorScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(AccessibilityID.Settings.codeEditor)
-            .onDisappear { Task { await commit(text) } }
+            .onChange(of: model.presets[field.kind]?.preset) { dismiss() }
+            .onDisappear {
+                if text != original { Task { await model.change(field, to: text) } }
+            }
     }
 }
 
-/// A list with any number of values, such as the corners of the plate.
+/// A list with any number of values, such as the corners of the plate. The whole list goes to the engine at once.
 private struct ListEditorScreen: View {
+    /// Keeps its identity when rows above it are deleted, so that an unfinished text stays in its row.
+    private struct Row: Identifiable {
+        let id = UUID()
+        var text: String
+    }
+
     let definition: SettingDefinition
     let kind: PresetKind
     let title: String
     let model: SettingsModel
+    @State private var rows: [Row] = []
 
     var body: some View {
         let items = model.items(definition, in: kind)
         List {
-            if let refusal = model.refusals[.init(kind: kind, key: definition.key, index: 0)] {
+            // The message names the value, and the refused text stays in its row.
+            if let refusal = model.refusals[model.field(definition.key, in: kind)] {
                 Label(refusal.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    .accessibilityIdentifier(AccessibilityID.Settings.problem(definition.key))
             }
-            ForEach(items.indices, id: \.self) { index in
-                ValueField(definition: definition, title: "Value \(index + 1)", value: items[index]) { text in
-                    Task { await model.change(.init(kind: kind, key: definition.key, index: index), to: text) }
+            ForEach(rows) { row in
+                ValueField(definition: definition, title: "Value", value: row.text) { text in
+                    guard let i = rows.firstIndex(where: { $0.id == row.id }) else { return }
+                    rows[i].text = definition.normalized(text)
+                    save()
                 }
             }
             .onDelete { offsets in
-                var rest = items
-                rest.remove(atOffsets: offsets)
-                Task { await model.replace(definition, in: kind, with: rest) }
+                rows.remove(atOffsets: offsets)
+                save()
             }
             Button("Add Value", systemImage: "plus") {
-                let new = items.last ?? (definition.isNumber ? "0" : definition.type == .point ? "0x0" : "")
-                Task { await model.replace(definition, in: kind, with: items + [new]) }
+                rows.append(Row(text: rows.last?.text ?? (definition.isNumber ? "0" : definition.type == .point ? "0x0" : "")))
+                save()
             }
             .accessibilityIdentifier(AccessibilityID.Settings.addValue)
+        }
+        .onChange(of: items, initial: true) {
+            guard rows.map(\.text) != items else { return }
+            // The engine may write a value differently; the rows are still the same.
+            if rows.count == items.count { for i in items.indices { rows[i].text = items[i] } } else { rows = items.map { Row(text: $0) } }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { KeyboardDone() }
+    }
+
+    private func save() {
+        let texts = rows.map(\.text)
+        Task { await model.replace(definition, in: kind, with: texts) }
     }
 }
 

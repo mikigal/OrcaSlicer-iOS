@@ -13,6 +13,8 @@ struct PreviewScreen: View {
                     PreviewView(workspace: workspace, output: output, style: $style)
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
+                } else if case .running(let progress) = session.workspace?.slicing {
+                    ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage) }.padding(40)
                 } else {
                     EmptyStateView(title: "Nothing Sliced Yet", systemImage: "square.3.layers.3d", message: "Slice the plate to see its toolpaths.")
                         .accessibilityIdentifier(AccessibilityID.Preview.emptyState)

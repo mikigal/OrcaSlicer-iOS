@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A field for one number with its unit. Typing replaces the old value, a decimal comma is fine, and the number is
-/// handed over when editing ends. Text that is no number is dropped.
+/// handed over when editing ends, also when the field disappears. Text that is no number is dropped, and so is a field
+/// that was only touched: its value may have changed meanwhile.
 struct NumberField: View {
     let title: String
     let value: Double
@@ -11,6 +12,8 @@ struct NumberField: View {
     @ScaledMetric private var width = 50.0
     @State private var typed = ""
     @State private var selection: TextSelection?
+    /// The text when editing began; nil while nobody edits.
+    @State private var before: String?
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -25,16 +28,24 @@ struct NumberField: View {
                 .padding(.horizontal, 6)
                 .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
                 .onChange(of: isFocused) {
-                    if !isFocused {
-                        if let number = Double(typed.replacing(",", with: ".").trimmingCharacters(in: .whitespaces)), typed != text { commit(number) }
-                        typed = text
-                    } else if !typed.isEmpty {
-                        selection = TextSelection(range: typed.startIndex..<typed.endIndex)
+                    if isFocused {
+                        before = typed
+                        if !typed.isEmpty { selection = TextSelection(range: typed.startIndex..<typed.endIndex) }
+                    } else {
+                        finish()
                     }
                 }
+                .onDisappear(perform: finish)
                 .onChange(of: value, initial: true) { if !isFocused { typed = text } }
             if !unit.isEmpty { Text(unit).foregroundStyle(Color.subdued).fixedSize().accessibilityHidden(true) }
         }
+    }
+
+    private func finish() {
+        guard let before else { return }
+        self.before = nil
+        if typed != before, let number = Double(typed.replacing(",", with: ".").trimmingCharacters(in: .whitespaces)) { commit(number) }
+        typed = text
     }
 
     private var text: String {
