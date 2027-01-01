@@ -1,0 +1,240 @@
+// Slicing in the background. Follows what the desktop app does in Plater::priv::update_background_process() and
+// BackgroundSlicingProcess::process_fff().
+#include "engine.hpp"
+#include "project.hpp"
+#include "result.hpp"
+
+#include <libslic3r/BuildVolume.hpp>
+#include <libslic3r/Print.hpp>
+#include <libslic3r/Thread.hpp>
+
+#include <boost/filesystem/operations.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <memory>
+#include <mutex>
+
+using namespace Slic3r;
+namespace fs = boost::filesystem;
+using core::Error;
+using core::Failure;
+using core::guard;
+using core::require;
+using nlohmann::json;
+
+struct sc_job
+{
+    sc_job(sc_engine &engine, const sc_project &project, const sc_job_callbacks &callbacks)
+        : engine(engine)
+        , callbacks(callbacks)
+        , model(project.model)
+        , config(core::slicing_config(engine))
+        , is_bbl_printer(engine.presets.is_bbl_vendor())
+        , print(std::make_unique<Print>())
+    {}
+
+    void run();
+    void check_plate();
+    void process_and_export();
+    void report(int percent, const std::string &stage);
+    void warn(const std::string &text, const std::string &setting = {}, bool blocking = false);
+    void throw_if_canceled() const
+    {
+        if (canceled)
+            throw CanceledException();
+    }
+
+    sc_engine             &engine;
+    const sc_job_callbacks callbacks;
+    Model                  model;
+    DynamicPrintConfig     config;
+    const bool             is_bbl_printer;
+
+    std::atomic<bool>      canceled{false};
+    std::mutex             print_mutex; // guards the pointer, which sc_job_cancel() uses from another thread
+    std::unique_ptr<Print> print;
+
+    std::mutex             report_mutex; // the engine reports from its worker threads too
+    int                    percent = 0;
+    json                   warnings = json::array();
+
+    boost::thread              thread;
+    Failure                    failure;
+    std::unique_ptr<sc_result> result;
+};
+
+void sc_job::report(int new_percent, const std::string &stage)
+{
+    if (callbacks.progress == nullptr)
+        return;
+    std::scoped_lock lock(report_mutex);
+    percent = std::clamp(new_percent, percent, 100);
+    callbacks.progress(callbacks.context, percent, stage.c_str());
+}
+
+void sc_job::warn(const std::string &text, const std::string &setting, bool blocking)
+{
+    if (text.empty())
+        return;
+    json warning = {{"text", text}, {"setting", setting.empty() ? json(nullptr) : json(setting)}, {"blocking", blocking}};
+    std::scoped_lock lock(report_mutex);
+    if (std::find(warnings.begin(), warnings.end(), warning) == warnings.end())
+        warnings.push_back(std::move(warning));
+}
+
+void sc_job::check_plate()
+{
+    if (model.objects.empty())
+        throw Error(SC_VALIDATION_ERROR, "There is nothing on the plate.");
+
+    const BuildVolume volume(config.option<ConfigOptionPoints>("printable_area")->values, config.opt_float("printable_height"),
+                             config.option<ConfigOptionPointsGroups>("extruder_printable_area")->values,
+                             config.option<ConfigOptionFloatsNullable>("extruder_printable_height")->values);
+    const unsigned int inside = model.update_print_volume_state(volume);
+    for (const ModelObject *object : model.objects)
+        for (const ModelInstance *instance : object->instances) {
+            if (instance->print_volume_state == ModelInstancePVS_Partly_Outside)
+                throw Error(SC_VALIDATION_ERROR, "\"" + object->name + "\" does not fit on the plate.");
+            if (inside > 0 && instance->print_volume_state == ModelInstancePVS_Fully_Outside)
+                warn("\"" + object->name + "\" is outside the plate and will not be printed.");
+        }
+    if (inside == 0)
+        throw Error(SC_VALIDATION_ERROR, "Everything is outside the plate.");
+}
+
+void sc_job::process_and_export()
+{
+    print->set_status_callback([this](const PrintBase::SlicingStatus &status) {
+        if (status.warning_step != -1 && status.message_type != PrintStateBase::SlicingDefaultNotification)
+            warn(status.text);
+        if (status.percent >= 0)
+            report(status.percent, status.text);
+    });
+    print->is_BBL_printer() = is_bbl_printer; // validate() depends on it
+    print->set_check_multi_filaments_compatibility(true);
+
+    const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
+    print->apply(model, config);
+    Model::setExtruderParams(config, int(filament_count));
+    Model::setPrintSpeedTable(config, print->config());
+
+    std::vector<StringObjectException> found;
+    const StringObjectException        problem = print->validate(&found);
+    if (!problem.string.empty())
+        throw Error(SC_VALIDATION_ERROR, problem.string, problem.opt_key);
+    for (const StringObjectException &warning : found)
+        warn(warning.string, warning.opt_key);
+
+    // The engine only carries these out in the desktop app.
+    const auto *scripts = config.option<ConfigOptionStrings>("post_process");
+    if (scripts != nullptr && std::any_of(scripts->values.begin(), scripts->values.end(), [](const std::string &s) { return !s.empty(); }))
+        warn("This preset has post-processing scripts. They do not run on this device.", "post_process");
+
+    throw_if_canceled();
+    print->process();
+    warn(print->get_conflict_string(), {}, true);
+
+    auto                 sliced = std::make_unique<sc_result>(engine.temp_dir / fs::unique_path("slice-%%%%%%%%.gcode"));
+    GCodeProcessorResult gcode;
+    print->export_gcode(sliced->gcode.string(), &gcode, nullptr);
+    throw_if_canceled();
+
+    if (gcode.gcode_check_result.error_code != 0)
+        warn("Some of the G-code is outside the area this printer can reach.", {}, true);
+
+    json filaments = json::array();
+    for (const auto &[slot, volume] : gcode.print_statistics.total_volumes_per_extruder) {
+        const double diameter = slot < gcode.filament_diameters.size() ? gcode.filament_diameters[slot] : 1.75;
+        const double density  = slot < gcode.filament_densities.size() ? gcode.filament_densities[slot] : 0.;
+        filaments.push_back({{"slot", slot}, {"length", volume / (M_PI * diameter * diameter / 4.)}, {"weight", volume * density / 1000.}});
+    }
+    sliced->set_moves(gcode.moves);
+    sliced->summary = {{"time", gcode.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
+                       {"layers", sliced->layers.size()},
+                       {"filaments", std::move(filaments)},
+                       {"warnings", warnings},
+                       {"filename", print->print_statistics().finalize_output_path(print->output_filename())}};
+    result = std::move(sliced);
+}
+
+void sc_job::run()
+{
+    set_current_thread_name("slicing");
+    sc_error        error = {};
+    const sc_status status = guard(&error, SC_SLICING_ERROR, [this] {
+        throw_if_canceled();
+        report(0, "Preparing");
+        check_plate();
+        process_and_export();
+    });
+    failure = {status, error.message ? error.message : "", error.setting_key ? error.setting_key : ""};
+
+    // Give the memory back before the app starts to draw the preview.
+    {
+        std::scoped_lock lock(print_mutex);
+        print.reset();
+    }
+    model.clear_objects();
+
+    if (status == SC_OK)
+        report(100, "Done");
+    engine.slicing = false; // the app may start the next slice as soon as it hears of this one
+    if (callbacks.finished != nullptr)
+        callbacks.finished(callbacks.context, status, status == SC_OK ? nullptr : &error);
+    sc_error_clear(&error);
+}
+
+sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, sc_job **job, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, project, job);
+        sc_engine &engine = project->engine;
+        if (engine.slicing.exchange(true))
+            throw Error(SC_BUSY, "Another slice is still running.");
+        try {
+            auto    created = std::make_unique<sc_job>(engine, *project, callbacks ? *callbacks : sc_job_callbacks{});
+            sc_job *running = created.get();
+            running->thread = create_thread([running] { running->run(); }); // 16 MB stack, which the engine needs
+            *job = created.release();
+        } catch (...) {
+            engine.slicing = false;
+            throw;
+        }
+    });
+}
+
+void sc_job_cancel(sc_job *job)
+{
+    if (job == nullptr)
+        return;
+    job->canceled = true;
+    std::scoped_lock lock(job->print_mutex);
+    if (job->print)
+        job->print->cancel();
+}
+
+sc_status sc_job_take_result(sc_job *job, sc_result **result, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, job, result);
+        if (job->thread.joinable())
+            job->thread.join();
+        if (job->failure.status != SC_OK)
+            throw Error(job->failure.status, job->failure.message, job->failure.setting);
+        if (!job->result)
+            throw Error(SC_INVALID_ARGUMENT, "The result was taken already.");
+        *result = job->result.release();
+    });
+}
+
+void sc_job_destroy(sc_job *job)
+{
+    if (job == nullptr)
+        return;
+    sc_job_cancel(job);
+    if (job->thread.joinable())
+        job->thread.join();
+    delete job;
+}

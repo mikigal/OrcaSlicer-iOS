@@ -81,6 +81,7 @@ typedef enum sc_preset_kind {
 
 // Every vendor in the resources folder, installed or not:
 // [{"id": "BBL", "name": "Bambulab", "installed": true}]
+// An installed vendor whose presets cannot be read also has "error": "...". Installing it again repairs it.
 sc_status sc_vendors_json(sc_engine *engine, char **json, sc_error *error);
 
 // Makes a vendor's presets available now and after the next launch. Installing it again updates it.
@@ -91,8 +92,11 @@ sc_status sc_vendor_install(sc_engine *engine, const char *vendor_id, sc_error *
 // Printers also have "model" and "nozzle": {"model": "Bambu Lab X1 Carbon", "nozzle": "0.4"}
 sc_status sc_presets_json(sc_engine *engine, sc_preset_kind kind, char **json, sc_error *error);
 
-// `slot` is the filament slot, starting at 0. Use 0 for printers and processes.
+// `slot` is the filament slot, starting at 0. Use 0 for printers and processes. A filament for the slot after the last
+// one adds a slot; slots cannot be removed yet.
 // Choosing a printer also replaces a filament or process that does not fit it. Read the selection again afterwards.
+// A filament or process that does not fit the printer is refused with SC_PRESET_ERROR.
+// The selection is not remembered between launches yet.
 sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, sc_error *error);
 
 // {"printer": "...", "process": "...", "filaments": ["..."]}
@@ -145,7 +149,8 @@ typedef struct sc_job_callbacks {
 
 // Starts slicing the plate in the background. The project and the selection are copied, so both can change meanwhile.
 // One job can run at a time; a second one gets SC_BUSY.
-// Settings that cannot be printed are reported through `finished` as SC_VALIDATION_ERROR.
+// Settings that cannot be printed, an empty plate and objects that do not fit on it are reported through `finished` as
+// SC_VALIDATION_ERROR. When this function itself fails, `finished` is not called.
 sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, sc_job **job, sc_error *error);
 
 // Returns at once. The job then finishes with SC_CANCELED, or with SC_OK if it was already done.
@@ -163,7 +168,8 @@ void sc_job_destroy(sc_job *job);
 void sc_result_destroy(sc_result *result);
 
 // {"time": 1234.5, "layers": 100, "filaments": [{"slot": 0, "length": 1520.4, "weight": 4.5}],
-//  "warnings": [{"text": "...", "setting": "layer_height"}], "filename": "cube_PLA_20m34s.gcode"}
+//  "warnings": [{"text": "...", "setting": "layer_height", "blocking": false}], "filename": "cube_PLA_20m34s.gcode"}
+// "setting" can be null. A blocking warning means the G-code must not be printed, for example because it leaves the plate.
 sc_status sc_result_summary_json(const sc_result *result, char **json, sc_error *error);
 
 // Writes the G-code to `path`, replacing an existing file only when the new one is complete.
@@ -201,7 +207,7 @@ typedef enum sc_role {
     SC_ROLE_CUSTOM               = 18,
 } sc_role;
 
-// One G-code move, 32 bytes. It starts where the previous one ends.
+// One G-code move, 32 bytes. It starts where the previous one ends. The first one is always a travel and draws nothing.
 typedef struct sc_preview_move {
     float    x, y, z;       // end of the move, in plate coordinates
     float    width, height; // of the extruded line; 0 when nothing is extruded
@@ -221,6 +227,7 @@ typedef struct sc_preview_layer {
 } sc_preview_layer;
 
 // Points into the result, without a copy. Valid until sc_result_destroy().
+// `moves` starts on a memory page and its memory fills whole pages, so Metal can use it directly.
 typedef struct sc_preview {
     const sc_preview_move  *moves;
     const sc_preview_layer *layers;

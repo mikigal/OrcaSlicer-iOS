@@ -77,6 +77,14 @@ Core (needs Xcode and `brew install cmake ninja autoconf automake libtool`). Out
 
 ```bash
 ios/scripts/core/build-deps.sh                    # third-party libraries for macOS, simulator and device; about 25 minutes, once
+ios/scripts/core/test.sh                          # build for macOS and run the core's tests; run before every push
+ios/scripts/core/build.sh iphonesimulator iphoneos  # build for the other platforms; the first build takes about 10 minutes
+```
+
+`slicer-cli` slices a model through the contract. Run it without arguments for help:
+
+```bash
+ios/build/macosx/core/Core/slicer-cli --resources resources --data /tmp/slicer-data --vendor BBL --printer "Bambu Lab X1 Carbon 0.4 nozzle" --output /tmp/cube.gcode tests/data/20mm_cube.obj
 ```
 
 App (needs Xcode 26 or newer with an iOS simulator runtime, and `brew install xcodegen`). Each script takes `--small` to use the small iPhone simulator:

@@ -1,0 +1,20 @@
+add_library(slicer_core STATIC
+    include/slicer_core.h
+    src/common.cpp src/common.hpp
+    src/engine.cpp src/engine.hpp
+    src/job.cpp
+    src/project.cpp src/project.hpp
+    src/result.cpp src/result.hpp
+)
+target_include_directories(slicer_core PUBLIC include PRIVATE src)
+target_compile_options(slicer_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+# libslic3r keeps these private, but its headers need them.
+target_link_libraries(slicer_core PRIVATE libslic3r boost_libs cereal::cereal TBB::tbb)
+
+add_executable(slicer-cli tools/slicer-cli.cpp)
+target_link_libraries(slicer-cli PRIVATE slicer_core)
+
+if (SLICER_PLATFORM STREQUAL "macosx")
+    enable_testing()
+    add_subdirectory(tests)
+endif ()

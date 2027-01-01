@@ -1,0 +1,378 @@
+// Engine set-up and presets.
+#include "engine.hpp"
+
+#include <libslic3r_version.h>
+#include <libslic3r/Model.hpp>
+#include <libslic3r/Utils.hpp>
+
+#include <boost/filesystem/operations.hpp>
+#include <boost/nowide/fstream.hpp>
+
+#include <algorithm>
+#include <memory>
+
+using namespace Slic3r;
+namespace fs = boost::filesystem;
+using core::Error;
+using core::guard;
+using core::require;
+using nlohmann::json;
+
+static std::atomic<bool> s_engine_exists{false};
+
+static constexpr const char *DEFAULT_FILAMENT_COLOUR = "#26A69A"; // the desktop app's
+
+static void load_presets(sc_engine &engine)
+{
+    engine.load_errors.clear();
+    engine.presets.load_presets(engine.app_config, ForwardCompatibilitySubstitutionRule::EnableSystemSilent, {}, &engine.load_errors);
+}
+
+static void copy_folder(const fs::path &from, const fs::path &to)
+{
+    fs::create_directories(to);
+    for (const fs::directory_entry &entry : fs::directory_iterator(from)) {
+        const fs::path target = to / entry.path().filename();
+        if (fs::is_directory(entry.path()))
+            copy_folder(entry.path(), target);
+        else
+            fs::copy_file(entry.path(), target);
+    }
+}
+
+// Copies <vendor>.json and <vendor>/ from the resources. An interrupted copy leaves the installed version alone:
+// the engine finds a vendor by its .json file, which is replaced last.
+static void copy_vendor(const sc_engine &engine, const std::string &id)
+{
+    const fs::path source  = engine.resources_dir / "profiles";
+    const fs::path staging = engine.temp_dir / fs::unique_path("vendor-%%%%%%%%");
+    const auto     cleanup = [&staging] {
+        boost::system::error_code ignored;
+        fs::remove_all(staging, ignored);
+    };
+    try {
+        fs::create_directories(staging);
+        fs::copy_file(source / (id + ".json"), staging / (id + ".json"));
+        if (fs::is_directory(source / id))
+            copy_folder(source / id, staging / id);
+
+        fs::remove(engine.system_dir / (id + ".opc")); // the engine's cache of the previous version
+        fs::remove(engine.system_dir / (id + ".json"));
+        fs::remove_all(engine.system_dir / id);
+        if (fs::is_directory(staging / id))
+            fs::rename(staging / id, engine.system_dir / id);
+        fs::rename(staging / (id + ".json"), engine.system_dir / (id + ".json"));
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
+}
+
+static bool is_installed(const sc_engine &engine, const std::string &vendor_id)
+{
+    return fs::exists(engine.system_dir / (vendor_id + ".json"));
+}
+
+// --- Selection -------------------------------------------------------------------------------------------------------
+
+static PresetCollection &collection(sc_engine &engine, sc_preset_kind kind)
+{
+    switch (kind) {
+    case SC_PRESET_PRINTER: return engine.presets.printers;
+    case SC_PRESET_FILAMENT: return engine.presets.filaments;
+    case SC_PRESET_PROCESS: return engine.presets.prints;
+    }
+    throw Error(SC_INVALID_ARGUMENT, "Unknown kind of preset.");
+}
+
+static bool is_usable(const Preset &preset, sc_preset_kind kind)
+{
+    return !preset.is_default && !preset.is_external && (kind != SC_PRESET_PRINTER || preset.printer_technology() == ptFFF);
+}
+
+static Preset &find_preset(sc_engine &engine, sc_preset_kind kind, const std::string &name)
+{
+    Preset *preset = collection(engine, kind).find_preset(name, false, true);
+    if (preset == nullptr || !is_usable(*preset, kind))
+        throw Error(SC_PRESET_ERROR, "There is no preset named \"" + name + "\".");
+    return *preset;
+}
+
+// The engine keeps colours and other lists next to the filament names. They must have the same length.
+static void sync_filament_lists(PresetBundle &presets)
+{
+    const size_t count = presets.filament_presets.size();
+    if (presets.project_config.option<ConfigOptionStrings>("filament_colour")->values.size() != count)
+        presets.set_num_filaments((unsigned int) count, DEFAULT_FILAMENT_COLOUR);
+}
+
+// The engine prefers "installed" filaments and drops others from the selection when presets are loaded again.
+static void install_filament(sc_engine &engine, Preset &filament)
+{
+    filament.is_visible = true;
+    engine.app_config.set(AppConfig::SECTION_FILAMENTS, filament.name, "true");
+}
+
+static void select_printer(sc_engine &engine, const std::string &name)
+{
+    PresetBundle &presets = engine.presets;
+    Preset       &printer = find_preset(engine, SC_PRESET_PRINTER, name);
+
+    // Choosing a printer installs it together with its usual filaments.
+    if (printer.vendor != nullptr)
+        engine.app_config.set_variant(printer.vendor->id, printer.config.opt_string("printer_model"),
+                                      printer.config.opt_string("printer_variant"), true);
+    printer.is_visible = true;
+    if (const VendorProfile::PrinterModel *model = PresetUtils::system_printer_model(printer))
+        for (const std::string &material : model->default_materials)
+            if (Preset *filament = presets.filaments.find_preset(material, false, true))
+                install_filament(engine, *filament);
+
+    const bool first_printer = presets.printers.get_edited_preset().is_default;
+    presets.printers.select_preset_by_name(name, true);
+
+    Preset &selected = presets.printers.get_edited_preset();
+    presets.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(selected.get_default_bed_type(&presets)));
+
+    // Start with the presets the printer's vendor recommends. Later the engine looks for the closest match itself.
+    const std::string process = selected.config.opt_string("default_print_profile");
+    if (first_printer && presets.prints.find_preset(process, false, true) != nullptr)
+        presets.prints.select_preset_by_name(process, true);
+    const std::vector<std::string> filaments = selected.config.option<ConfigOptionStrings>("default_filament_profile")->values;
+    if (first_printer && !filaments.empty() && presets.filaments.find_preset(filaments.front(), false, true) != nullptr) {
+        presets.filaments.select_preset_by_name(filaments.front(), true);
+        presets.filament_presets.assign(1, filaments.front());
+    }
+
+    presets.update_multi_material_filament_presets();
+    presets.update_compatible(PresetSelectCompatibleType::Always);
+    sync_filament_lists(presets);
+}
+
+static void require_compatible(const Preset &preset, const PresetBundle &presets)
+{
+    if (!preset.is_compatible)
+        throw Error(SC_PRESET_ERROR, "\"" + preset.name + "\" does not fit the printer \"" +
+                                         presets.printers.get_edited_preset().name + "\".");
+}
+
+static void select_filament(sc_engine &engine, int32_t slot, const std::string &name)
+{
+    PresetBundle &presets = engine.presets;
+    const size_t  count   = presets.filament_presets.size();
+    if (slot < 0 || (size_t) slot > count || slot >= (int32_t) MAXIMUM_EXTRUDER_NUMBER)
+        throw Error(SC_INVALID_ARGUMENT, "There is no filament slot " + std::to_string(slot) + ".");
+
+    Preset &filament = find_preset(engine, SC_PRESET_FILAMENT, name);
+    require_compatible(filament, presets);
+    install_filament(engine, filament);
+
+    if ((size_t) slot == count)
+        presets.set_num_filaments((unsigned int) count + 1, DEFAULT_FILAMENT_COLOUR);
+    presets.set_filament_preset(slot, name);
+    if (slot == 0)
+        presets.filaments.select_preset_by_name(name, true); // a single filament is read from the edited preset
+    presets.update_compatible(PresetSelectCompatibleType::Never);
+}
+
+static void select_process(sc_engine &engine, const std::string &name)
+{
+    require_compatible(find_preset(engine, SC_PRESET_PROCESS, name), engine.presets);
+    engine.presets.prints.select_preset_by_name(name, true);
+    engine.presets.update_compatible(PresetSelectCompatibleType::Never, PresetSelectCompatibleType::OnlyIfWasCompatible);
+}
+
+static void require_printer(const sc_engine &engine)
+{
+    if (engine.presets.printers.get_edited_preset().is_default)
+        throw Error(SC_PRESET_ERROR, "No printer is selected.");
+}
+
+DynamicPrintConfig core::slicing_config(sc_engine &engine)
+{
+    require_printer(engine);
+    PresetBundle &presets = engine.presets;
+    if (presets.get_printer_extruder_count() > 1) {
+        std::vector<int> maps        = presets.project_config.option<ConfigOptionInts>("filament_map")->values;
+        std::vector<int> volume_maps = presets.get_default_nozzle_volume_types_for_filaments(maps);
+        return presets.full_config(false, maps, volume_maps);
+    }
+    return presets.full_config(false);
+}
+
+// --- Contract --------------------------------------------------------------------------------------------------------
+
+int32_t sc_contract_version(void)
+{
+    return SC_CONTRACT_VERSION;
+}
+
+const char *sc_engine_version(void)
+{
+    return SoftFever_VERSION;
+}
+
+sc_status sc_engine_create(const sc_engine_options *options, sc_engine **engine, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, options, engine);
+        require(__func__, options->resources_dir, options->data_dir, options->temp_dir);
+        if (!fs::is_directory(fs::path(options->resources_dir) / "profiles"))
+            throw Error(SC_FILE_ERROR, std::string("There are no printer profiles in ") + options->resources_dir);
+        if (s_engine_exists.exchange(true))
+            throw Error(SC_BUSY, "Another engine exists already.");
+
+        try {
+            fs::create_directories(options->data_dir);
+            fs::create_directories(options->temp_dir);
+            set_logging_level(1); // errors only
+            set_resources_dir(options->resources_dir);
+            set_var_dir((fs::path(options->resources_dir) / "images").string());
+            set_local_dir((fs::path(options->resources_dir) / "i18n").string());
+            set_data_dir(options->data_dir);
+            set_temporary_dir(options->temp_dir);
+
+            auto created           = std::make_unique<sc_engine>();
+            created->resources_dir = options->resources_dir;
+            created->system_dir    = fs::path(options->data_dir) / PRESET_SYSTEM_DIR;
+            created->temp_dir      = options->temp_dir;
+            created->presets.setup_directories();
+            load_presets(*created);
+            *engine = created.release();
+        } catch (...) {
+            s_engine_exists = false;
+            throw;
+        }
+    });
+}
+
+void sc_engine_destroy(sc_engine *engine)
+{
+    if (engine == nullptr)
+        return;
+    delete engine;
+    s_engine_exists = false;
+}
+
+sc_status sc_vendors_json(sc_engine *engine, char **out, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, out);
+        json vendors = json::array();
+        for (const fs::directory_entry &entry : fs::directory_iterator(engine->resources_dir / "profiles")) {
+            if (entry.path().extension() != ".json")
+                continue;
+            boost::nowide::ifstream file(entry.path().string());
+            const json              profile = json::parse(file, nullptr, false);
+            // The folder also holds the filament library and other lists, which have no printers.
+            if (!profile.is_object() || profile.value("machine_model_list", json::array()).empty())
+                continue;
+            const std::string id        = entry.path().stem().string();
+            const bool        installed = is_installed(*engine, id);
+            json              vendor    = {{"id", id}, {"name", profile.value("name", id)}, {"installed", installed}};
+            if (installed && engine->presets.vendors.count(id) == 0)
+                vendor["error"] = engine->load_errors.empty() ? "These presets could not be read." : engine->load_errors;
+            vendors.push_back(std::move(vendor));
+        }
+        std::sort(vendors.begin(), vendors.end(), [](const json &a, const json &b) { return a["id"] < b["id"]; });
+        *out = core::to_c_json(vendors);
+    });
+}
+
+sc_status sc_vendor_install(sc_engine *engine, const char *vendor_id, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, vendor_id);
+        const std::string id = vendor_id;
+        if (id.empty() || id.find('/') != std::string::npos || !fs::exists(engine->resources_dir / "profiles" / (id + ".json")))
+            throw Error(SC_PRESET_ERROR, "There are no presets for the vendor \"" + id + "\".");
+
+        // Other vendors' filaments inherit from the shared library.
+        const std::string library = PresetBundle::ORCA_FILAMENT_LIBRARY;
+        if (id != library && !is_installed(*engine, library))
+            copy_vendor(*engine, library);
+        copy_vendor(*engine, id);
+
+        // Loading resets the selection, so take the names along.
+        engine->presets.export_selections(engine->app_config);
+        load_presets(*engine);
+        if (engine->presets.vendors.count(id) == 0)
+            throw Error(SC_PRESET_ERROR, engine->load_errors.empty() ? "These presets could not be read." : engine->load_errors);
+    });
+}
+
+sc_status sc_presets_json(sc_engine *engine, sc_preset_kind kind, char **out, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, out);
+        const PresetCollection         &presets  = collection(*engine, kind);
+        const std::vector<std::string> &slots    = engine->presets.filament_presets;
+        const std::string               selected = presets.get_selected_preset_name();
+        json                            list     = json::array();
+        for (const Preset &preset : presets.get_presets()) {
+            if (!is_usable(preset, kind))
+                continue;
+            json item = {{"name", preset.name}, {"system", preset.is_system}, {"compatible", preset.is_compatible}};
+            item["vendor"]   = preset.vendor ? json(preset.vendor->id) : json(nullptr);
+            item["selected"] = kind == SC_PRESET_FILAMENT ? std::find(slots.begin(), slots.end(), preset.name) != slots.end() :
+                                                            preset.name == selected;
+            if (kind == SC_PRESET_PRINTER) {
+                item["compatible"] = true;
+                item["model"]      = preset.config.opt_string("printer_model");
+                item["nozzle"]     = preset.config.opt_string("printer_variant");
+            }
+            list.push_back(std::move(item));
+        }
+        *out = core::to_c_json(list);
+    });
+}
+
+sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, name);
+        if (kind != SC_PRESET_FILAMENT && slot != 0)
+            throw Error(SC_INVALID_ARGUMENT, "Only filaments have slots.");
+        if (kind != SC_PRESET_PRINTER)
+            require_printer(*engine);
+        switch (kind) {
+        case SC_PRESET_PRINTER: return select_printer(*engine, name);
+        case SC_PRESET_FILAMENT: return select_filament(*engine, slot, name);
+        case SC_PRESET_PROCESS: return select_process(*engine, name);
+        }
+        throw Error(SC_INVALID_ARGUMENT, "Unknown kind of preset.");
+    });
+}
+
+sc_status sc_selection_json(sc_engine *engine, char **out, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, out);
+        require_printer(*engine);
+        const PresetBundle &presets = engine->presets;
+        *out = core::to_c_json({{"printer", presets.printers.get_selected_preset_name()},
+                                {"process", presets.prints.get_selected_preset_name()},
+                                {"filaments", presets.filament_presets}});
+    });
+}
+
+sc_status sc_plate_json(sc_engine *engine, char **out, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, out);
+        require_printer(*engine);
+        const DynamicPrintConfig &printer = engine->presets.printers.get_edited_preset().config;
+        const auto                points  = [&printer](const char *key) {
+            json list = json::array();
+            if (const auto *option = printer.option<ConfigOptionPoints>(key))
+                for (const Vec2d &point : option->values)
+                    list.push_back({point.x(), point.y()});
+            return list;
+        };
+        json exclude = points("bed_exclude_area");
+        if (exclude.size() < 3)
+            exclude = json::array(); // "0x0" means none
+        *out = core::to_c_json({{"shape", points("printable_area")}, {"exclude", exclude}, {"height", printer.opt_float("printable_height")}});
+    });
+}

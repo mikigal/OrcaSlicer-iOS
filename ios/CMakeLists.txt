@@ -88,3 +88,7 @@ target_sources(libslic3r PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/compat/nanosvg.cpp
     ${REPO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp # used by FlushVolCalc.cpp
 )
+
+# --- Our core --------------------------------------------------------------------------------------------------------
+
+add_subdirectory(Core)

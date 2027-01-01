@@ -1,0 +1,89 @@
+#pragma once
+
+#include <slicer_core.h>
+
+#include <nlohmann/json.hpp>
+
+#include <boost/filesystem/path.hpp>
+
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+static constexpr const char *X1C      = "Bambu Lab X1 Carbon 0.4 nozzle";
+static constexpr const char *X1C_PLA  = "Bambu PLA Basic @BBL X1C";
+static constexpr const char *X1C_PETG = "Bambu PETG Basic @BBL X1C";
+
+std::string model(const std::string &name); // from upstream's tests/data
+
+// Keeps the description of the last failure, and releases it.
+struct ErrorInfo
+{
+    sc_error raw = {};
+    ~ErrorInfo() { sc_error_clear(&raw); }
+    sc_error *out()
+    {
+        sc_error_clear(&raw);
+        return &raw;
+    }
+    std::string message() const { return raw.message ? raw.message : ""; }
+};
+
+// An empty folder that disappears with the object.
+struct TempFolder
+{
+    TempFolder();
+    ~TempFolder();
+    boost::filesystem::path path;
+};
+
+// An engine with Bambu Lab's presets installed. Installing takes a while, so the files are prepared once per run.
+struct Engine
+{
+    explicit Engine(const char *printer = X1C);
+    ~Engine();
+
+    nlohmann::json json(const std::function<sc_status(char **, sc_error *)> &call);
+    nlohmann::json selection();
+    sc_status      select(sc_preset_kind kind, const char *name, int32_t slot = 0);
+
+    TempFolder folder;
+    sc_engine *handle = nullptr;
+    ErrorInfo  error;
+};
+
+struct Project
+{
+    explicit Project(Engine &engine, const std::vector<std::string> &files = {});
+    ~Project() { sc_project_destroy(handle); }
+
+    sc_status      add(const std::string &path);
+    nlohmann::json objects();
+
+    Engine     &engine;
+    sc_project *handle = nullptr;
+};
+
+// Starts a slice and records what the callbacks say.
+struct Slice
+{
+    explicit Slice(Project &project);
+    ~Slice();
+
+    sc_status      wait(); // takes the result
+    nlohmann::json summary();
+    std::string    gcode();
+    sc_preview     preview();
+
+    Engine                                      &engine;
+    sc_status                                    started;
+    sc_job                                      *job    = nullptr;
+    sc_result                                   *result = nullptr;
+    std::mutex                                   mutex;
+    std::vector<std::pair<int32_t, std::string>> progress;
+    std::vector<sc_status>                       finished;
+    std::function<void(int32_t)>                 on_progress;
+};
+
+std::string read_file(const boost::filesystem::path &path);
