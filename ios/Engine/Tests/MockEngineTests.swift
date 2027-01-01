@@ -1,0 +1,226 @@
+import CSlicerCore
+import Foundation
+import Testing
+@testable import SlicerEngine
+
+struct MockEngineTests {
+    private func model(_ name: String) throws -> URL {
+        try #require(MockFixtures.modelURL(name))
+    }
+
+    private func kind(of error: any Error) -> EngineError.Kind? { (error as? EngineError)?.kind }
+
+    // MARK: Presets
+
+    @Test func startsWithInstalledVendorsAndASelection() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        #expect(engine.contractVersion == SC_CONTRACT_VERSION)
+        #expect(engine.engineVersion == "2.5.5")
+        #expect(try await engine.vendors().filter(\.installed).map(\.id) == ["BBL"])
+        let selection = try await engine.selection()
+        #expect(selection.printer == "Bambu Lab X1 Carbon 0.4 nozzle")
+        let printers = try await engine.presets(.printer)
+        #expect(printers.filter(\.selected).map(\.name) == [selection.printer])
+        #expect(!printers.contains { $0.vendor == "Prusa" })
+    }
+
+    @Test func installingAVendorAddsItsPresets() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        try await engine.installVendor(id: "Prusa")
+        #expect(try await engine.presets(.printer).contains { $0.name == "Prusa MK4 0.4 nozzle" })
+        await #expect { try await engine.installVendor(id: "Nobody") } throws: { kind(of: $0) == .invalidArgument }
+    }
+
+    @Test func choosingAPrinterReplacesWhatDoesNotFit() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab A1 mini 0.4 nozzle")
+        let selection = try await engine.selection()
+        #expect(selection.process == "0.20mm Standard @BBL A1M")
+        #expect(selection.filaments == ["Bambu PLA Basic @BBL A1M"])
+        #expect(try await engine.plate().height == 180)
+        let processes = try await engine.presets(.process)
+        #expect(processes.filter(\.compatible).allSatisfy { $0.name.hasSuffix("@BBL A1M") })
+    }
+
+    @Test func filamentSlotsCanBeAddedButNotSkipped() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        try await engine.selectPreset(.filament, slot: 1, name: "Bambu PETG HF @BBL X1C")
+        #expect(try await engine.selection().filaments.count == 2)
+        await #expect { try await engine.selectPreset(.filament, slot: 5, name: "Bambu PETG HF @BBL X1C") }
+            throws: { kind(of: $0) == .invalidArgument }
+        await #expect { try await engine.selectPreset(.filament, slot: 0, name: "Bambu PLA Basic @BBL A1M") }
+            throws: { kind(of: $0) == .presetError }
+    }
+
+    // MARK: Projects
+
+    @Test func modelsLandTogetherInTheMiddleOfThePlate() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        try await engine.addFile(model("plate-40x30x4mm.obj"), to: project)
+        try await engine.addFile(model("cylinder-ascii.stl"), to: project)
+        let objects = try await engine.objects(in: project)
+        #expect(objects.map(\.name) == ["cube-20mm", "plate-40x30x4mm", "cylinder-ascii"])
+        #expect(objects[0].triangles == 12 && objects[0].size == [20, 20, 20])
+        #expect(objects[1].size == [40, 30, 4])
+
+        var lo = SIMD2(Float.infinity, .infinity), hi = SIMD2(-Float.infinity, -.infinity)
+        for object in objects {
+            let mesh = try await engine.mesh(of: object.id, in: project)
+            #expect(mesh.triangleCount == object.triangles)
+            #expect(mesh.indices.allSatisfy { Int($0) < mesh.vertexCount })
+            for i in stride(from: 0, to: mesh.positions.count, by: 3) {
+                lo = pointwiseMin(lo, SIMD2(mesh.positions[i], mesh.positions[i + 1]))
+                hi = pointwiseMax(hi, SIMD2(mesh.positions[i], mesh.positions[i + 1]))
+            }
+        }
+        // The X1 Carbon plate is 256 x 256 mm.
+        #expect(abs((lo.x + hi.x) / 2 - 128) < 0.01)
+        #expect(abs((lo.y + hi.y) / 2 - 128) < 0.01)
+    }
+
+    @Test func objectsCanBeRemoved() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        let id = try #require(try await engine.objects(in: project).first).id
+        try await engine.removeObject(id, from: project)
+        #expect(try await engine.objects(in: project).isEmpty)
+        await #expect { try await engine.removeObject(id, from: project) } throws: { kind(of: $0) == .invalidArgument }
+    }
+
+    @Test func filesThatCannotBeOpenedSayWhy() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        await #expect { try await engine.addFile(model("damaged.stl"), to: project) } throws: { kind(of: $0) == .fileError }
+        await #expect { try await engine.addFile(URL(filePath: "/nope/part.3mf"), to: project) } throws: { kind(of: $0) == .unsupported }
+        await #expect { try await engine.addFile(URL(filePath: "/nope/part.stl"), to: project) } throws: { kind(of: $0) == .fileError }
+        #expect(try await engine.objects(in: project).isEmpty)
+    }
+
+    // MARK: Slicing
+
+    @Test func sliceReportsProgressAndGivesAConsistentResult() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        let recorder = ProgressRecorder()
+        let result = try await engine.slice(project) { recorder.add($0) }
+        // The result outlives the project.
+        await engine.destroyProject(project)
+
+        let percents = recorder.values.map(\.percent)
+        #expect(percents == percents.sorted())
+        #expect(percents.last == 100)
+
+        let summary = result.summary
+        #expect(summary.layers == 100)
+        #expect(summary.time > 60)
+        #expect(summary.filename.hasPrefix("cube-20mm_PLA_") && summary.filename.hasSuffix(".gcode"))
+        let filament = try #require(summary.filaments.first)
+        #expect(filament.length > 500 && filament.weight > 1 && filament.weight < 20)
+
+        let preview = try result.preview()
+        #expect(preview.layers.count == 100)
+        var next: UInt32 = 0
+        for (i, layer) in preview.layers.enumerated() {
+            #expect(layer.first_move == next)
+            next += layer.move_count
+            #expect(abs(layer.z - Float(i + 1) * 0.2) < 0.001)
+        }
+        #expect(Int(next) == preview.moves.count)
+        #expect(abs(Double(preview.layers.reduce(0) { $0 + $1.time }) - summary.time) < 1)
+
+        let roles = Set(preview.moves.map(\.role))
+        for role: PreviewRole in [.outerWall, .innerWall, .sparseInfill, .solidInfill, .topSurface, .bottomSurface, .skirt] {
+            #expect(roles.contains(role.rawValue))
+        }
+        // Extrusions stay inside the cube, apart from the skirt; the cube sits at 118...138.
+        #expect(preview.moves.allSatisfy { m in
+            m.role == PreviewRole.skirt.rawValue || m.move != PreviewMoveType.extrude.rawValue
+                || (m.x >= 118 && m.x <= 138 && m.y >= 118 && m.y <= 138)
+        })
+        #expect(preview.moves(inLayer: 99).allSatisfy { $0.layer == 99 })
+    }
+
+    @Test func exportWritesCompleteGCode() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        let result = try await engine.slice(project) { _ in }
+        let url = FileManager.default.temporaryDirectory.appending(path: "mock-\(UUID().uuidString).gcode")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "old".write(to: url, atomically: true, encoding: .utf8)
+        try result.exportGCode(to: url)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.hasPrefix("; generated by MockEngine"))
+        #expect(text.contains("printer: Bambu Lab X1 Carbon"))
+        #expect(text.components(separatedBy: ";LAYER_CHANGE").count == 101)
+        #expect(text.hasSuffix("; end of print\n"))
+        #expect { try result.exportGCode(to: URL(filePath: "/nope/out.gcode")) } throws: { kind(of: $0) == .fileError }
+    }
+
+    @Test func cancellingTheTaskCancelsTheSlice() async throws {
+        let engine = try MockEngine(behavior: MockBehavior(stepDelay: .milliseconds(200)))
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        let task = Task { try await engine.slice(project) { _ in } }
+        try await Task.sleep(for: .milliseconds(300))
+        task.cancel()
+        let outcome = await task.result
+        #expect { try outcome.get() } throws: { kind(of: $0) == .canceled }
+        // The engine is free again afterwards.
+        #expect(try await engine.slice(project) { _ in }.summary.layers == 100)
+    }
+
+    @Test func onlyOneSliceRunsAtATime() async throws {
+        let engine = try MockEngine(behavior: MockBehavior(stepDelay: .milliseconds(100)))
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        let first = Task { try await engine.slice(project) { _ in } }
+        try await Task.sleep(for: .milliseconds(150))
+        await #expect { _ = try await engine.slice(project) { _ in } } throws: { kind(of: $0) == .busy }
+        // Presets and projects can change while the job runs.
+        try await engine.selectPreset(.process, slot: 0, name: "0.28mm Extra Draft @BBL X1C")
+        #expect(try await first.value.summary.layers == 100)
+    }
+
+    @Test func settingsThatCannotPrintAreReported() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        let project = try await engine.createProject()
+        await #expect { _ = try await engine.slice(project) { _ in } } throws: { kind(of: $0) == .validationError }
+        try await engine.addFile(model("tower-20x20x200mm.stl"), to: project)
+        #expect(try await engine.slice(project) { _ in }.summary.layers == 1000)
+        try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab A1 mini 0.4 nozzle")
+        await #expect { _ = try await engine.slice(project) { _ in } } throws: {
+            ($0 as? EngineError)?.settingKey == "printable_height"
+        }
+    }
+
+    @Test func injectedFailuresReachTheCaller() async throws {
+        let failure = EngineError(.slicingError, "Injected")
+        let engine = try MockEngine(behavior: MockBehavior(stepDelay: .zero, sliceFailure: failure))
+        let project = try await engine.createProject()
+        try await engine.addFile(model("cube-20mm.stl"), to: project)
+        await #expect { _ = try await engine.slice(project) { _ in } } throws: { $0 as? EngineError == failure }
+    }
+
+    @Test func printTimesReadLikeUpstream() {
+        #expect(MockEngine.printTime(12.4) == "12s")
+        #expect(MockEngine.printTime(1234) == "20m34s")
+        #expect(MockEngine.printTime(3912) == "1h5m12s")
+    }
+}
+
+/// Collects progress from whichever thread calls it.
+private final class ProgressRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [SliceProgress] = []
+
+    func add(_ progress: SliceProgress) {
+        lock.withLock { recorded.append(progress) }
+    }
+
+    var values: [SliceProgress] { lock.withLock { recorded } }
+}

@@ -1,0 +1,409 @@
+import CSlicerCore
+import Foundation
+
+/// How MockEngine behaves, so tests and previews can exercise slow, failing or instant slices.
+public struct MockBehavior: Sendable {
+    /// Pause between progress steps while slicing.
+    public var stepDelay: Duration
+    /// When set, slicing fails with this error halfway through.
+    public var sliceFailure: EngineError?
+
+    public init(stepDelay: Duration = .milliseconds(150), sliceFailure: EngineError? = nil) {
+        self.stepDelay = stepDelay
+        self.sliceFailure = sliceFailure
+    }
+
+    public static let instant = MockBehavior(stepDelay: .zero)
+}
+
+/// Sample models and presets bundled with the engine framework for MockEngine, tests and debug builds.
+public enum MockFixtures {
+    public static func url(_ name: String) -> URL? {
+        Bundle(for: BundleToken.self).url(forResource: "Fixtures", withExtension: nil)?.appending(path: name)
+    }
+
+    public static func modelURL(_ name: String) -> URL? {
+        url("Models/\(name)")
+    }
+
+    private final class BundleToken {}
+}
+
+/// `SlicerEngine` without the core. It follows the rules of slicer_core.h and builds the same JSON documents the
+/// core returns, which then go through the same decoding as the live engine's.
+public actor MockEngine: SlicerEngine {
+    public nonisolated let contractVersion: Int32 = SC_CONTRACT_VERSION
+    public nonisolated let engineVersion: String
+
+    private let behavior: MockBehavior
+    private let fixture: PresetFixture
+    private var installedVendors: Set<String>
+    private var selected: PresetFixture.Selection
+    private var projects: [ProjectID: [MockObject]] = [:]
+    private var nextProjectID: UInt64 = 1
+    private var nextObjectID: ObjectID = 1
+    private var isSlicing = false
+
+    public init(behavior: MockBehavior = MockBehavior()) throws(EngineError) {
+        guard let url = MockFixtures.url("mock-presets.json"), let data = try? Data(contentsOf: url) else {
+            throw EngineError(.fileError, "The mock presets are missing from the app bundle.")
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            fixture = try decoder.decode(PresetFixture.self, from: data)
+        } catch {
+            throw EngineError(.presetError, "The mock presets are damaged: \(error)")
+        }
+        self.behavior = behavior
+        engineVersion = fixture.engineVersion
+        installedVendors = Set(fixture.vendors.filter(\.installed).map(\.id))
+        selected = fixture.selection
+    }
+
+    // MARK: Presets
+
+    public func vendors() throws(EngineError) -> [Vendor] {
+        try ContractJSON.decode([Vendor].self, from: vendorsJSON(), function: "sc_vendors_json")
+    }
+
+    public func installVendor(id: String) throws(EngineError) {
+        guard fixture.vendors.contains(where: { $0.id == id }) else {
+            throw EngineError(.invalidArgument, "There is no vendor with the ID \(id).")
+        }
+        installedVendors.insert(id)
+    }
+
+    public func presets(_ kind: PresetKind) throws(EngineError) -> [Preset] {
+        try ContractJSON.decode([Preset].self, from: presetsJSON(kind), function: "sc_presets_json")
+    }
+
+    public func selectPreset(_ kind: PresetKind, slot: Int, name: String) throws(EngineError) {
+        switch kind {
+        case .printer:
+            guard slot == 0 else { throw EngineError(.invalidArgument, "Printers use slot 0.") }
+            guard let printer = available(fixture.printers).first(where: { $0.name == name }) else {
+                throw EngineError(.presetError, "There is no printer preset named \(name).")
+            }
+            selected.printer = printer.name
+            // Replace what does not fit the new printer, as the contract describes.
+            if !fits(selected.process, in: fixture.processes) {
+                selected.process = available(fixture.processes).first { $0.fits(printer.name) }?.name ?? selected.process
+            }
+            for i in selected.filaments.indices where !fits(selected.filaments[i], in: fixture.filaments) {
+                selected.filaments[i] = available(fixture.filaments).first { $0.fits(printer.name) }?.name ?? selected.filaments[i]
+            }
+        case .process:
+            guard slot == 0 else { throw EngineError(.invalidArgument, "Processes use slot 0.") }
+            try checkCompatible(name, in: fixture.processes, kind: "process")
+            selected.process = name
+        case .filament:
+            guard (0...selected.filaments.count).contains(slot) else {
+                throw EngineError(.invalidArgument, "Filament slot \(slot) does not exist.")
+            }
+            try checkCompatible(name, in: fixture.filaments, kind: "filament")
+            if slot == selected.filaments.count {
+                selected.filaments.append(name)
+            } else {
+                selected.filaments[slot] = name
+            }
+        }
+    }
+
+    public func selection() throws(EngineError) -> PresetSelection {
+        try ContractJSON.decode(PresetSelection.self, from: selectionJSON(), function: "sc_selection_json")
+    }
+
+    public func plate() throws(EngineError) -> BuildPlate {
+        try ContractJSON.decode(BuildPlate.self, from: plateJSON(), function: "sc_plate_json")
+    }
+
+    // MARK: Projects
+
+    public func createProject() throws(EngineError) -> ProjectID {
+        let id = ProjectID(rawValue: nextProjectID)
+        nextProjectID += 1
+        projects[id] = []
+        return id
+    }
+
+    public func destroyProject(_ project: ProjectID) {
+        projects[project] = nil
+    }
+
+    public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        let mesh = try MeshFileReader.read(url)
+        let object = MockObject(id: nextObjectID, name: url.deletingPathExtension().lastPathComponent, mesh: mesh)
+        nextObjectID += 1
+        projects[project, default: []].append(object)
+    }
+
+    public func objects(in project: ProjectID) throws(EngineError) -> [ModelObject] {
+        let list: [[String: Any]] = try objectsOf(project).map {
+            ["id": $0.id, "name": $0.name, "instances": 1, "triangles": $0.indices.count / 3,
+             "size": [Double($0.size.x), Double($0.size.y), Double($0.size.z)]]
+        }
+        return try ContractJSON.decode([ModelObject].self, from: ContractJSON.encode(list), function: "sc_project_objects_json")
+    }
+
+    public func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError) {
+        var list = try objectsOf(project)
+        guard let index = list.firstIndex(where: { $0.id == object }) else {
+            throw EngineError(.invalidArgument, "The project has no object with the ID \(object).")
+        }
+        list.remove(at: index)
+        projects[project] = list
+    }
+
+    public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+        let list = try objectsOf(project)
+        guard let target = list.first(where: { $0.id == object }) else {
+            throw EngineError(.invalidArgument, "The project has no object with the ID \(object).")
+        }
+        let offset = try arrange(list)[object] ?? .zero
+        var positions: [Float] = []
+        positions.reserveCapacity(target.positions.count * 3)
+        for p in target.positions {
+            positions += [p.x + offset.x, p.y + offset.y, p.z]
+        }
+        return ObjectMesh(positions: positions, indices: target.indices)
+    }
+
+    // MARK: Slicing
+
+    public func slice(_ project: ProjectID, progress: @escaping @Sendable (SliceProgress) -> Void) async throws(EngineError)
+        -> any SliceResult {
+        guard !isSlicing else { throw EngineError(.busy, "Another slice is running.") }
+        // Copy everything the job needs, so the project and the selection can change meanwhile.
+        let objects = try objectsOf(project)
+        let plate = try plate()
+        let selection = selected
+        let layerHeight = fixture.processes.first { $0.name == selection.process }?.layerHeight ?? 0.2
+
+        isSlicing = true
+        defer { isSlicing = false }
+
+        let offsets = try arrange(objects)
+        let boxes = objects.map { object in
+            let o = offsets[object.id] ?? .zero
+            return MockToolpaths.Box(minX: o.x, minY: o.y, sizeX: object.size.x, sizeY: object.size.y, height: object.size.z)
+        }
+        try validate(boxes, on: plate)
+
+        let stages = ["Slicing mesh", "Generating walls", "Generating infill", "Generating support material",
+                      "Generating skirt and brim", "Generating G-code"]
+        for (index, stage) in stages.enumerated() {
+            progress(SliceProgress(percent: index * 100 / stages.count, stage: stage))
+            try await pause()
+            if index == stages.count / 2, let failure = behavior.sliceFailure { throw failure }
+        }
+
+        let paths = MockToolpaths.generate(boxes: boxes, settings: .init(layerHeight: Float(layerHeight)))
+        let filament = selection.filaments.first ?? ""
+        let summary: [String: Any] = [
+            "time": paths.totalTime,
+            "layers": paths.layers.count,
+            "filaments": [["slot": 0, "length": paths.filamentLength, "weight": paths.extrudedVolume * 1.24 / 1000]],
+            "warnings": [] as [Any],
+            "filename": "\(objects[0].name)_\(Self.filamentType(filament))_\(Self.printTime(paths.totalTime)).gcode",
+        ]
+        let result = MockSliceResult(
+            summary: try ContractJSON.decode(SliceSummary.self, from: ContractJSON.encode(summary), function: "sc_result_summary_json"),
+            moves: paths.moves, layers: paths.layers,
+            header: ["generated by MockEngine, not for printing", "printer: \(selection.printer)",
+                     "process: \(selection.process)", "filament: \(filament)"])
+        progress(SliceProgress(percent: 100, stage: "Done"))
+        return result
+    }
+
+    private func pause() async throws(EngineError) {
+        do {
+            if behavior.stepDelay > .zero {
+                try await Task.sleep(for: behavior.stepDelay)
+            } else {
+                try Task.checkCancellation()
+            }
+        } catch {
+            throw EngineError(.canceled, "Slicing was canceled.")
+        }
+    }
+
+    private func validate(_ boxes: [MockToolpaths.Box], on plate: BuildPlate) throws(EngineError) {
+        guard !boxes.isEmpty else {
+            throw EngineError(.validationError, "There is nothing to slice. Add a model to the plate first.")
+        }
+        if boxes.contains(where: { Double($0.height) > plate.height }) {
+            throw EngineError(.validationError, "An object is taller than the printer can print.", settingKey: "printable_height")
+        }
+        let (lo, hi) = plate.bounds
+        if boxes.contains(where: { Double($0.minX) < lo.x || Double($0.minY) < lo.y
+                || Double($0.minX + $0.sizeX) > hi.x || Double($0.minY + $0.sizeY) > hi.y }) {
+            throw EngineError(.validationError, "An object is outside the plate.", settingKey: "printable_area")
+        }
+    }
+
+    // MARK: Contract JSON
+
+    private func vendorsJSON() -> String {
+        ContractJSON.encode(fixture.vendors.map { ["id": $0.id, "name": $0.name, "installed": installedVendors.contains($0.id)] })
+    }
+
+    private func presetsJSON(_ kind: PresetKind) -> String {
+        let list: [[String: Any]]
+        switch kind {
+        case .printer:
+            list = available(fixture.printers).map {
+                ["name": $0.name, "vendor": $0.vendor, "system": true, "compatible": true,
+                 "selected": $0.name == selected.printer, "model": $0.model, "nozzle": $0.nozzle]
+            }
+        case .filament:
+            list = available(fixture.filaments).map {
+                ["name": $0.name, "vendor": $0.vendor, "system": true, "compatible": $0.fits(selected.printer),
+                 "selected": selected.filaments.contains($0.name)]
+            }
+        case .process:
+            list = available(fixture.processes).map {
+                ["name": $0.name, "vendor": $0.vendor, "system": true, "compatible": $0.fits(selected.printer),
+                 "selected": $0.name == selected.process]
+            }
+        }
+        return ContractJSON.encode(list)
+    }
+
+    private func selectionJSON() -> String {
+        ContractJSON.encode(["printer": selected.printer, "process": selected.process, "filaments": selected.filaments])
+    }
+
+    private func plateJSON() throws(EngineError) -> String {
+        guard let plate = fixture.printers.first(where: { $0.name == selected.printer })?.plate else {
+            throw EngineError(.internalError, "The selected printer has no plate.")
+        }
+        return ContractJSON.encode(["shape": plate.shape, "exclude": plate.exclude, "height": plate.height])
+    }
+
+    // MARK: Helpers
+
+    /// Presets of installed vendors, plus library presets whose vendor is not listed (like OrcaFilamentLibrary).
+    private func available<P: FixturePreset>(_ presets: [P]) -> [P] {
+        let listed = Set(fixture.vendors.map(\.id))
+        return presets.filter { installedVendors.contains($0.vendor) || !listed.contains($0.vendor) }
+    }
+
+    private func fits<P: FixturePreset>(_ name: String, in presets: [P]) -> Bool {
+        available(presets).contains { $0.name == name && $0.fits(selected.printer) }
+    }
+
+    private func checkCompatible<P: FixturePreset>(_ name: String, in presets: [P], kind: String) throws(EngineError) {
+        guard let preset = available(presets).first(where: { $0.name == name }) else {
+            throw EngineError(.presetError, "There is no \(kind) preset named \(name).")
+        }
+        guard preset.fits(selected.printer) else {
+            throw EngineError(.presetError, "\(name) does not fit \(selected.printer).")
+        }
+    }
+
+    private func objectsOf(_ project: ProjectID) throws(EngineError) -> [MockObject] {
+        guard let list = projects[project] else {
+            throw EngineError(.invalidArgument, "The project does not exist.")
+        }
+        return list
+    }
+
+    /// Lower-left corner of each object: all objects in a row, 10 mm apart, centred on the plate.
+    private func arrange(_ objects: [MockObject]) throws(EngineError) -> [ObjectID: SIMD2<Float>] {
+        let (lo, hi) = try plate().bounds
+        let center = SIMD2(Float(lo.x + hi.x) / 2, Float(lo.y + hi.y) / 2)
+        let gap: Float = 10
+        let total = objects.reduce(0) { $0 + $1.size.x } + gap * Float(max(0, objects.count - 1))
+        var x = center.x - total / 2
+        var offsets: [ObjectID: SIMD2<Float>] = [:]
+        for object in objects {
+            offsets[object.id] = SIMD2(x, center.y - object.size.y / 2)
+            x += object.size.x + gap
+        }
+        return offsets
+    }
+
+    static func filamentType(_ preset: String) -> String {
+        ["PETG", "PLA", "ABS", "ASA", "TPU", "PA", "PC"].first { preset.contains($0) } ?? "PLA"
+    }
+
+    /// Like upstream's file names: "20m34s", "1h5m12s".
+    static func printTime(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded())
+        let h = total / 3600, m = total % 3600 / 60, s = total % 60
+        return h > 0 ? "\(h)h\(m)m\(s)s" : (m > 0 ? "\(m)m\(s)s" : "\(s)s")
+    }
+}
+
+/// An object as read from its file, moved so its lowest corner is at the origin.
+private struct MockObject: Sendable {
+    let id: ObjectID
+    let name: String
+    let positions: [SIMD3<Float>]
+    let indices: [UInt32]
+    let size: SIMD3<Float>
+
+    init(id: ObjectID, name: String, mesh: MeshFileReader.Mesh) {
+        let lo = mesh.positions.reduce(SIMD3(repeating: Float.greatestFiniteMagnitude)) { pointwiseMin($0, $1) }
+        let hi = mesh.positions.reduce(SIMD3(repeating: -Float.greatestFiniteMagnitude)) { pointwiseMax($0, $1) }
+        self.id = id
+        self.name = name
+        positions = mesh.positions.map { $0 - lo }
+        indices = mesh.indices
+        size = hi - lo
+    }
+}
+
+// MARK: Fixture file
+
+private protocol FixturePreset {
+    var name: String { get }
+    var vendor: String { get }
+    func fits(_ printer: String) -> Bool
+}
+
+private struct PresetFixture: Decodable, Sendable {
+    struct VendorEntry: Decodable, Sendable {
+        let id: String
+        let name: String
+        let installed: Bool
+    }
+
+    struct Plate: Decodable, Sendable {
+        let shape: [[Double]]
+        let exclude: [[Double]]
+        let height: Double
+    }
+
+    struct Printer: Decodable, Sendable, FixturePreset {
+        let name: String
+        let vendor: String
+        let model: String
+        let nozzle: String
+        let plate: Plate
+        func fits(_ printer: String) -> Bool { true }
+    }
+
+    struct Dependent: Decodable, Sendable, FixturePreset {
+        let name: String
+        let vendor: String
+        let compatiblePrinters: [String]
+        let layerHeight: Double?
+        func fits(_ printer: String) -> Bool { compatiblePrinters.contains(printer) }
+    }
+
+    struct Selection: Decodable, Sendable {
+        var printer: String
+        var process: String
+        var filaments: [String]
+    }
+
+    let engineVersion: String
+    let vendors: [VendorEntry]
+    let printers: [Printer]
+    let filaments: [Dependent]
+    let processes: [Dependent]
+    let selection: Selection
+}
