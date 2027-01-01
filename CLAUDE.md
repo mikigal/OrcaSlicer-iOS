@@ -1,1 +1,91 @@
-@AGENTS.md
+# CLAUDE.md
+
+Native iOS slicer built on OrcaSlicer's C++ engine, iPhone first, iPad second. This repository is a fork of OrcaSlicer. Our work is in `ios/`; everything else is the upstream release tree, currently v2.5.5.
+
+This file overrides [AGENTS.md](AGENTS.md), which is upstream's guide for the desktop app. Read AGENTS.md only when you work on upstream code. Ignore its pull request workflow and the `commit-push-pr` command.
+
+## Start of every session
+
+1. `git pull --rebase`
+2. Read [ios/docs/PLAN.md](ios/docs/PLAN.md) and both files in `ios/docs/status/`.
+3. Find out which lane you work in, **core** or **app**. It is written in `CLAUDE.local.md`. If that file is missing, ask the developer, create it with one line (`Lane: core` or `Lane: app`), and add it to `.git/info/exclude`.
+
+## Rules from the owner
+
+- Commit as you go, in small commits that each build. Never save up one big commit for the end of a stage.
+- Push to `main` right after every commit. No feature branches and no pull requests.
+- Code, comments, commit messages and documents are always in English, even when the conversation is in Polish. Answer in the language you are addressed in.
+- Never add `Co-Authored-By` or any other AI attribution to commits.
+- Always ask when you have a question or a suggestion. Do not silently choose product behaviour, scope, or anything that is hard to undo.
+
+## Two developers on one branch
+
+Two people work here at the same time, each through Claude Code. Lanes and the folders they own are in PLAN.md, section 4.
+
+- Edit only your lane's folders. If you need something from the other lane, write it under "Messages" in your own status file and tell your developer.
+- The core lane owns `ios/Core/include/slicer_core.h`. One commit changes the contract, its version and `MockEngine` together.
+- Before a push: `git pull --rebase`, then your lane's quick tests. If the push is rejected, pull again and retry.
+- Never force-push, rewrite pushed commits, or use `git add -A`. Stage the files you changed by name.
+- If `main` is broken, fixing it comes before anything else. If the cause is in the other lane, tell your developer.
+- Update your status file when you start and finish a task, in the same commit as the work where possible.
+- Never commit generated files: Xcode projects, built libraries, `layout.json`, downloads.
+
+## Architecture rules
+
+- Swift never includes engine headers. Everything goes through the C contract in `slicer_core.h`.
+- No C++ exception may cross the contract. Report typed errors, and never fail silently.
+- The core has no UI types and must keep building for macOS.
+- Slicing runs on `Slic3r::create_thread` (16 MB stack), never on a GCD queue or Swift task.
+- Every FFF setting must stay reachable on the iPhone. Settings screens are generated from upstream data, not written by hand.
+- Do not save absolute paths: the app's container path can change.
+- Passwords, access codes and API keys go in the Keychain, never in presets, logs or fixtures.
+- Do not copy code from other iOS ports of OrcaSlicer. Reading them for ideas is fine.
+
+## Upstream code
+
+Each edit outside `ios/` can become a conflict at the next upgrade, so avoid them. Try in this order:
+
+1. Configure it from `ios/CMakeLists.txt`.
+2. Put a replacement header in `ios/compat`.
+3. Leave a source file out of the target and supply ours.
+4. Edit upstream: ask first, keep it minimal, mark it `// IOS:`, and list it with the reason in `ios/docs/UPSTREAM_EDITS.md`.
+
+`CLAUDE.md` is the only file outside `ios/` changed so far. To list all changes since the current release:
+
+```bash
+git diff --stat "$(git log -1 --format=%H --grep='^Upstream-release: ')" HEAD -- . ':!ios'
+```
+
+Upgrade only to stable release tags and only with the snapshot procedure in PLAN.md, section 7. Never merge or rebase onto `upstream/main` or a release tag directly. New clones need the remote:
+
+```bash
+git remote add upstream https://github.com/OrcaSlicer/OrcaSlicer.git
+```
+
+```bash
+git remote set-url --push upstream DISABLED
+```
+
+## Build and test
+
+There is no iOS build yet; tasks C0.1 and A0.1 create it. Add each command here in the commit that makes it work, and only after running it.
+
+A change is done when you have run it, not when it compiles:
+
+- Core: host tests on macOS, plus the G-code comparison if slicing, presets or projects are affected.
+- App: unit and UI tests in the simulator. Open the changed screen yourself, take a screenshot and look at it, on a small iPhone too.
+- Printers: the mock servers. Never start, stop or heat a real printer unless its owner asks for it in the conversation and is at the printer.
+- Memory, GPU and background behaviour: only a real device counts. Until then, say it is untested.
+
+Use a simulator created for this project. Do not boot, change or delete other simulators on the machine.
+
+Fix a bug with a test that fails without the fix. Report failures and skipped checks as they are.
+
+## Licence
+
+The project is AGPLv3 and meant for the App Store; the risk and our duties are in PLAN.md, section 8.
+
+- Ask before adding a dependency. Record its licence, and reject anything closed or incompatible with AGPLv3.
+- Never bundle, download or load Bambu Lab's network plugin, and do not work around its authorization.
+- Do not use "Orca", "Bambu" or other product names in the app's name, icon or bundle identifier.
+- Keep upstream copyright notices.
