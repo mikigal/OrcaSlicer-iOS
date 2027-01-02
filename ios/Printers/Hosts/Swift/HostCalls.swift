@@ -9,7 +9,7 @@ final class HostHandle: @unchecked Sendable {
 
     init(_ printer: Printer, _ secret: PrinterSecret, test: String?) throws(PrinterError) {
         var pointer: OpaquePointer?
-        try check { error in
+        try checkHost { error in
             withCStrings([printer.link.rawValue, printer.address, printer.user, secret.value, printer.serialNumber, printer.model, printer.certificate, test]) { texts in
                 var description = ph_printer(kind: texts[0], address: texts[1], user: texts[2], secret: texts[3], serial: texts[4], model: texts[5],
                                              certificate: texts[6], unit: nil, test: texts[7])
@@ -29,7 +29,7 @@ final class HostCanceler: @unchecked Sendable {
 }
 
 /// Calls the library and turns a failure into a `PrinterError`.
-func check(_ call: (UnsafeMutablePointer<ph_error>) -> ph_status) throws(PrinterError) {
+func checkHost(_ call: (UnsafeMutablePointer<ph_error>) -> ph_status) throws(PrinterError) {
     var error = ph_error()
     defer { ph_error_clear(&error) }
     guard let kind = PrinterError.Kind(status: call(&error), fingerprint: error.fingerprint) else { return }
@@ -37,12 +37,12 @@ func check(_ call: (UnsafeMutablePointer<ph_error>) -> ph_status) throws(Printer
 }
 
 /// Calls a function that returns a JSON document and decodes it.
-func decode<T: Decodable>(
+func decodeHost<T: Decodable>(
     _ type: T.Type, _ call: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>, UnsafeMutablePointer<ph_error>) -> ph_status
 ) throws(PrinterError) -> T {
     var json: UnsafeMutablePointer<CChar>?
     defer { ph_string_free(json) }
-    try check { call(&json, $0) }
+    try checkHost { call(&json, $0) }
     do {
         return try JSONDecoder().decode(type, from: Data(bytes: json!, count: strlen(json!)))
     } catch {

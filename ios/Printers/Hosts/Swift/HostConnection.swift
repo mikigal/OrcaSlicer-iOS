@@ -37,7 +37,7 @@ actor HostConnection: PrinterConnection {
         struct Identity: Decodable, Sendable { let model, serial, firmware: String? }
         let handle = try handle.get()
         let identity = try await onOwnThread { canceler throws(PrinterError) in
-            try decode(Identity.self) { ph_identify(handle.pointer, canceler.pointer, $0, $1) }
+            try decodeHost(Identity.self) { ph_identify(handle.pointer, canceler.pointer, $0, $1) }
         }
         return PrinterIdentity(model: identity.model, serialNumber: identity.serial, firmware: identity.firmware)
     }
@@ -46,7 +46,7 @@ actor HostConnection: PrinterConnection {
         struct Sent: Decodable, Sendable { let name: String, started: Bool }
         let handle = try handle.get()
         _ = try await onOwnThread { canceler throws(PrinterError) in
-            try decode(Sent.self) { json, error in
+            try decodeHost(Sent.self) { json, error in
                 withCStrings([file.path(percentEncoded: false), name]) { texts in
                     var description = ph_file(path: texts[0], name: texts[1], start_print: options.startsPrinting, level_bed: options.levelsBed,
                                               calibrate_flow: options.calibratesFlow, record_timelapse: options.recordsTimelapse)
@@ -68,7 +68,7 @@ actor HostConnection: PrinterConnection {
     private func control(_ action: ph_action) async throws(PrinterError) {
         let handle = try handle.get()
         try await onOwnThread { canceler throws(PrinterError) in
-            try check { ph_control(handle.pointer, action, canceler.pointer, $0) }
+            try checkHost { ph_control(handle.pointer, action, canceler.pointer, $0) }
         }
     }
 
@@ -104,7 +104,7 @@ actor HostConnection: PrinterConnection {
     private func readState() async throws(PrinterError) -> PrinterState {
         let handle = try handle.get()
         let answer = try await onOwnThread { canceler throws(PrinterError) in
-            try decode(HostState.self) { ph_state(handle.pointer, canceler.pointer, $0, $1) }
+            try decodeHost(HostState.self) { ph_state(handle.pointer, canceler.pointer, $0, $1) }
         }
         return PrinterState(answer)
     }
