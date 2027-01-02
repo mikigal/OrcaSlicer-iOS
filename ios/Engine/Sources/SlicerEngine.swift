@@ -171,6 +171,21 @@ public protocol SlicerEngine: Actor {
     /// Returns how many parts the object has now, or nil when there was nothing to split. Then nothing has changed.
     @discardableResult
     func splitIntoParts(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> Int?
+    /// What a cut would do: the section, which connectors cannot be there, and whether a groove fits. Changes nothing. Takes up
+    /// to a tenth of a second for a million triangles. To see only whether the plane hits, `CutPlane.cuts` is faster.
+    func checkCut(_ object: ObjectID, with cut: ObjectCut, in project: ProjectID) throws(EngineError) -> CutCheck
+    /// Cuts an object in two. The halves have new IDs and the old object is gone, but for `asParts`. All of them stand on the
+    /// plate where they were before, so they overlap, like in the desktop app: `arrange` gives them free places. Undo needs a
+    /// snapshot from before. Takes about a second for a million triangles, and ten in the worst case, when the plane goes
+    /// through a flat side that is made of them.
+    ///
+    /// Settings, filaments and ranges of layers stay. What was painted is gone, also on parts that the plane misses. A modifier stays
+    /// whole, in each half it reaches. All parts are new ones. A groove makes one part of all solid ones, without their own settings.
+    ///
+    /// Returns nil when the plane does not hit the object. Then nothing has changed. A connector with a problem and a groove that
+    /// does not fit fail with `.invalidArgument`.
+    @discardableResult
+    func cut(_ object: ObjectID, with cut: ObjectCut, in project: ProjectID) throws(EngineError) -> CutResult?
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
 
     /// Makes do with fewer triangles for an object, like "Simplify model" in the desktop app. It looks nearly the same then, and

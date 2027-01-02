@@ -115,6 +115,30 @@ func withPictures(_ source: PlatePictureSource?, _ call: (UnsafePointer<sc_pictu
     }
 }
 
+extension ObjectCut {
+    /// Lends the cut to the core for one call.
+    func withCore(_ call: (UnsafePointer<sc_cut>) -> sc_status) -> sc_status {
+        connectors.map { connector in
+            sc_connector(position: (connector.position.x, connector.position.y, connector.position.z),
+                         type: sc_connector_type(UInt32(connector.kind.rawValue)), shape: sc_connector_shape(UInt32(connector.shape.rawValue)),
+                         tapered: connector.isTapered, diameter: connector.diameter, depth: connector.depth,
+                         diameter_tolerance: connector.diameterTolerance, depth_tolerance: connector.depthTolerance, angle: connector.angle)
+        }.withUnsafeBufferPointer { connectors in
+            var cut = sc_cut(point: (plane.point.x, plane.point.y, plane.point.z), normal: (plane.normal.x, plane.normal.y, plane.normal.z),
+                             upper: sc_cut_half(UInt32(upper.rawValue)), lower: sc_cut_half(UInt32(lower.rawValue)), as_parts: asParts,
+                             connectors: connectors.baseAddress, connector_count: connectors.count, groove: nil)
+            guard let groove else { return call(&cut) }
+            let values = sc_groove(depth: groove.depth, width: groove.width, flap_angle: groove.flapAngle, taper_angle: groove.taperAngle,
+                                   direction: groove.direction, depth_tolerance: groove.depthTolerance, width_tolerance: groove.widthTolerance,
+                                   count: Int32(clamping: groove.count), gap: groove.gap)
+            return withUnsafePointer(to: values) {
+                cut.groove = $0
+                return call(&cut)
+            }
+        }
+    }
+}
+
 extension PlatePicture {
     /// Nil for a view this app does not know.
     init?(_ picture: sc_picture) {

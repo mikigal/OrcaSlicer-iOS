@@ -617,6 +617,37 @@ public actor MockEngine: SlicerEngine {
         return nextObjectID
     }
 
+    public func checkCut(_ object: ObjectID, with cut: ObjectCut, in project: ProjectID) throws(EngineError) -> CutCheck {
+        let index = try index(of: object, in: project), object = projects[project]![index]
+        try MockCut.checkValues(cut)
+        let sides = MockCut(object, cut.plane, onPlate: true), problems = sides.problems(cut.connectors)
+        return CutCheck(hits: sides.hits, section: sides.section, connectors: zip(cut.connectors, problems).map {
+            .init(problem: $1, outline: sides.outline(of: $0, corners: 60))
+        }, grooveFits: cut.groove.map { sides.hits && sides.fits($0) } ?? true)
+    }
+
+    public func cut(_ object: ObjectID, with cut: ObjectCut, in project: ProjectID) throws(EngineError) -> CutResult? {
+        let index = try index(of: object, in: project), old = projects[project]![index]
+        try MockCut.checkValues(cut)
+        try MockCut.checkHalves(cut)
+        guard cut.plane.cuts(old.positions.flatMap { [Float($0.x), Float($0.y), Float($0.z)] }, matrix: old.matrix) else { return nil }
+        if cut.asParts {
+            let whole = MockCut(old, cut.plane, onPlate: false).parts(newID: newID)
+            projects[project]![index] = whole
+            return CutResult(upper: object, lower: object, dowels: [], open: [])
+        }
+        let sides = MockCut(old, cut.plane, onPlate: true)
+        if let (number, problem) = zip(1..., sides.problems(cut.connectors)).first(where: { $1 != nil }) {
+            throw EngineError(.invalidArgument, "Connector \(number) cannot be there: \(problem!.rawValue).")
+        }
+        if let groove = cut.groove, !sides.fits(groove) { throw EngineError(.invalidArgument, "The groove does not fit into the object.") }
+        let new = sides.objects(cut, newID: newID)
+        let all = [new.upper, new.lower].compactMap(\.self) + new.dowels
+        projects[project]!.remove(at: index)
+        projects[project]! += all
+        return CutResult(upper: new.upper?.id, lower: new.lower?.id, dowels: new.dowels.map(\.id), open: [])
+    }
+
     public func orient(_ objects: [ObjectID]?, in project: ProjectID) throws(EngineError) {
         for index in try indices(of: objects, in: project) { MockPlateTools.orient(&projects[project]![index]) }
     }

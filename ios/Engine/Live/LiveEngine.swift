@@ -286,6 +286,20 @@ public actor LiveEngine: SlicerEngine {
         return count == 0 ? nil : count
     }
 
+    public func checkCut(_ object: ObjectID, with cut: ObjectCut, in project: ProjectID) throws(EngineError) -> CutCheck {
+        let project = try handle(project)
+        return try decode(CutCheck.self, "sc_project_cut_check_json") { json, error in
+            cut.withCore { sc_project_cut_check_json(project.pointer, object, $0, json, error) }
+        }
+    }
+
+    public func cut(_ object: ObjectID, with cut: ObjectCut, in project: ProjectID) throws(EngineError) -> CutResult? {
+        let project = try handle(project)
+        return try decode(CutResult?.self, "sc_project_cut") { json, error in
+            cut.withCore { sc_project_cut(project.pointer, object, $0, json, error) }
+        }
+    }
+
     public func simplify(_ object: ObjectID, in project: ProjectID, to limit: SimplifyLimit) throws(EngineError) -> Int {
         let project = try handle(project)
         var triangles = 0

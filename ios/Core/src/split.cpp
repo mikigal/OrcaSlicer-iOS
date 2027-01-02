@@ -122,7 +122,6 @@ sc_status sc_project_split_to_parts(sc_project *project, uint64_t object_id, siz
                 split |= split_part(*part);
         *part_count = split ? object.parts_count() : 0;
         if (split) {
-            object.input_file.clear(); // the desktop app would read the object again from there
             object.invalidate_bounding_box();
             project->model = std::move(changed);
             project->files.erase(object_id);

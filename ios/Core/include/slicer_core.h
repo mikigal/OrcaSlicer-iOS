@@ -451,8 +451,9 @@ sc_status sc_project_simplify(sc_project *project, uint64_t object_id, double ma
                               sc_error *error);
 
 // The next ones turn one object into others, like the tools of the desktop app. SC_INVALID_ARGUMENT when the project does not
-// have it. Undo needs a snapshot from before. Settings and instances go along to what comes out of the object. A million
-// triangles take up to 3 seconds on a Mac, without progress, and up to 100 MB of memory more than the open project.
+// have it. Undo needs a snapshot from before. Settings and instances go along to what comes out of the object, and painted areas
+// are lost, as in the desktop app. A million triangles take up to 3 seconds on a Mac, without progress, and up to 150 MB of memory
+// more than the open project.
 
 // Makes an object of each piece of an object: of each part, or when it has a single part, of each of its pieces that do not hang
 // together.
@@ -472,6 +473,100 @@ sc_status sc_project_split_to_objects(sc_project *project, uint64_t object_id, c
 // looks. A cavity, loose triangles, painting and the file are treated as above, and ranges of layers stay.
 // `part_count` is how many parts the object has now, or 0 when there was nothing to split. Then nothing has changed.
 sc_status sc_project_split_to_parts(sc_project *project, uint64_t object_id, size_t *part_count, sc_error *error);
+
+// What becomes of a half of an object that is cut.
+typedef enum sc_cut_half {
+    SC_CUT_DISCARD = 0,
+    SC_CUT_KEEP    = 1, // as it was, down on the plate
+    SC_CUT_ON_CUT  = 2, // turned so that it lies on the cut
+    SC_CUT_FLIP    = 3, // upside down
+} sc_cut_half;
+
+// What holds the halves together when they are glued or pressed.
+typedef enum sc_connector_type {
+    SC_CONNECTOR_PLUG  = 0, // a pin on the lower half and a hole in the upper one
+    SC_CONNECTOR_DOWEL = 1, // holes in both halves and a pin that is an object of its own
+    SC_CONNECTOR_SNAP  = 2, // a round springy pin on the lower half that snaps into the upper one
+} sc_connector_type;
+
+typedef enum sc_connector_shape {
+    SC_CONNECTOR_CIRCLE   = 0,
+    SC_CONNECTOR_TRIANGLE = 1,
+    SC_CONNECTOR_SQUARE   = 2,
+    SC_CONNECTOR_HEXAGON  = 3,
+} sc_connector_shape;
+
+// Lengths are in millimetres. The comments give the values the desktop app begins with.
+typedef struct sc_connector {
+    double             position[3];        // on the plate. Only its place along the plane counts, not how far it is from it.
+    sc_connector_type  type;               // a plug
+    sc_connector_shape shape;              // a circle; a snap always is one
+    bool               tapered;            // false. Half as wide at the end; only for a plug.
+    double             diameter;           // 2.5; of the circle through the corners
+    double             depth;              // 3; how far it reaches into a half. At least the diameter for a snap.
+    double             diameter_tolerance; // 0; how much wider the holes are
+    double             depth_tolerance;    // 0.1; how much deeper the holes are. A dowel's hole gets half of it in each half.
+    double             angle;              // 0; in degrees around the normal
+} sc_connector;
+
+// A dovetail instead of a flat cut: tongues on the upper half slide into grooves of the lower one. They run along the y axis of the
+// plate when the normal points up, and the plane is in the middle of their depth. The comments give values to begin with.
+typedef struct sc_groove {
+    double  depth;           // 5
+    double  width;           // 20; of a tongue where it begins
+    double  flap_angle;      // 60; 30 to 120, in degrees between its sides and the plane. Below 90 it gets wider towards its end.
+    double  taper_angle;     // 0; up to 15. Each side leans inwards by so much along the groove, which then has only one way in.
+    double  direction;       // 0; in degrees around the normal
+    double  depth_tolerance; // 0.1; how much shorter the tongues are
+    double  width_tolerance; // 0.1; how much narrower they are
+    int32_t count;           // 1
+    double  gap;             // 10; between grooves where they are widest
+} sc_groove;
+
+// A plane through an object, and what to do with the halves. "Upper" is the side the normal points to.
+typedef struct sc_cut {
+    double              point[3];  // any point of the plane, in millimetres on the plate. The grooves have it in their middle.
+    double              normal[3]; // of any length but 0
+    sc_cut_half         upper, lower;
+    bool                as_parts;  // the halves stay one object and become parts of it. Ignores `upper` and `lower`.
+    const sc_connector *connectors; // only when both halves are kept as objects
+    size_t              connector_count;
+    const sc_groove    *groove;    // NULL for a flat cut. Not together with connectors or `as_parts`.
+} sc_cut;
+
+// What a cut would do. Changes nothing. Fast enough to be called while the user moves the plane, but with a million triangles it
+// takes about a tenth of a second. To see only whether the plane hits, the triangles on the screen are enough.
+//
+// {
+//     "hits": true,
+//     "section": [[[118, 118, 10], …], …],
+//     "connectors": [{"problem": null, "outline": [[130, 128, 10], …]}, …],
+//     "groove_fits": true
+// }
+// "hits" is false when the plane misses the object, or comes closer than 0.01 mm to its edge. "section" are the closed lines where
+// the plane meets the surface, holes too. "outline" is the edge of the connector on the plane. "problem" is why it cannot be there:
+// "outside" (of the section, in part or as a whole), "too_deep" (would come out of the object) or "overlap" (with another one).
+// "groove_fits" is false when an edge of a groove misses the object.
+sc_status sc_project_cut_check_json(sc_project *project, uint64_t object_id, const sc_cut *cut, char **json, sc_error *error);
+
+// Cuts an object in two.
+//
+// {"upper": 13, "lower": 14, "dowels": [15], "open": []}, or null when the plane does not hit the object. Then nothing has changed.
+// These are the IDs of the new objects, which take the place of the old one; null for a half that is not kept. They go straight down
+// on the plate from where they were, and a half that is turned stays around the same point. So they overlap, like in the desktop
+// app, and sc_project_arrange() gives them free places. What was sunk into the plate stays sunk, when it is not turned. Their
+// rotation and scale are in their shape now. With `as_parts`, "upper" and "lower" are the ID of the object, and it stands as before.
+// "open" are those new objects that have holes in their surface, because the model had some. They can print badly.
+// When the plane goes through hundreds of thousands of corners, as along a flat side with very many triangles, it takes 10 seconds.
+//
+// Settings and filaments stay, those of the object and those of its parts, and so do its ranges of layers, which then count from the
+// bottom of each half. A modifier stays whole, in each half it reaches. What was painted is gone, also on parts that the plane
+// misses, and the files of the new objects have nothing to take over. All parts are new ones. With a groove, all solid parts of a
+// half become one, which has own settings only when the object had one solid part, and the names of the halves end in "_A" and "_B".
+//
+// SC_INVALID_ARGUMENT when a connector has a problem or the groove does not fit, and when connectors are there but not two halves
+// as objects.
+sc_status sc_project_cut(sc_project *project, uint64_t object_id, const sc_cut *cut, char **json, sc_error *error);
 
 // Pictures of the plate in files. Programs read numbers from the "flat" ones. There, each pixel of an object has exactly the
 // four numbers of its `color`, also the alpha: no light, no smooth edges, no blending.

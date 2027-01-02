@@ -92,6 +92,10 @@ import Testing
         try await checkSnapshotRules(engine())
     }
 
+    @Test func cuttingFollowsTheContract() async throws {
+        try await checkCutRules(engine())
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(engine())
     }

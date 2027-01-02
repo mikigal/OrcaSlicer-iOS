@@ -1,13 +1,13 @@
 add_subdirectory(${REPO_DIR}/tests/catch2 ${CMAKE_BINARY_DIR}/catch2 EXCLUDE_FROM_ALL)
 include(${REPO_DIR}/tests/catch2/extras/Catch.cmake)
 
-add_executable(core-tests image.hpp mesh.hpp parts.hpp support.cpp support.hpp user_presets.hpp test_engine.cpp test_engine_faults.cpp test_export_3mf.cpp test_file_objects.cpp test_file_settings.cpp test_measure.cpp test_object_settings.cpp test_painting.cpp test_pictures.cpp test_plate_tools.cpp test_preset_files.cpp test_project.cpp test_setting_rules.cpp test_settings.cpp test_simplify.cpp test_sliced_3mf.cpp test_slicing.cpp test_split.cpp test_user_presets.cpp)
+add_executable(core-tests image.hpp mesh.hpp parts.hpp support.cpp support.hpp user_presets.hpp test_cut.cpp test_engine.cpp test_engine_faults.cpp test_export_3mf.cpp test_file_objects.cpp test_file_settings.cpp test_measure.cpp test_object_settings.cpp test_painting.cpp test_pictures.cpp test_plate_tools.cpp test_preset_files.cpp test_project.cpp test_setting_rules.cpp test_settings.cpp test_simplify.cpp test_sliced_3mf.cpp test_slicing.cpp test_split.cpp test_user_presets.cpp)
 # The engine itself is for reading files back and for looking behind the contract.
 target_link_libraries(core-tests PRIVATE slicer_core libslic3r cereal::cereal TBB::tbb Catch2::Catch2WithMain boost_libs "-framework CoreGraphics" "-framework ImageIO")
 target_compile_definitions(core-tests PRIVATE
     RESOURCES_DIR="${REPO_DIR}/resources" MODELS_DIR="${REPO_DIR}/tests/data" FIXTURES_DIR="${REPO_DIR}/ios/Engine/Fixtures")
 # Look behind the contract, for objects that no simple file has.
-set_source_files_properties(test_split.cpp PROPERTIES INCLUDE_DIRECTORIES "${REPO_DIR}/ios/Core/src")
+set_source_files_properties(test_cut.cpp test_split.cpp PROPERTIES INCLUDE_DIRECTORIES "${REPO_DIR}/ios/Core/src")
 # Looks behind the contract, at the rules and the stand-ins they are compiled with.
 set_source_files_properties(test_setting_rules.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${REPO_DIR}/ios/compat/desktop;${REPO_DIR}/ios/Core/src"
