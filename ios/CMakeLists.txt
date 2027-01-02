@@ -90,23 +90,37 @@ target_sources(libslic3r PRIVATE
     ${REPO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp # used by FlushVolCalc.cpp
 )
 
+# Compiles a copy of one of the engine's sources in which "right" stands for "wrong". Stops when upstream has changed that.
+function(correct_engine_source source wrong right)
+    set(_original ${REPO_DIR}/src/libslic3r/${source})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_original})
+    file(READ ${_original} _text)
+    string(REPLACE "${wrong}" "${right}" _corrected "${_text}")
+    get_target_property(_sources libslic3r SOURCES)
+    if (_corrected STREQUAL _text OR NOT source IN_LIST _sources)
+        message(FATAL_ERROR "${source} has changed. Look whether it still needs the correction in ios/CMakeLists.txt.")
+    endif ()
+    get_filename_component(_name ${source} NAME)
+    get_filename_component(_folder ${_original} DIRECTORY)
+    set(_copy ${CMAKE_BINARY_DIR}/fixed/${_name})
+    file(CONFIGURE OUTPUT ${_copy} CONTENT "${_corrected}" @ONLY)
+    list(REMOVE_ITEM _sources ${source})
+    set_property(TARGET libslic3r PROPERTY SOURCES ${_sources} ${_copy})
+    set_source_files_properties(${_copy} TARGET_DIRECTORY libslic3r PROPERTIES INCLUDE_DIRECTORIES ${_folder})
+endfunction()
+
 # Upstream never sets the pointer to the layer that this class knows the walls of. When the address of an earlier layer
 # is left in that memory, the first layer with the same address counts as known, without any walls, and gets retractions
 # it does not need: the same slice gives different G-code now and then. No walls means that the layer is not known yet.
-set(_retract GCode/RetractWhenCrossingPerimeters.cpp)
-set(_retract_dir ${REPO_DIR}/src/libslic3r/GCode)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${REPO_DIR}/src/libslic3r/${_retract})
-file(READ ${REPO_DIR}/src/libslic3r/${_retract} _source)
-string(REPLACE "if (m_layer != &layer) {" "if (m_layer != &layer || m_internal_islands.empty()) {" _fixed "${_source}")
-get_target_property(_sources libslic3r SOURCES)
-if (_fixed STREQUAL _source OR NOT _retract IN_LIST _sources)
-    message(FATAL_ERROR "${_retract} has changed. Look whether it still needs the correction in ios/CMakeLists.txt.")
-endif ()
-file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimeters.cpp CONTENT "${_fixed}" @ONLY)
-list(REMOVE_ITEM _sources ${_retract})
-set_property(TARGET libslic3r PROPERTY SOURCES ${_sources} ${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimeters.cpp)
-set_source_files_properties(${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimeters.cpp TARGET_DIRECTORY libslic3r
-    PROPERTIES INCLUDE_DIRECTORIES ${_retract_dir})
+correct_engine_source(GCode/RetractWhenCrossingPerimeters.cpp
+    "if (m_layer != &layer) {" "if (m_layer != &layer || m_internal_islands.empty()) {")
+
+# Keeps a pointer into this list, which moves when it grows. Upstream's guess of its length leaves out the brim that belt
+# printers print ahead of an object, so with a long one the engine reads freed memory, and can crash. test-upstream.sh
+# finds it: "Belt brim layers give layer change G-code every layer change placeholder".
+correct_engine_source(GCode.cpp
+    "layers_to_print.reserve(object.layers().size() + object.support_layers().size())"
+    "layers_to_print.reserve(object.layers().size() + object.support_layers().size() + object.belt_brim_prologue().size())")
 
 # --- Our core --------------------------------------------------------------------------------------------------------
 

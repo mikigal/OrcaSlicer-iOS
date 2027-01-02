@@ -20,6 +20,8 @@ UPSTREAM_TESTS=ON TARGET=upstream-tests "$ios_dir/scripts/core/build.sh" macosx
 TMPDIR="$(mktemp -d)"
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
+# Fills new and freed memory, so that reading it does not work by chance. Upstream does not do that.
+export MallocPreScribble=1 MallocScribble=1
 # Each test is a process of its own, as in upstream's checks.
 run=(ctest --test-dir "$ios_dir/build/macosx/core/Core/tests/upstream" --parallel "${JOBS:-$(sysctl -n hw.ncpu)}"
     --no-tests=error --output-on-failure)
