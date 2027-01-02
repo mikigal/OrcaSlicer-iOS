@@ -24,7 +24,7 @@ Developer: Maciej Kwiatkowski
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind. Coverage report: `ios/build/Generated/settings-report.md`. Definitions, values, changes and resets come from the engine (contract version 2); a test fails when the engine has a setting without a place.
 - A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
-- M4 so far: orienting and arranging with the engine, in a menu on the plate, and undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
+- M4 so far: orienting and arranging with the engine, in a menu on the plate, laying a model on a side a person taps, and undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
 - M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
 - M5, early: the app in Polish. Engine messages with values filled in, and messages written by the core itself, stay in English. Nobody but its developer has read the translation yet.
 - M2 so far: taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.

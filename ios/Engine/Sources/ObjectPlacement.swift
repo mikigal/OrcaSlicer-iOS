@@ -51,6 +51,17 @@ public struct ObjectPlacement: Sendable, Equatable {
         return turned
     }
 
+    /// The same placement turned so that a side lies on the plate. `side` is the direction it faces now.
+    public func laid(on side: SIMD3<Double>) -> ObjectPlacement {
+        let side = simd_normalize(side), down = SIMD3<Double>(0, 0, -1)
+        var laid = self
+        laid.position.z = 0
+        // A half turn has no single axis, so name one.
+        let turn = simd_dot(side, down) < -1 + 1e-9 ? simd_quatd(angle: .pi, axis: [1, 0, 0]) : simd_quatd(from: side, to: down)
+        laid.rotation = Self.angles(of: simd_double3x3(turn) * rotationMatrix)
+        return laid
+    }
+
     /// The angles the core reports for a rotation: y is between -90 and 90 degrees.
     static func angles(of m: simd_double3x3) -> SIMD3<Double> {
         let y = atan2(-m[0][2], hypot(m[0][0], m[0][1]))

@@ -8,10 +8,25 @@ struct PlateTools: View {
     var body: some View {
         ZStack {
             menu.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(12)
+            if workspace.picksSide { question }
             if let tool = workspace.runningTool {
                 ProgressView(tool == .orient ? "Orienting" : "Arranging").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
         }
+    }
+
+    private var question: some View {
+        HStack(spacing: 12) {
+            Text("Tap the side to lay on the plate").font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Button { workspace.picksSide = false } label: { Text("Cancel").fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect) }
+                .font(.subheadline)
+                .tint(.actionText)
+                .accessibilityIdentifier(AccessibilityID.Placement.layOnSideCancel)
+        }
+        .padding(.horizontal, 16)
+        .background(Color(.systemBackground), in: .rect(cornerRadius: 16))
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var menu: some View {

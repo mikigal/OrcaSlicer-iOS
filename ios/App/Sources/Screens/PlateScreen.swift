@@ -93,7 +93,7 @@ private struct PlateView: View {
         if let graphics = Graphics.shared {
             SceneCanvas(graphics: graphics, content: content, focus: workspace.focus, label: String(localized: "Plate"),
                         value: workspace.models.isEmpty ? String(localized: "Empty (plate)", defaultValue: "Empty", comment: "Says that no model is on the plate") : workspace.models.map(\.object.name).joined(separator: ", "),
-                        touches: .init(tapped: { workspace.selected = model(at: $0)?.id }, began: beginDrag, moved: moveDrag))
+                        touches: .init(tapped: { if workspace.picksSide { workspace.laySelected(on: $0) } else { workspace.selected = model(at: $0)?.id } }, began: beginDrag, moved: moveDrag))
                 .accessibilityIdentifier(AccessibilityID.Plate.canvas)
         } else {
             Color(.systemGroupedBackground)

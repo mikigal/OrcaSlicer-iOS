@@ -71,17 +71,25 @@ struct PlacementPanel: View {
         case .rotate:
             row {
                 field("Z", placement.rotation.z, "°", AccessibilityID.Placement.angle) { place { $0.rotation.z = $1 }($0) }
-                ForEach(Array(["X", "Y", "Z"].enumerated()), id: \.offset) { index, name in
-                    Button("\(name) 90°") {
-                        var axis = SIMD3<Double>.zero
-                        axis[index] = 1
-                        workspace.place(model.id, at: placement.rotated(by: 90, around: axis))
+                HStack(spacing: 10) {
+                    ForEach(Array(["X", "Y", "Z"].enumerated()), id: \.offset) { index, name in
+                        Button("\(name) 90°") {
+                            var axis = SIMD3<Double>.zero
+                            axis[index] = 1
+                            workspace.place(model.id, at: placement.rotated(by: 90, around: axis))
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Rotate 90 degrees around \(name)")
+                        .accessibilityIdentifier(AccessibilityID.Placement.turn(name))
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Rotate 90 degrees around \(name)")
-                    .accessibilityIdentifier(AccessibilityID.Placement.turn(name))
                 }
+                // Three in a row leave room for the plate.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
+            Button { workspace.picksSide = true } label: { Text("Lay on a Side").fixedSize(horizontal: false, vertical: true) }
+                .buttonStyle(.bordered)
+                .disabled(workspace.picksSide)
+                .accessibilityIdentifier(AccessibilityID.Placement.layOnSide)
         case .scale:
             row {
                 field(String(localized: "All", comment: "All sides of a model; a percentage follows"), placement.scale.x * 100, "%", AccessibilityID.Placement.percent) { percent in

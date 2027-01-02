@@ -1089,6 +1089,16 @@
         }
       }
     },
+    "Lay on a Side" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połóż na ściance"
+          }
+        }
+      }
+    },
     "Layer %lld" : {
       "localizations" : {
         "pl" : {
@@ -2425,6 +2435,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przejście podpór"
+          }
+        }
+      }
+    },
+    "Tap the side to lay on the plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij ścianki, na której model ma stać"
           }
         }
       }

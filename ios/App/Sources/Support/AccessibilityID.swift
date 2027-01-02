@@ -58,6 +58,8 @@ nonisolated enum AccessibilityID {
         static let y = "placement.y"
         static let center = "placement.center"
         static let angle = "placement.angle"
+        static let layOnSide = "placement.layOnSide"
+        static let layOnSideCancel = "placement.layOnSide.cancel"
         static let percent = "placement.percent"
         static let proportions = "placement.proportions"
         static func turn(_ axis: String) -> String { "placement.turn.\(axis)" }

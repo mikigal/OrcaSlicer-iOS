@@ -114,7 +114,10 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
     }
 
     /// Where a line of sight meets the transformed model first, as the distance along the ray.
-    public func hit(_ ray: Ray, _ transform: simd_float4x4) -> Float? {
+    public func hit(_ ray: Ray, _ transform: simd_float4x4) -> Float? { surface(ray, transform)?.distance }
+
+    /// The same with the direction the surface faces there, of length 1 and towards the viewer.
+    public func surface(_ ray: Ray, _ transform: simd_float4x4) -> (distance: Float, normal: SIMD3<Float>)? {
         // In the model's own coordinates. The direction keeps its length there, so distances stay comparable.
         let inverse = transform.inverse
         let o = inverse * SIMD4(ray.origin, 1), d = inverse * SIMD4(ray.direction, 0)
@@ -128,7 +131,7 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
             let v = Int(index[i]) * 3
             return SIMD3(values[v], values[v + 1], values[v + 2])
         }
-        var nearest: Float?
+        var nearest: Float?, triangle = 0
         for i in stride(from: 0, to: indexCount, by: 3) {
             let a = corner(i), e1 = corner(i + 1) - a, e2 = corner(i + 2) - a
             let p = simd_cross(direction, e2), determinant = simd_dot(e1, p)
@@ -138,9 +141,17 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
             let q = simd_cross(s, e1), v = simd_dot(direction, q)
             guard v >= 0, u + v <= 1 else { continue }
             let t = simd_dot(e2, q)
-            if t > 0, t < nearest ?? .infinity { nearest = t }
+            if t > 0, t < nearest ?? .infinity { (nearest, triangle) = (t, i) }
         }
-        return nearest
+        guard let nearest else { return nil }
+        // A scaled model has other angles, so the corners are moved first.
+        func placed(_ i: Int) -> SIMD3<Float> {
+            let p = transform * SIMD4(corner(i), 1)
+            return SIMD3(p.x, p.y, p.z)
+        }
+        let a = placed(triangle), normal = simd_normalize(simd_cross(placed(triangle + 1) - a, placed(triangle + 2) - a))
+        // Not every file has its corners in the right order. What is seen is the outside.
+        return (nearest, simd_dot(normal, ray.direction) > 0 ? -normal : normal)
     }
 }
 

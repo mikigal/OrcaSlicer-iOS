@@ -1,6 +1,7 @@
 import Foundation
 import simd
 import SlicerEngine
+import SlicerRenderer
 import Testing
 @testable import SlicerApp
 
@@ -258,6 +259,32 @@ struct WorkspaceTests {
         #expect(w.runningTool == nil && w.notice == nil && w.failure == nil)
         await w.undo()
         #expect(w.models.allSatisfy { $0.object.placement.position.x == 100 })
+    }
+
+    @Test func aModelLiesOnTheChosenSide() async throws {
+        let w = try await workspace()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        let id = try #require(w.models.first).id
+        // From the side: this one is 40 x 4 mm, so the plate stands on it afterwards.
+        let ray = Ray(origin: [128, 0, 2], direction: [0, 1, 0])
+        w.selected = id
+        w.picksSide = true
+        w.laySelected(on: Ray(origin: [20, 0, 2], direction: [0, 1, 0]))
+        #expect(w.picksSide, "nothing was there")
+        w.laySelected(on: ray)
+        await w.finishPlacing()
+        #expect(!w.picksSide)
+        #expect(abs(w.models[0].object.size[2] - 30) < 0.01 && w.models[0].object.placement.position.z == 0)
+        // Its top, which faces the other way.
+        w.laySelected(on: Ray(origin: [128, 128, 200], direction: [0, 0, -1]))
+        await w.finishPlacing()
+        #expect(abs(w.models[0].object.size[2] - 30) < 0.01)
+        await w.undo()
+        await w.undo()
+        #expect(abs(w.models[0].object.size[2] - 4) < 0.01)
+        w.picksSide = true
+        w.selected = nil
+        #expect(!w.picksSide)
     }
 
     @Test func modelsWithoutRoomAreNamed() async throws {

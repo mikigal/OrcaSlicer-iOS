@@ -231,6 +231,23 @@ final class PlateUITests: AppUITestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
+    func testLayingOnASide() throws {
+        openPlate("plate-40x30x4mm.obj")
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("plate-40x30x4mm.obj")).tap()
+        app.buttons["Rotate"].tap()
+        element(AccessibilityID.Placement.turn("X")).tap()
+        element(AccessibilityID.Placement.layOnSide).tap()
+        assertVisible(AccessibilityID.Placement.layOnSideCancel)
+        capture("placement-side")
+        try auditAccessibility()
+        element(AccessibilityID.Plate.canvas).tap()
+        XCTAssertTrue(element(AccessibilityID.Placement.layOnSideCancel).waitForNonExistence(timeout: 5))
+        capture("placement-side-down")
+        app.buttons["Scale"].tap()
+        XCTAssertTrue(app.staticTexts["40 × 30 × 4 mm"].waitForExistence(timeout: 3) || element(AccessibilityID.Placement.size("Z")).value as? String == "4")
+    }
+
     func testAProjectBringsItsSettings() {
         launch(screen: "plate", "-open", "mock-project.3mf")
         let alert = app.alerts.firstMatch

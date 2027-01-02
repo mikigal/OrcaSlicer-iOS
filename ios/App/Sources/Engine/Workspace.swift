@@ -89,7 +89,9 @@ final class Workspace {
     private(set) var plateGeometry: PlateGeometry?
     private(set) var models: [Model] = []
     /// The model that can be moved.
-    var selected: ObjectID?
+    var selected: ObjectID? { didSet { picksSide = false } }
+    /// The next touch on the selected model chooses the side it lies on.
+    var picksSide = false
     /// What the 3D views show at first. Changes with the models, not while one is moved.
     private(set) var focus = SceneCanvas.Focus(min: .zero, max: .one)
     /// A small picture of the models, for the share sheet.
@@ -570,6 +572,14 @@ final class Workspace {
         var placement = model.object.placement
         placement.position += SIMD3(plateBox.center - footprint.center, 0)
         place(model.id, at: placement)
+    }
+
+    /// Lays the selected model on the side a line of sight meets. Nothing happens beside it, so that a person can try again.
+    func laySelected(on ray: Ray) {
+        let hits = models.compactMap { model in model.geometry?.surface(ray, model.transform).map { (model: model, surface: $0) } }
+        guard let hit = hits.min(by: { $0.surface.distance < $1.surface.distance }), hit.model.id == selected else { return }
+        picksSide = false
+        place(hit.model.id, at: hit.model.object.placement.laid(on: SIMD3<Double>(hit.surface.normal)))
     }
 
     /// Moves, rotates or scales a model. Can be called for every step of a gesture: steps the engine has no time for are
