@@ -23,6 +23,10 @@ nonisolated enum AccessibilityID {
         static let progress = "plate.progress"
         static let cancel = "plate.cancel"
         static let sliceFailure = "plate.sliceFailure"
+        static let tools = "plate.tools"
+        static let orientSelected = "plate.tools.orientSelected"
+        static let orient = "plate.tools.orient"
+        static let arrange = "plate.tools.arrange"
         static let useSettings = "plate.useSettings"
         static let keepSettings = "plate.keepSettings"
     }

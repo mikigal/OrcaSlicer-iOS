@@ -71,10 +71,11 @@ struct ThirdParty: Decodable, Identifiable {
 private struct ThirdPartyScreen: View {
     var body: some View {
         List {
-            // Three of the licences ask for these sentences.
+            // Four of the licences ask for these sentences.
             Section {
                 Text("This software is based in part on the work of the Independent JPEG Group.")
                 Text("It uses Open CASCADE Technology.")
+                Text("It contains code by Ladislav Luksan. Used by permission.")
                 Link("Qhull is available from www.qhull.org.", destination: URL(string: "http://www.qhull.org")!)
             }
             .font(.footnote)

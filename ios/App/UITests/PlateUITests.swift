@@ -208,6 +208,29 @@ final class PlateUITests: AppUITestCase {
         capture("plate-from-another-app")
     }
 
+    func testPlateTools() throws {
+        openPlate("plate-40x30x4mm.obj,cube-20mm.stl")
+        try auditAccessibility()
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("plate-40x30x4mm.obj")).tap()
+        app.buttons["Rotate"].tap()
+        element(AccessibilityID.Placement.turn("X")).tap()
+        element(AccessibilityID.Plate.tools).tap()
+        XCTAssertTrue(app.buttons["Arrange All Models"].waitForExistence(timeout: 5))
+        capture("plate-tools")
+        app.buttons["Orient Selected Model"].tap()
+        XCTAssertTrue(app.buttons["Arrange All Models"].waitForNonExistence(timeout: 5))
+        app.buttons["Scale"].tap()
+        // It lies flat again.
+        XCTAssertTrue(app.staticTexts["40 × 30 × 4 mm"].waitForExistence(timeout: 5) || element(AccessibilityID.Placement.size("Z")).value as? String == "4")
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Arrange All Models"].tap()
+        XCTAssertTrue(app.buttons["Arrange All Models"].waitForNonExistence(timeout: 5))
+        capture("plate-arranged")
+        element(AccessibilityID.Plate.undo).tap()
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
     func testAProjectBringsItsSettings() {
         launch(screen: "plate", "-open", "mock-project.3mf")
         let alert = app.alerts.firstMatch

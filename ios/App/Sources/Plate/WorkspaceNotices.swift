@@ -2,20 +2,20 @@ import SlicerEngine
 import SwiftUI
 
 extension View {
-    /// Asks whether to use the settings of a 3MF project that was opened, and tells what became of them.
+    /// Asks whether to use the settings of a 3MF project that was opened, and tells what a person should know.
     /// - Parameter isCovered: something else is shown on top. SwiftUI would drop the question then, so it waits.
-    func projectSettingsAlerts(_ workspace: Workspace, isCovered: Bool) -> some View {
-        modifier(ProjectSettingsAlerts(workspace: workspace, isCovered: isCovered))
+    func workspaceNotices(_ workspace: Workspace, isCovered: Bool) -> some View {
+        modifier(WorkspaceNotices(workspace: workspace, isCovered: isCovered))
     }
 }
 
-private struct ProjectSettingsAlerts: ViewModifier {
+private struct WorkspaceNotices: ViewModifier {
     let workspace: Workspace
     let isCovered: Bool
 
     private var isFree: Bool { !isCovered && !workspace.isBusy && workspace.failure == nil }
-    private var notice: String? { isFree ? workspace.projectNotice : nil }
-    private var offer: Workspace.ProjectSettings? { isFree && workspace.projectNotice == nil ? workspace.offeredSettings.first : nil }
+    private var notice: Workspace.Notice? { isFree ? workspace.notice : nil }
+    private var offer: Workspace.ProjectSettings? { isFree && workspace.notice == nil ? workspace.offeredSettings.first : nil }
 
     func body(content: Content) -> some View {
         content
@@ -31,10 +31,10 @@ private struct ProjectSettingsAlerts: ViewModifier {
             } message: { offer in
                 Text("“\(offer.name)” was saved for \(offer.saved.printer) with \(presets(of: offer)). This replaces your presets and all settings you changed.")
             }
-            .alert("Settings of the Project", isPresented: Binding(get: { notice != nil }, set: { if !$0 { workspace.projectNotice = nil } })) {
+            .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { workspace.notice = nil } })) {
                 Button("OK") {}
             } message: {
-                Text(notice ?? "")
+                Text(notice?.text ?? "")
             }
     }
 

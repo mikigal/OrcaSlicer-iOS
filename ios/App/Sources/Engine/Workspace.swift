@@ -63,6 +63,15 @@ final class Workspace {
         var placement: ObjectPlacement
     }
 
+    /// Something a person should know although it worked.
+    struct Notice: Equatable {
+        let title: String
+        let text: String
+    }
+
+    /// A tool of the engine that changes how models stand.
+    enum PlateTool { case orient, arrange }
+
     /// A 3MF project that was opened has presets and settings of its own.
     struct ProjectSettings: Identifiable {
         let id = UUID()
@@ -93,8 +102,10 @@ final class Workspace {
     var failure: String?
     /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
     private(set) var offeredSettings: [ProjectSettings] = []
-    /// What a person should know about the settings of a project. The screen shows it once.
-    var projectNotice: String?
+    /// The screen shows it once.
+    var notice: Notice?
+    /// The tool at work. Orienting a large model takes seconds.
+    private(set) var runningTool: PlateTool?
     /// How many changes of the plate wait or run.
     private var openings = 0
     private var restorings = 0
@@ -341,7 +352,7 @@ final class Workspace {
         do {
             guard let saved = try await engine.fileSettings(file) else { return }
             if saved.vendor == nil {
-                projectNotice = String(localized: "The settings of “\(file.lastPathComponent)” are for the printer “\(saved.printer)”, which this app does not know. Only its models were opened.")
+                notice = Notice(title: Self.projectTitle, text: String(localized: "The settings of “\(file.lastPathComponent)” are for the printer “\(saved.printer)”, which this app does not know. Only its models were opened."))
             } else {
                 offeredSettings.append(ProjectSettings(file: file, saved: saved))
             }
@@ -359,12 +370,14 @@ final class Workspace {
         await settings.finishChanges()
         await changeSelection { [self] in
             let applied = try await engine.applyFileSettings(offer.file)
-            projectNotice = notice(about: applied)
+            notice = text(about: applied).map { Notice(title: Self.projectTitle, text: $0) }
         }
     }
 
+    private static var projectTitle: String { String(localized: "Settings of the Project") }
+
     /// nil when everything was taken over as it is in the file.
-    private func notice(about applied: AppliedFileSettings) -> String? {
+    private func text(about applied: AppliedFileSettings) -> String? {
         var parts = ([applied.printer, applied.process] + applied.filaments).filter { $0.name != $0.preset }.map {
             String(localized: "“\($0.name)” is not in this app. “\($0.preset)” is selected instead, with the settings that differ.")
         }
@@ -490,6 +503,14 @@ final class Workspace {
     private func spread(_ added: [Model]) async throws {
         let others = models.filter { m in !added.contains { $0.id == m.id } }
         guard !others.isEmpty, let first = added.first?.footprint else { return }
+        if added.count == 1 {
+            // The engine knows the outlines and what the printer needs around them.
+            let outside = try await engine.arrange([added[0].id], in: project)
+            revision += 1
+            try await reloadModels()
+            tellOutside(outside)
+            return
+        }
         // The objects of one file stay together.
         let group = added.dropFirst().compactMap(\.footprint).reduce(first) { .init(min: simd_min($0.min, $1.min), max: simd_max($0.max, $1.max)) }
         guard let spot = PlateLayout.freeSpot(size: group.max - group.min, occupied: others.compactMap(\.footprint), plate: plateBox) else { return }
@@ -501,6 +522,35 @@ final class Workspace {
             revision += 1
         }
         try await reloadModels()
+    }
+
+    /// Turns models to the side on which they print best, or spreads them over the plate. nil stands for all.
+    /// Does nothing while the plate is changing otherwise.
+    func run(_ tool: PlateTool, on id: ObjectID? = nil) async {
+        guard !isBusy, !models.isEmpty else { return }
+        runningTool = tool
+        defer { runningTool = nil }
+        await perform { [self] in
+            let before = items, ids = id.map { [$0] }
+            var outside: [ObjectID] = []
+            switch tool {
+            case .orient: try await engine.orient(ids, in: project)
+            case .arrange: outside = try await engine.arrange(ids, in: project)
+            }
+            try await reloadModels()
+            if items != before {
+                revision += 1
+                history.record(before)
+            }
+            tellOutside(outside)
+        }
+    }
+
+    private func tellOutside(_ ids: [ObjectID]) {
+        let names = models.filter { ids.contains($0.id) }.map(\.object.name)
+        guard !names.isEmpty else { return }
+        notice = Notice(title: String(localized: "No Room on the Plate"),
+                        text: String(localized: "Outside the plate and not printed: \(names.formatted(.list(type: .and)))."))
     }
 
     /// Another printer can have another plate. The models keep their places around its middle, also in the steps to undo.

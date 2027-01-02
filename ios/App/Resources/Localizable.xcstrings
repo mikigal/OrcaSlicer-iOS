@@ -509,6 +509,36 @@
         }
       }
     },
+    "Arrange All Models" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmieść wszystkie modele"
+          }
+        }
+      }
+    },
+    "Arrange Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmieść model"
+          }
+        }
+      }
+    },
+    "Arranging" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmieszczanie"
+          }
+        }
+      }
+    },
     "Bed" : {
       "localizations" : {
         "pl" : {
@@ -1015,6 +1045,16 @@
         }
       }
     },
+    "It contains code by Ladislav Luksan. Used by permission." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawiera kod Ladislava Luksana, używany za zgodą autora (“Used by permission.”)."
+          }
+        }
+      }
+    },
     "It uses Open CASCADE Technology." : {
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
@@ -1268,6 +1308,16 @@
         }
       }
     },
+    "No Room on the Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak miejsca na płycie"
+          }
+        }
+      }
+    },
     "None" : {
       "localizations" : {
         "pl" : {
@@ -1428,6 +1478,46 @@
         }
       }
     },
+    "Orient All Models" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zorientuj wszystkie modele"
+          }
+        }
+      }
+    },
+    "Orient Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zorientuj model"
+          }
+        }
+      }
+    },
+    "Orient Selected Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zorientuj wybrany model"
+          }
+        }
+      }
+    },
+    "Orienting" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orientowanie"
+          }
+        }
+      }
+    },
     "Other Printers" : {
       "localizations" : {
         "pl" : {
@@ -1444,6 +1534,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zewnętrzna ściana"
+          }
+        }
+      }
+    },
+    "Outside the plate and not printed: %@." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te modele stoją poza płytą i nie zostaną wydrukowane: %@."
           }
         }
       }
@@ -1514,6 +1614,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Płyta"
+          }
+        }
+      }
+    },
+    "Plate Tools" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Narzędzia płyty"
           }
         }
       }

@@ -24,13 +24,14 @@ Developer: Maciej Kwiatkowski
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind. Coverage report: `ios/build/Generated/settings-report.md`. Definitions, values, changes and resets come from the engine (contract version 2); a test fails when the engine has a setting without a place.
 - A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
-- M4, early: undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
+- M4 so far: orienting and arranging with the engine, in a menu on the plate, and undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
 - M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
 - M5, early: the app in Polish. Engine messages with values filled in, and messages written by the core itself, stay in English. Nobody but its developer has read the translation yet.
 - M2 so far: taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane
 
+- **Contract version 8 is in use**, thank you. A single new model gets its place from `arrange`; the objects of one file stay together with `PlateLayout`. The Luksan sentence is in `AboutScreen`. Tested in the app with `MockEngine`; the real core's tools have not been tried on a phone yet.
 - **Contract versions 6 and 7 are in use**, thank you. Checked in the simulator with the real core: a Prusa MK4 project from `slicer-cli` opens, installs its vendor, and slices to the same print time as on the Mac. The G-code has its five pictures, and the shared 3MF has `plate_1.png`.
 - The app adds the objects first and asks about the settings after that, so a question that nobody answers never loses a model. When the plate changes, also by choosing another printer, the models keep their distance to its middle.
 - `MockEngine` opens the projects it wrote itself now, with their objects. `mock-project.3mf` is such a file.

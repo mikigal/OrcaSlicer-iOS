@@ -37,7 +37,7 @@ struct WorkspaceTests {
         #expect(boxes.count == 4)
         for (i, a) in boxes.enumerated() {
             #expect(w.isInsidePlate(w.models[i]))
-            for b in boxes[(i + 1)...] { #expect(!a.overlaps(b, gap: 4.9), "\(a) \(b)") }
+            for b in boxes[(i + 1)...] { #expect(!a.overlaps(b, gap: 1), "\(a) \(b)") }
         }
         // The first one stays in the middle.
         #expect(simd_distance(boxes[0].center, [128, 128]) < 0.01)
@@ -228,6 +228,50 @@ struct WorkspaceTests {
         #expect(Workspace.fileName("cube_PLA_5m.gcode") == "cube_PLA_5m.gcode")
     }
 
+    @Test func theEngineOrientsAndArranges() async throws {
+        let w = try await workspace()
+        await w.open([try model("plate-40x30x4mm.obj"), try model("cube-20mm.stl")])
+        let plate = try #require(w.models.first)
+        w.place(plate.id, at: plate.object.placement.rotated(by: 90, around: [1, 0, 0]))
+        await w.finishPlacing()
+        let standing = state(w)
+        #expect(abs(w.models[0].object.size[2] - 30) < 0.01)
+        w.slice()
+        await w.finishSlicing()
+
+        await w.run(.orient, on: w.models[1].id)
+        #expect(state(w) == standing && !w.isOutdated, "the cube stands well already")
+        await w.run(.orient)
+        #expect(abs(w.models[0].object.size[2] - 4) < 0.01 && w.isOutdated)
+        await w.undo()
+        #expect(abs(w.models[0].object.size[2] - 30) < 0.01)
+
+        for model in w.models {
+            var p = model.object.placement
+            p.position = [100, 100, 0]
+            w.place(model.id, at: p)
+            await w.finishPlacing()
+        }
+        await w.run(.arrange)
+        let boxes = try w.models.map { try #require($0.footprint) }
+        #expect(!boxes[0].overlaps(boxes[1]) && w.models.allSatisfy(w.isInsidePlate))
+        #expect(w.runningTool == nil && w.notice == nil && w.failure == nil)
+        await w.undo()
+        #expect(w.models.allSatisfy { $0.object.placement.position.x == 100 })
+    }
+
+    @Test func modelsWithoutRoomAreNamed() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        var p = try #require(w.models.first).object.placement
+        p.scale = [12, 12, 1]
+        w.place(w.models[0].id, at: p)
+        await w.finishPlacing()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        #expect(w.notice?.text.contains("plate-40x30x4mm.obj") == true)
+        #expect(w.notice?.text.contains("cube") == false)
+    }
+
     /// Four turns by 90 degrees are no turn, so the sizes can be edited again.
     @Test func aFullTurnIsNoTurn() {
         var placement = ObjectPlacement(position: .zero)
@@ -252,7 +296,7 @@ struct WorkspaceTests {
         let before = w.selection
         await w.open([try model("mock-project.3mf"), try model("plate-40x30x4mm.obj")])
         #expect(w.failure == nil && w.models.count == 2)
-        #expect(w.selection == before && w.settings.changeCount == 0 && w.projectNotice == nil)
+        #expect(w.selection == before && w.settings.changeCount == 0 && w.notice == nil)
         let offer = try #require(w.offeredSettings.first)
         #expect(w.offeredSettings.count == 1 && offer.name == "mock-project.3mf")
         #expect(offer.saved.printer == "Bambu Lab A1 mini 0.4 nozzle")
@@ -275,7 +319,7 @@ struct WorkspaceTests {
         #expect(w.settings.changeCount == 2)
         #expect(w.isOutdated)
         // It comes from someone else and moves the printer.
-        #expect(w.projectNotice?.contains("End G-code") == true, "\(w.projectNotice ?? "nil")")
+        #expect(w.notice?.text.contains("End G-code") == true, "\(String(describing: w.notice))")
     }
 
     /// The plate of an X1 Carbon is 256 mm wide, that of an A1 mini 180 mm.

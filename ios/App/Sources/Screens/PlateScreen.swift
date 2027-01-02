@@ -50,6 +50,7 @@ private struct PlateView: View {
                 canvas
                 if workspace.models.isEmpty { empty }
                 if workspace.canUndo || workspace.canRedo { undoButtons }
+                if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
             }
             panel
@@ -85,7 +86,7 @@ private struct PlateView: View {
         .sheet(isPresented: $showsModels) { ModelsSheet(workspace: workspace) }
         .sheet(isPresented: $showsPresets) { PresetsSheet(workspace: workspace) }
         .failureAlert(workspace)
-        .projectSettingsAlerts(workspace, isCovered: showsModels || showsPresets || isImporting || workspace.isFirstRun)
+        .workspaceNotices(workspace, isCovered: showsModels || showsPresets || isImporting || workspace.isFirstRun)
     }
 
     @ViewBuilder private var canvas: some View {

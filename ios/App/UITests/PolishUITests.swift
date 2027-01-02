@@ -28,6 +28,15 @@ final class PolishUITests: AppUITestCase {
         }
     }
 
+    func testPlateTools() {
+        launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl,cylinder-ascii.stl")
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        element(AccessibilityID.Plate.tools).tap()
+        XCTAssertTrue(app.buttons["Rozmieść wszystkie modele"].waitForExistence(timeout: 5))
+        capture("polish-plate-tools")
+    }
+
     func testProjectSettings() {
         launch(screen: "plate", language: .polish, "-open", "mock-project.3mf")
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
