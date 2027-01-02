@@ -11,7 +11,8 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
-- The app lane's wishes, in its order: saving user presets, which settings are enabled (`ConfigManipulation`), more preview colours, load progress
+- The app lane's wishes, in its order: which settings are enabled (`ConfigManipulation`), more preview colours, load progress
+- Import and export of user presets
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 
 ## Done
@@ -37,20 +38,35 @@ Developer: Mikołaj Gałązka
 - Choosing a printer puts the prime tower on its plate, as in the desktop app. Before, it stayed at 15, 220, and prints with two filaments failed on an A1 mini and many others. Checked with a cube in two filaments on 834 printers, one for each kind of plate and nozzle: 306 that failed for this reason print now, and none got worse. A project keeps the place of its own tower. The desktop release slices such projects for an X1 Carbon and an A1 mini to our toolpaths, but for 0.001 mm in one line that levels the plate.
 - **The prime tower keeps its place on the plate when filaments are added later**, and for turned towers (Creality Hi), plates that are not rectangles and areas a printer cannot use. It also moves away from objects. The core does this for slicing, arranging and saving, and the place in the settings stays as it is. The desktop app corrects the place too, but not for the last three cases. Checked with a cube in two and in four filaments on 831 printers: 126 slices that failed work now, and none got worse. Not compared with the desktop release, which is not on this Mac.
 - Boost has no private system calls (`__ulock_wait2`, `__ulock_wake`) any more, for which App Store review can reject an app. A setting of Boost does it, in `ios/deps/boost_user.hpp`, and `package.sh` refuses a core that has them. No other private call was found in the packed library for a device. G-code of two models is the same as before.
+- **Contract version 9**: saving and deleting a person's own presets, by the rules of the desktop app. The files are written first, so a failed write changes nothing, and passwords, keys and addresses of printers are never written. 16 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/UserPresetRules.swift`). Not checked: opening such a preset in the desktop app, and a real iPhone, whose disk tells upper and lower case apart.
+- A 3MF project that changes a filament in only one of several slots with it gives a warning now. Before, all slots got these changes silently.
 
 ## Known problems
 
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
 - Slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, and cannot be canceled. The loop is in the engine, in `WipeTower2::finish_layer()`. The cause is not examined.
+- The engine leaves out a person's preset whose file is damaged or whose parent is missing. Only the log says so, and the file stays. A preset of a vendor that is installed later hides a person's preset with the same name, as in the desktop app.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
 
-**Please run `build-deps.sh` and then `package.sh` again.** Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
+**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract version 9. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 
 **For the first upload:** the core calls `stat`, `fstat`, `lstat`, `statfs` and `mach_absolute_time`. As far as we know Apple wants a reason for these in a `PrivacyInfo.xcprivacy`, and the app has none yet. We did not check Apple's current list.
+
+**Contract version 9: a person's own presets**, in `LiveEngine` and `MockEngine`.
+
+- `savePreset(kind, slot:, as: name, replacing: false)` saves the selected preset with its changed settings. With its own name the changes go into the preset itself, which works only when `system == false`. With another name there is a new preset, it is selected, and the old one has its stored values again. Read `presets`, `selection()` and the settings again. All filament slots with the saved preset switch to the new one.
+- Call `checkPresetName` while the person types. `problem` is a text to show. `exists` means that saving would replace another of their presets: ask, then save with `replacing: true`. The desktop app suggests "<name> - Copy" for a preset of the system and the own name for a person's preset.
+- `deletePreset(kind, name:)` is final, so ask first, and name what is in `attached`: it is deleted too. The preset's `parent` is selected afterwards. A preset that is the `parent` of others is refused. After deleting the last printer none is selected, as at the first launch.
+- There is no renaming, as in the desktop app: save under the new name and delete the old one.
+- Selecting another preset still drops its changes. To ask "save, discard or transfer?" as the desktop app does, look at `settings(...).changed` before `selectPreset`. To transfer, set those values again afterwards. The desktop app does not offer that for printers.
+- Own presets have no `vendor`; group them by `system == false`.
+- A filament of the shared library that fits every printer is saved for the selected printer only, as in the desktop app.
+- The desktop app warns before saving when the first layer and the others differ by more than 30 °C (nozzle) or 15 °C (bed). The core does not; the app can see it in the settings.
+- The mock keeps saved presets until the app ends. The real core keeps them in files.
 
 **Contract version 8: orienting and arranging**, in `LiveEngine` and `MockEngine`. You asked which plate tools come next: these two are ready. Splitting, cutting and painting have no version yet; Mikołaj decides when.
 
