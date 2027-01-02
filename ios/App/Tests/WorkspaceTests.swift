@@ -104,6 +104,78 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Between launches
+
+    private func plateStore() -> PlateStore { PlateStore(folder: .temporaryDirectory.appending(path: "PlateStore-\(UUID().uuidString)")) }
+
+    private func launch(_ store: PlateStore) async throws -> Workspace {
+        store.removeUnused()
+        let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: nil, plateStore: store)
+        await w.restorePlate()
+        return w
+    }
+
+    @Test func thePlateComesBack() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let first = try await launch(store)
+        #expect(first.models.isEmpty && first.notice == nil)
+        await first.open([try model("mock-project.3mf"), try model("plate-40x30x4mm.obj")])
+        await first.duplicate(first.models[1].id)
+        var p = first.models[1].object.placement.rotated(by: 30, around: [1, 1, 0])
+        p.scale = [1, 2, 1]
+        first.place(first.models[1].id, at: p)
+        await first.finishPlacing()
+        await first.remove(first.models[0].id)
+        await first.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        await first.addFilament()
+        first.savePlate()
+
+        let second = try await launch(store)
+        #expect(second.failure == nil && second.notice == nil && second.offeredSettings.isEmpty)
+        #expect(state(second) == state(first) && second.models.count == 2)
+        #expect(second.models[0].object.placement.rotation == first.models[0].object.placement.rotation)
+        #expect(second.settings.presets[.process]?.values["wall_loops"] == .text("7") && second.settings.changeCount == 1)
+        #expect(!second.canUndo && !second.isBusy)
+        // Only files the plate needs are left.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.modelsFolder.path(percentEncoded: false)).count == 1)
+
+        // Changes are saved by themselves.
+        await second.remove(second.models[0].id)
+        for _ in 0..<1000 where store.load()?.models.count != 1 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(store.load()?.models.count == 1)
+    }
+
+    @Test func aPlateThatEndedTheAppIsNotOpenedAgain() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let first = try await launch(store)
+        await first.open([try model("cube-20mm.stl")])
+        first.savePlate()
+        store.beginOpening()
+        let second = try await launch(store)
+        #expect(second.models.isEmpty && second.notice != nil)
+        let third = try await launch(store)
+        #expect(third.models.isEmpty && third.notice == nil)
+    }
+
+    @Test func whatIsMissingIsNamed() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let first = try await launch(store)
+        await first.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        await first.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        first.savePlate()
+        var plate = try #require(store.load())
+        try FileManager.default.removeItem(at: store.url(of: plate.models[0]))
+        plate.settings[0].changes["gone_setting"] = .text("1")
+        try store.save(plate)
+        let second = try await launch(store)
+        #expect(second.models.map(\.object.name) == ["plate-40x30x4mm.obj"])
+        #expect(second.settings.changeCount == 1)
+        #expect(second.notice?.text.contains("cube-20mm.stl") == true && second.notice?.text.contains("gone_setting") == true)
+    }
+
     // MARK: Undo
 
     private func state(_ w: Workspace) -> [String] {

@@ -10,6 +10,8 @@ import SwiftUI
 ///     -settings-mode simple|advanced|expert|develop
 ///     -open NAME,NAME           sample models to put on the plate, for example cube-20mm.stl
 ///     -first-run yes|no         asks for the printer, or does not; without it only when none was chosen yet
+///     -remembers new|yes        keeps presets and plate in a place for tests; new starts with an empty one. Without it MockEngine
+///                               forgets everything, and the plate is forgotten with -open
 ///     -printers demo            adds a simulated printer
 ///     -printers fast            the same, and everything it does takes a tenth of the time
 ///     -engine mock              MockEngine, also when the real core is linked
@@ -25,6 +27,7 @@ struct LaunchOptions {
     var hasDemoPrinter = false
     var usesFastPrinters = false
     var firstRun: Bool?
+    private var remembersForTests = false
     var models: [URL] = []
     var benchmark: String?
 
@@ -49,6 +52,14 @@ struct LaunchOptions {
             return url
         }
         firstRun = Self.value(of: "-first-run", in: arguments).map { $0 == "yes" }
+        if let remembers = Self.value(of: "-remembers", in: arguments) {
+            guard ["new", "yes"].contains(remembers) else { fatalError("Unknown value of -remembers: \(remembers)") }
+            remembersForTests = true
+            if remembers == "new" {
+                Self.testPlates.clear()
+                UserDefaults.standard.removePersistentDomain(forName: Self.testSuite)
+            }
+        }
         let printers = Self.value(of: "-printers", in: arguments)
         hasDemoPrinter = printers != nil
         usesFastPrinters = printers == "fast"
@@ -61,6 +72,19 @@ struct LaunchOptions {
         case let other?: fatalError("Unknown appearance: \(other)")
         }
         #endif
+    }
+
+    private static let testSuite = "remembers-for-tests"
+    private static var testPlates: PlateStore { PlateStore(folder: .applicationSupportDirectory.appending(path: "TestPlate")) }
+
+    var selectionStore: SelectionStore? {
+        if remembersForTests { return SelectionStore(defaults: UserDefaults(suiteName: Self.testSuite) ?? .standard) }
+        return usesMockEngine ? nil : SelectionStore()
+    }
+
+    var plateStore: PlateStore? {
+        if remembersForTests { return Self.testPlates }
+        return usesMockEngine || !models.isEmpty ? nil : .standard
     }
 
     private static func value(of name: String, in arguments: [String]) -> String? {

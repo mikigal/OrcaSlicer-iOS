@@ -120,6 +120,8 @@ final class Workspace {
 
     private let engine: any SlicerEngine
     private let store: SelectionStore?
+    private let plateStore: PlateStore?
+    private var saving: Task<Void, Never>?
     private let project: ProjectID
     private var job: Task<Void, Never>?
     /// The latest wish for each object, while the engine is busy with an earlier one.
@@ -130,16 +132,18 @@ final class Workspace {
     private var sources: [Int: Source] = [:]
     private var nextKey = 0
     /// Grows with every change of the plate, the presets and the settings that the engine has taken.
-    private var revision = 0
+    private var revision = 0 { didSet { saveSoon() } }
     private var lastChange: Task<Void, Never>?
     private var exportFolders: [URL] = []
 
     /// - Parameters:
     ///   - store: remembers the selection between launches; nil forgets it.
+    ///   - plateStore: remembers the plate between launches, see `restorePlate`; nil forgets it.
     ///   - firstRun: whether to ask for the printer; nil asks when the store is empty.
-    init(engine: any SlicerEngine, store: SelectionStore?, firstRun: Bool? = nil) async throws {
+    init(engine: any SlicerEngine, store: SelectionStore?, plateStore: PlateStore? = nil, firstRun: Bool? = nil) async throws {
         self.engine = engine
         self.store = store
+        self.plateStore = plateStore
         isFirstRun = firstRun ?? (store.map { $0.load() == nil } ?? false)
         try await Self.restoreSelection(engine, store)
         settings = SettingsModel(engine: engine)
@@ -289,13 +293,13 @@ final class Workspace {
 
     // MARK: Models
 
-    private nonisolated static var modelsFolder: URL { .temporaryDirectory.appending(path: "Models") }
+    private nonisolated static var temporaryModels: URL { .temporaryDirectory.appending(path: "Models") }
     private nonisolated static var exportFolder: URL { .temporaryDirectory.appending(path: "Export") }
     private nonisolated static var projectFolder: URL { .temporaryDirectory.appending(path: "Project") }
 
     /// Deletes what earlier launches left behind. Only for the start of the app, before the engine opens.
     static func removeOldFiles() {
-        for folder in [modelsFolder, exportFolder, projectFolder, URL.temporaryDirectory.appending(path: "Engine")] {
+        for folder in [temporaryModels, exportFolder, projectFolder, URL.temporaryDirectory.appending(path: "Engine")] {
             try? FileManager.default.removeItem(at: folder)
         }
     }
@@ -319,7 +323,7 @@ final class Workspace {
         let isScoped = url.startAccessingSecurityScopedResource()
         defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
         // Undo may need the file later, when the other app's permission is gone.
-        let folder = Self.modelsFolder.appending(path: UUID().uuidString), file = folder.appending(path: url.lastPathComponent)
+        let folder = (plateStore?.modelsFolder ?? Self.temporaryModels).appending(path: UUID().uuidString), file = folder.appending(path: url.lastPathComponent)
         try await Task.detached {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             do { try FileManager.default.copyItem(at: url, to: file) } catch {
@@ -448,6 +452,94 @@ final class Workspace {
         if !list.contains(where: { $0.id == selected }) { selected = nil }
         updateFocus()
         await updatePicture()
+    }
+
+    // MARK: Between launches
+
+    private func saveSoon() {
+        guard plateStore != nil, saving == nil else { return }
+        saving = Task {
+            // Many steps of a gesture are saved once.
+            try? await Task.sleep(for: .milliseconds(500))
+            await finishChanges()
+            saving = nil
+            savePlate()
+        }
+    }
+
+    /// Writes the plate at once, before iOS can end the app. Does nothing in the middle of a change, which saves it later.
+    func savePlate() {
+        guard let plateStore, !isBusy else { return }
+        var plate = PlateStore.Plate()
+        plate.models = models.compactMap { model in
+            sources[model.key].map {
+                let file = $0.file.deletingLastPathComponent().lastPathComponent + "/" + $0.file.lastPathComponent
+                return .init(file: file, index: $0.index, placement: model.object.placement)
+            }
+        }
+        let presets = [(PresetKind.printer, 0, settings.presets[.printer]), (.process, 0, settings.presets[.process])]
+            + settings.filaments.enumerated().map { (.filament, $0, $1) }
+        plate.settings = presets.compactMap { kind, slot, preset in
+            guard let preset, !preset.changed.isEmpty else { return nil }
+            return .init(kind: Int(kind.rawValue), slot: slot, preset: preset.preset, changes: preset.values.filter { preset.changed[$0.key] != nil })
+        }
+        do { try plateStore.save(plate) } catch { report(error) }
+    }
+
+    /// Opens the plate of the last launch again. A plate that has ended the app before is not tried twice.
+    func restorePlate() async {
+        guard let plateStore else { return }
+        if plateStore.wasInterrupted {
+            notice = Notice(title: String(localized: "The Plate Is Empty"),
+                            text: String(localized: "The app was ended while it opened the plate of the last time, so it did not try again."))
+            plateStore.clear()
+            return
+        }
+        guard let saved = plateStore.load(), saved != PlateStore.Plate() else { return }
+        openings += 1
+        defer { openings -= 1 }
+        await perform { [self] in
+            plateStore.beginOpening()
+            defer { plateStore.endOpening() }
+            var lost: [String] = []
+            for entry in saved.settings { lost += await restore(entry) }
+            var left: [Int: PlateStore.Model] = [:]
+            for model in saved.models {
+                sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index)
+                left[nextKey] = model
+                nextKey += 1
+            }
+            var placements: [Int: ObjectPlacement] = left.mapValues(\.placement)
+            while let first = left.min(by: { $0.key < $1.key }) {
+                // Copies of one object need the file once for each.
+                let same = left.filter { $0.value.file == first.value.file }
+                let round = Dictionary(grouping: same, by: \.value.index).compactMap { $0.value.map(\.key).min() }
+                for key in round { left[key] = nil }
+                do { try await load(plateStore.url(of: first.value), round) } catch { for key in round { placements[key] = nil } }
+            }
+            for object in try await engine.objects(in: project) {
+                guard let key = keys[object.id], let placement = placements.removeValue(forKey: key) else { continue }
+                try await engine.placeObject(object.id, at: placement, in: project)
+            }
+            lost += saved.models.filter { model in !keys.values.contains { sources[$0]?.index == model.index && sources[$0]?.file == plateStore.url(of: model) } }
+                .map { ($0.file as NSString).lastPathComponent }
+            revision += 1
+            try await reload()
+            if !lost.isEmpty {
+                notice = Notice(title: String(localized: "Not Everything Came Back"), text: String(localized: "Missing since the last time: \(lost.formatted(.list(type: .and)))."))
+            }
+        }
+    }
+
+    /// Returns the names of settings the engine does not take any more, for example after an update.
+    private func restore(_ entry: PlateStore.Settings) async -> [String] {
+        guard let kind = PresetKind.allCases.first(where: { Int($0.rawValue) == entry.kind }),
+              (try? await engine.settings(kind, slot: entry.slot))?.preset == entry.preset else { return [entry.preset] }
+        var lost: [String] = []
+        for (key, value) in entry.changes.sorted(by: { $0.key < $1.key }) {
+            do { try await engine.changeSetting(key, to: value, in: kind, slot: entry.slot) } catch { lost.append(settings.definitions[key]?.title ?? key) }
+        }
+        return lost
     }
 
     private func updateFocus() {

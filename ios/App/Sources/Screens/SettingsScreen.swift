@@ -70,7 +70,7 @@ struct SettingsScreen: View {
     private func list(_ layout: SettingsLayout, _ model: SettingsModel, _ engineVersion: String) -> some View {
         List {
             Section {
-                Text("Changes are used for slicing. They are lost when you choose another preset or close the app.")
+                Text("Changes are used for slicing. They are lost when you choose another preset.")
                     .font(.footnote)
                 ForEach(layout.presets) { section in
                     if let count = model.presets[section.preset]?.changed.count, count > 0 {

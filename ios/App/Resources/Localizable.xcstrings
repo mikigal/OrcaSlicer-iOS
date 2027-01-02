@@ -649,12 +649,12 @@
         }
       }
     },
-    "Changes are used for slicing. They are lost when you choose another preset or close the app." : {
+    "Changes are used for slicing. They are lost when you choose another preset." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zmiany są używane podczas cięcia. Znikną, gdy wybierzesz inny profil lub zamkniesz aplikację."
+            "value" : "Zmiany są używane podczas cięcia. Znikną, gdy wybierzesz inny profil."
           }
         }
       }
@@ -1235,6 +1235,16 @@
         }
       }
     },
+    "Missing since the last time: %@." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brakuje: %@."
+          }
+        }
+      }
+    },
     "mm" : {
       "shouldTranslate" : false
     },
@@ -1354,6 +1364,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Normalny"
+          }
+        }
+      }
+    },
+    "Not Everything Came Back" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie wszystko udało się przywrócić"
           }
         }
       }
@@ -2519,6 +2539,16 @@
         }
       }
     },
+    "The app was ended while it opened the plate of the last time, so it did not try again." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikacja została zamknięta podczas otwierania ostatniej płyty, więc nie otwiera jej ponownie."
+          }
+        }
+      }
+    },
     "The changed settings of this filament will be lost." : {
       "localizations" : {
         "pl" : {
@@ -2545,6 +2575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Płyta się zmieniła. Potnij ją ponownie przed eksportem."
+          }
+        }
+      }
+    },
+    "The Plate Is Empty" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płyta jest pusta"
           }
         }
       }

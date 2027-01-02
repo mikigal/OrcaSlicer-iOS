@@ -231,6 +231,19 @@ final class PlateUITests: AppUITestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
+    func testThePlateIsStillThereAfterTheAppWasEnded() {
+        launch(screen: "plate", "-remembers", "new", "-open", "cube-20mm.stl,cylinder-ascii.stl")
+        assertVisible(AccessibilityID.Plate.models)
+        // Leaving the app saves the plate.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.terminate()
+        launch(screen: "plate", "-remembers", "yes")
+        assertVisible(AccessibilityID.Plate.models)
+        XCTAssertEqual(element(AccessibilityID.Plate.models).label, "2 models")
+        capture("plate-again")
+    }
+
     func testDuplicating() {
         openPlate("cube-20mm.stl")
         element(AccessibilityID.Plate.models).tap()
