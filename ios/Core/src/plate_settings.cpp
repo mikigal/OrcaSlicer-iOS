@@ -84,6 +84,7 @@ void core::forget_filament(Plate &plate, const RemovedFilament &filament)
         for (int &number : order)
             number -= number > removed;
     });
+    forget_filament(plate.layer_actions, filament);
 }
 
 void core::fit_filaments(Plate &plate, size_t count)
@@ -95,6 +96,7 @@ void core::fit_filaments(Plate &plate, size_t count)
             if (std::find(order.begin(), order.end(), number) == order.end())
                 order.push_back(number);
     });
+    fit_filaments(plate.layer_actions, count);
 }
 
 static std::string name_of_order(const std::string &key)

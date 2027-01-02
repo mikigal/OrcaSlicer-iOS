@@ -31,6 +31,39 @@ public struct FilamentOrder: Sendable, Equatable {
     }
 }
 
+/// What happens at one layer of a plate: an item of `SlicerEngine.layerActions(of:)`.
+public struct LayerAction: Sendable, Equatable, Codable {
+    public enum ActionType: String, Sendable, Codable {
+        /// The printer waits for a person. `text` is a note, or nil.
+        case pause
+        /// The print goes on with the slot `filament`. For plates that are printed with one filament otherwise.
+        case filament
+        /// `text` is G-code, which the printer gets as it is. Show it when the file comes from someone else.
+        case gcode
+        /// The "template_custom_gcode" of the printer.
+        case template
+        /// From a newer core.
+        case other
+
+        public init(from decoder: any Decoder) throws {
+            self = try Self(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .other
+        }
+    }
+
+    /// The top of the layer in mm. It happens before that layer is printed.
+    public let height: Double
+    public let type: ActionType
+    public let filament: Int?
+    public let text: String?
+
+    public init(height: Double, type: ActionType, filament: Int? = nil, text: String? = nil) {
+        self.height = height
+        self.type = type
+        self.filament = filament
+        self.text = text
+    }
+}
+
 extension SettingValue {
     /// The value of `PlateSetting.otherLayersOrder`.
     public init(_ orders: [FilamentOrder]) {

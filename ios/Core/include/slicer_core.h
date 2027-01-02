@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 22
+#define SC_CONTRACT_VERSION 23
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -332,9 +332,11 @@ typedef enum sc_file_content {
 // "warnings" say what could not be taken over. "setting" can be null.
 sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, uint32_t what, char **json, sc_error *error);
 
-// Gives the plate the name and the settings that this plate has in the file, and the place of its prime tower there. They replace
-// what the project has. `plate` is a "number" from sc_file_plates_json(), also of a plate without objects. Changes no objects.
-// Returns the same JSON as sc_project_object_take_over(). A setting that cannot be used here is left out with a warning.
+// Gives the plate the name and the settings that this plate has in the file, the place of its prime tower there, and what happens at
+// its layers, see sc_project_layer_actions_json(). They replace what the project has. `plate` is a "number" from
+// sc_file_plates_json(), also of a plate without objects. Changes no objects.
+// Returns the same JSON as sc_project_object_take_over(). What cannot be used here is left out with a warning. There is also a
+// warning when the file has G-code for some layers: it goes to the printer as it is, and the file can come from a stranger.
 sc_status sc_project_plate_take_over(sc_project *project, const char *path, int32_t plate, char **json, sc_error *error);
 
 // [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
@@ -395,6 +397,25 @@ sc_status sc_project_object_copy(sc_project *project, uint64_t object_id, sc_pro
 sc_status sc_project_name(sc_project *project, char **name, sc_error *error); // release with sc_string_free()
 sc_status sc_project_name_set(sc_project *project, const char *name, sc_error *error);
 
+// What happens at single layers of the plate, from the lowest to the highest. A person adds it in the desktop app, in the preview,
+// and it comes here with sc_project_plate_take_over(). Projects are saved with it. Empty for most plates:
+// [{"height": 6, "type": "pause", "filament": null, "text": "Put in the magnet"}]
+// It happens before the layer whose top is at "height" is printed. "type" is one of:
+//   "pause"     The printer waits for a person, with the "machine_pause_gcode" of the printer. "text" is a note, or null.
+//   "filament"  The print goes on with the slot "filament". For plates that are printed with one filament otherwise.
+//   "gcode"     "text" is G-code, which the printer gets as it is. Show it when the file comes from someone else.
+//   "template"  The "template_custom_gcode" of the printer.
+// More types can come later. When a filament slot is removed, changes to it are removed too.
+//
+// The list does not change with the objects and the settings, so some of it can be impossible: when the plate is printed object by
+// object, when a layer with this height is missing, or when two of them, other than changes of the filament, belong to the same
+// layer. A change of the filament is also impossible when the objects have several filaments, and for a spiral vase. Slicing leaves
+// that out, and a warning in sc_result_summary_json() names it. There is one too when the printer has no G-code for a pause.
+sc_status sc_project_layer_actions_json(sc_project *project, char **json, sc_error *error);
+
+// Removes one of them. `index` is its place in the list, starting at 0. SC_INVALID_ARGUMENT when there is none.
+sc_status sc_project_layer_action_remove(sc_project *project, int32_t index, sc_error *error);
+
 // Objects, their parts and ranges of their layers can have settings of their own, which replace those of the process. These
 // functions are like the mode "Objects" of the desktop app. `part_id` is the "id" of a part, a modifier or a range of layers, or 0
 // for the object itself. SC_INVALID_ARGUMENT for the other types of parts.
@@ -441,17 +462,19 @@ sc_status sc_project_setting_rules_json(sc_project *project, uint64_t object_id,
 sc_status sc_project_filament_set(sc_project *project, uint64_t object_id, uint64_t part_id, int32_t slot, sc_error *error);
 
 // The objects of a project at one moment: their shapes, parts and settings, how they stand, and their IDs. Also the name and the
-// settings of the plate. For undo, take one before each change and restore it. That works for every change of the project, also
-// for removed objects and for tools that make new ones. To undo that an object was moved, restore both projects. Presets and their
-// settings are not in it: after a filament slot was removed, what is restored follows that, like what was in the project then.
+// settings of the plate, and what happens at its layers. For undo, take one before each change and restore it. That works for
+// every change of the project, also for removed objects and for tools that make new ones. To undo that an object was moved, restore
+// both projects. Presets and their settings are not in it: after a filament slot was removed, what is restored follows that, like
+// what was in the project then.
 // It shares the triangles with the project, so it costs little. As long as it exists, it keeps those of removed objects.
 typedef struct sc_snapshot sc_snapshot;
 
 sc_status sc_project_snapshot_take(sc_project *project, sc_snapshot **snapshot, sc_error *error);
 
-// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. Its plate gets the name
-// and the settings. The snapshot stays as it is and can be restored again. It does not need the project it was taken from. Open
-// sc_painting again afterwards: one that was open before can still have what is undone now, and would put it back.
+// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. Its plate gets the name,
+// the settings and what happens at its layers. The snapshot stays as it is and can be restored again. It does not need the project
+// it was taken from. Open sc_painting again afterwards: one that was open before can still have what is undone now, and would put
+// it back.
 sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *snapshot, sc_error *error);
 
 // Safe from any thread, unless the same snapshot is being restored.
@@ -1062,8 +1085,9 @@ sc_status sc_calibration_check_json(sc_engine *engine, const char *kind, const c
 // whose lines go far beyond the small cubes that are its objects.
 // sc_project_export_3mf() writes the settings of the test as changes of the presets, as the desktop app does. The engine changes the
 // tested value with the height while it slices, and a project file cannot say so. Opened again, a tower is an ordinary model that
-// prints everything with the first value, and the lines of "pressureAdvanceLine" are missing. Only "flowRatio" is complete then. So
-// keep the kind and the values, and make the test again. The file of sc_result_export_3mf(), for the printer, is complete.
+// prints everything with the first value, and the lines of "pressureAdvanceLine" are missing. Only "flowRatio" is complete then, and
+// "pressureAdvancePattern" with sc_project_plate_take_over(), because its lines are G-code at layers. So keep the kind and the values,
+// and make the test again. The file of sc_result_export_3mf(), for the printer, is complete.
 sc_status sc_calibration_create(sc_engine *engine, const char *kind, const char *values, sc_project **project, sc_error *error);
 
 // What the project tests, or null when it is no calibration:

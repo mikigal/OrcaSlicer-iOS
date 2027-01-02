@@ -292,13 +292,23 @@ public protocol SlicerEngine: Actor {
     func resetPlateSetting(_ key: String?, of project: ProjectID) throws(EngineError)
     /// As `settingRules(_:slot:)`, for the values of the plate.
     func plateSettingRules(of project: ProjectID) throws(EngineError) -> [SettingRule]
-    /// Gives the plate the name and the settings it has in a 3MF project, and the place of its prime tower there. They replace what the
-    /// project has. `number` is that of a `FilePlate`, also of one without objects.
+    /// What happens at single layers, from the lowest to the highest: pauses, G-code and changes of the filament, which a person added in
+    /// the desktop app. They come with `takeOverPlate`, and projects are saved with them. Empty for most plates.
+    ///
+    /// The list does not change with the objects and the settings. What is impossible with them, slicing leaves out, and
+    /// `SliceSummary.warnings` name it: everything when the plate is printed object by object, what is above the print, and changes of the
+    /// filament when the objects have several filaments, or for a spiral vase. When a filament slot is removed, changes to it are removed.
+    func layerActions(of project: ProjectID) throws(EngineError) -> [LayerAction]
+    /// `index` is the place in that list. Fails with `.invalidArgument` when there is none.
+    func removeLayerAction(at index: Int, of project: ProjectID) throws(EngineError)
+    /// Gives the plate the name and the settings it has in a 3MF project, the place of its prime tower there, and its `layerActions`. They
+    /// replace what the project has. `number` is that of a `FilePlate`, also of one without objects.
     ///
     /// To open all plates of a file, call `applyFileSettings` once, and then for each plate `createProject`, `addFile` if it has
     /// objects, `takeOver` for each of them, and this.
     ///
-    /// Returns what could not be taken over.
+    /// Returns what could not be taken over. There is also a warning when the file has G-code for some layers: it goes to the printer as
+    /// it is, and the file can come from a stranger.
     @discardableResult
     func takeOverPlate(_ number: Int, of url: URL, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning]
     /// As `exportProject`, with each project as a plate of the file, in this order. They can be empty.

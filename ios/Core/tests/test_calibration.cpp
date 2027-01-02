@@ -1133,7 +1133,25 @@ TEST_CASE("A saved calibration has its settings but not its steps", "[calibratio
         CHECK(layers.find("K0.045") != std::string::npos);
         CHECK(layers.find("start pressure advance pattern for layer") != std::string::npos);
         // Nothing of it stays behind in the project.
-        CHECK(values_by_height(test.gcode(), "M900 ", "K") == values_by_height(Test(engine, "pressureAdvancePattern").gcode(), "M900 ", "K"));
+        const std::string gcode = test.gcode();
+        CHECK(values_by_height(gcode, "M900 ", "K") == values_by_height(Test(engine, "pressureAdvancePattern").gcode(), "M900 ", "K"));
+
+        // The plate of the file has them too.
+        engine.json([&](char **out, sc_error *e) { return sc_file_settings_apply(engine.handle, file.c_str(), out, e); });
+        Project opened(engine);
+        open(opened);
+        engine.json([&](char **out, sc_error *e) { return sc_project_plate_take_over(opened.handle, file.c_str(), 1, out, e); });
+        Slice slice(opened);
+        REQUIRE(slice.wait() == SC_OK);
+        const auto lines = [](const std::string &text) {
+            std::vector<std::string> found;
+            for (const Command &command : commands(text, "M900 "))
+                found.push_back(command.line);
+            return found;
+        };
+        CHECK(lines(gcode).size() > 20);
+        CHECK(lines(slice.gcode()) == lines(gcode));
+        CHECK(slice.summary()["warnings"].empty());
     }
 }
 

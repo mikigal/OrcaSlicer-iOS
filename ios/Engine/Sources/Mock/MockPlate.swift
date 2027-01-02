@@ -1,6 +1,6 @@
 import Foundation
 
-/// The name and the settings of a plate for MockEngine. Follows the rules of sc_project_setting_set() for a plate.
+/// The name and the settings of a plate for MockEngine, and what happens at its layers. Follows the rules of sc_project_setting_set() for a plate.
 struct MockPlate: Codable, Sendable, Equatable {
     var name = ""
     var changes: [String: SettingValue] = [:]
@@ -8,6 +8,8 @@ struct MockPlate: Codable, Sendable, Equatable {
     var filaments = 0
     /// What is tested with it.
     var calibration: CalibrationInfo?
+    /// Sorted by height.
+    var layerActions: [LayerAction] = []
 
     private static let orders = [PlateSetting.firstLayerOrder.rawValue, PlateSetting.otherLayersOrder.rawValue]
 
@@ -60,6 +62,10 @@ struct MockPlate: Codable, Sendable, Equatable {
     mutating func forgetFilament(_ slot: Int) {
         changeOrders { slots in slots.filter { $0 != slot }.map { $0 > slot ? $0 - 1 : $0 } }
         if slot < filaments { filaments -= 1 }
+        layerActions = layerActions.compactMap { action in
+            guard let old = action.filament, old >= slot else { return action }
+            return old == slot ? nil : LayerAction(height: action.height, type: action.type, filament: old - 1, text: action.text)
+        }
     }
 
     /// After slots were added, or replaced by those of a file.
@@ -69,6 +75,7 @@ struct MockPlate: Codable, Sendable, Equatable {
             return left + (0..<count).filter { !left.contains($0) }
         }
         filaments = count
+        layerActions.removeAll { $0.filament ?? 0 >= max(count, 1) }
     }
 
     private mutating func changeOrders(_ change: ([Int]) -> [Int]) {

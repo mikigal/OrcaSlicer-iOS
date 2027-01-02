@@ -6,6 +6,7 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
+- Comparing contract version 23 with the desktop release. The release is not on this Mac any more, so the new case "layers" in `compare-desktop.sh` **has not run**; only the core's half of it has. What the release made of five older cases is still here, and the core of now gives the same toolpaths for them.
 
 ## Next
 
@@ -13,6 +14,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Contract version 23**: pauses, G-code and changes of the filament at layers, which a person added in the desktop app, come with the plate of a 3MF, are sliced, and are saved again. They can be listed and removed; adding new ones here is not possible yet. What cannot happen is left out of the slice with a warning that names it, where the engine says nothing, or does it at the wrong layer. The prime tower and arranging know that a layer can need a second filament. A saved pressure advance pattern is complete again when its plate is taken over. 9 new core test cases; `MockEngine` and the real core pass the same rules (`LayerActionRules.swift`). `compare-simulator.sh` and `compare-app.sh` are identical, and so is a slice with two pauses, G-code and two changes of the filament on the Mac and in the simulator. No printer has printed such a file yet.
 - **Slicing ends with every width of the prime tower**, corrected in our copies of the engine's two towers (`ios/CMakeLists.txt`), without changing upstream's files. The engine divides by the room between the walls of the tower, which could be 0. Then a slice never ended, could not be canceled and filled the memory. It happened by itself with two filaments on FELIX printers for food with a 3 or 4 mm nozzle, and on others with a small "prime_tower_width", for example 3 mm with a 0.8 mm nozzle.
 - **A crash on printers of Bambu Lab**, found on the way: with a 0.8 mm nozzle and a prime tower of 2 mm, the smallest width one can enter, the engine crashed, and the app with it. Towers that are too narrow now get the smallest width that works, four lines or three for Bambu Lab, whatever the setting says. Where that makes them longer than the plate, the slice ends with the engine's error. Wider towers give the same G-code to the byte, and `compare-desktop.sh` and upstream's tests pass.
 - **Bambu Lab's printers by hand**: temperatures of nozzles, bed and chamber, fans, light, speed, homing, moving and filament, with the limits of each model from upstream's data. An order is checked against the state right before it is sent, and never sent twice. 145 tests of the client against the mock, which now has heaters, axes and filament and writes down what would have done damage. **No real printer yet.**
@@ -83,11 +85,19 @@ Developer: Mikołaj Gałązka
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 - A layer height such as 0.001 mm is allowed, and takes very long and much memory.
 - A project can bring an SVG drawing that is very large when it is unpacked: the engine unpacks it before our limit applies. Texts of old versions of Bambu Studio (`text_info`) open as usual parts, as in the desktop app.
-- A calibration that was saved as a project loses its steps by height when it is opened again, as in the desktop app. Only the flow ratio is complete then.
-- Pauses, and G-code or changes of the filament at a layer, are not taken over from a 3MF. The app gets a warning.
+- A calibration that was saved as a project loses its steps by height when it is opened again, as in the desktop app. Only the flow ratio is complete then, and the pressure advance pattern.
+- A change of the colour by hand (M600) at a layer is left out of a 3MF with a warning. The engine has no G-code for it any more, and the desktop app does nothing there either.
 - `{plate_number}` in G-code and messages such as "Plate 1: ..." always say 1.
 
 ## Messages for the app lane
+
+**Contract version 23: pauses, G-code and changes of the filament at layers.** Run `package.sh` again. Your source builds unchanged, and `takeOverPlate` brings them without another call.
+
+- `layerActions(of:)` has the list, for example for the page of the plate or as marks beside the layers in the preview. `removeLayerAction(at:of:)` removes one, and snapshots bring it back. `height` is the top of the layer before which it happens.
+- **G-code there can come from a stranger and goes to the printer as it is.** `takeOverPlate` has a warning about it, so please show its warnings, and the `text` of a `.gcode` before a person prints.
+- What cannot happen with the objects and settings of now is in `SliceSummary.warnings` after slicing. The list keeps it.
+- To try it without a file: `MockEngine.setLayerActions(_:of:)`. Files that the mock saves have them too.
+- Adding new ones needs a contract of its own. Tell us when you want the button for it in the preview.
 
 **Please run `package.sh` again.** A prime tower that is too narrow could make a slice run forever, or crash the app. Nothing changes in the contract or in your code. If you show "prime_tower_width" somewhere yourself: below four lines (1.25 times the nozzle each) the tower gets wider than the setting.
 

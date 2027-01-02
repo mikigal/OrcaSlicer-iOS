@@ -280,6 +280,33 @@ struct MockEngineTests {
         try await checkPlateRules(MockEngine(behavior: .instant))
     }
 
+    @Test func actionsAtLayersFollowTheContract() async throws {
+        let engine = try MockEngine(behavior: .instant), file = URL.temporaryDirectory.appending(path: "LayerActions-\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = try await engine.createProject(), second = try await engine.createProject()
+        try await engine.setLayerActions(fileLayerActions.reversed(), of: first)
+        try await engine.exportProjects([first, second], to: file, pictures: nil)
+        try await checkLayerActionRules(engine, file: file)
+    }
+
+    /// As sc_project_layer_actions_json() describes it. The real core is tested in ios/Core/tests/test_layer_actions.cpp.
+    @Test func slicesDoWhatHappensAtLayers() async throws {
+        let engine = try MockEngine(behavior: .instant), project = try await engine.createProject()
+        try await engine.addFile(#require(MockFixtures.modelURL("cube-20mm.stl")), to: project)
+        try await engine.selectPreset(.filament, slot: 1, name: "Bambu PLA Basic @BBL X1C")
+        func slice(_ actions: [LayerAction]) async throws -> any SliceResult {
+            try await engine.setLayerActions(actions, of: project)
+            return try await engine.slice(project) { _ in }
+        }
+        #expect(try await slice([.init(height: 6, type: .pause), .init(height: 6, type: .filament, filament: 1)]).summary.warnings.isEmpty)
+        let double = try await slice([.init(height: 6, type: .pause), .init(height: 6.05, type: .gcode, text: "M300")]).summary.warnings
+        #expect(double.count == 1 && double[0].text.contains("pause at 6 mm"))
+        #expect(try await slice([.init(height: 8, type: .template)]).summary.warnings.map(\.setting) == ["template_custom_gcode"])
+        try await engine.changePlateSetting("spiral_mode", to: .text("1"), of: project)
+        let vase = try await slice([.init(height: 6, type: .pause), .init(height: 8, type: .filament, filament: 1)]).summary
+        #expect(vase.warnings.map(\.setting) == ["spiral_mode"] && vase.filaments.map(\.slot) == [0])
+    }
+
     @Test func calibrationsFollowTheContract() async throws {
         let engine = try MockEngine(behavior: .instant)
         try await checkCalibrationRules(engine)

@@ -40,17 +40,24 @@ struct MockToolpaths {
     private static let firstLayerSpeed: Float = 50
     private static let retractTime: Float = 0.03
 
-    static func generate(boxes: [Box], settings: Settings) -> MockToolpaths {
-        var paths = MockToolpaths(settings: settings)
-        let tallest = boxes.map(\.height).max() ?? 0
-        let layerCount = max(1, Int((tallest / settings.layerHeight).rounded()))
+    static func layerCount(of boxes: [Box], height: Float) -> Int {
+        max(1, Int(((boxes.map(\.height).max() ?? 0) / height).rounded()))
+    }
+
+    /// `actions` are by layer, see `MockLayerActions`.
+    static func generate(boxes: [Box], settings: Settings, actions: [Int: [LayerAction]] = [:]) -> MockToolpaths {
+        var paths = MockToolpaths(settings: settings), changed: Int?
+        let layerCount = layerCount(of: boxes, height: settings.layerHeight)
         paths.moves.reserveCapacity(layerCount * boxes.count * 64)
         for i in 0..<layerCount {
             paths.beginLayer(i)
-            paths.filament = boxes.first?.filament ?? 0
+            for action in actions[i] ?? [] {
+                if action.type == .filament { changed = action.filament } else { paths.append(.other, role: .none, feed: 0) }
+            }
+            paths.filament = changed ?? boxes.first?.filament ?? 0
             if i == 0 { paths.skirt(around: boxes) }
             for box in boxes {
-                paths.filament = box.filament
+                paths.filament = changed ?? box.filament
                 let boxLayers = max(1, Int((box.height / settings.layerHeight).rounded()))
                 if i < boxLayers { paths.object(box, layer: i, of: boxLayers) }
             }

@@ -45,6 +45,7 @@ struct sc_job
         , config(core::slicing_config(project))
         , plate_name(project.plate.name)
         , calibration(project.plate.calibration)
+        , layer_actions(project.plate.layer_actions)
         , is_bbl_printer(engine.presets.is_bbl_vendor())
         , print(std::make_unique<Print>())
     {
@@ -80,6 +81,7 @@ struct sc_job
     DynamicPrintConfig     config;
     std::string            plate_name;
     const std::shared_ptr<const core::Calibration> calibration; // NULL for everything else
+    const core::LayerActions layer_actions;
     const bool             is_bbl_printer;
     ThumbnailsList         pictures; // in the G-code
 
@@ -202,7 +204,8 @@ void sc_job::process_and_export()
     }
 
     const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
-    print->apply(model, config);
+    const auto   warn_about_layers = [this](const std::string &text, const std::string &setting) { warn(text, setting); };
+    core::apply_with_layer_actions(*print, model, config, layer_actions, warn_about_layers);
     check_layer_heights(*print);
     for (const PrintObject *object : print->objects())
         for (const std::string &text : core::describe_unprintable_ranges(config, *object->model_object()))
@@ -226,6 +229,10 @@ void sc_job::process_and_export()
 
     throw_if_canceled();
     print->process();
+    if (!layer_actions.gcodes.empty() && core::forget_missing_layers(*print, model, warn_about_layers)) {
+        print->apply(model, config); // what is sliced already stays
+        print->process();
+    }
     warn(print->get_conflict_string(), {}, true);
 
     auto                 sliced = std::make_unique<sc_result>(engine.temp_dir / fs::unique_path("slice-%%%%%%%%.gcode"));

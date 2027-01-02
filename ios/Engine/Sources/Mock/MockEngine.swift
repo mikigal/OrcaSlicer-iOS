@@ -663,6 +663,28 @@ public actor MockEngine: SlicerEngine {
         return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_project_setting_rules_json")
     }
 
+    public func layerActions(of project: ProjectID) throws(EngineError) -> [LayerAction] {
+        _ = try objectsOf(project)
+        let list = ownPlates[project]?.layerActions.map { action in
+            ["height": action.height, "type": action.type.rawValue, "filament": action.filament ?? NSNull(), "text": action.text ?? NSNull()] as [String: Any]
+        }
+        return try ContractJSON.decode([LayerAction].self, from: ContractJSON.encode(list ?? []), function: "sc_project_layer_actions_json")
+    }
+
+    public func removeLayerAction(at index: Int, of project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        guard ownPlates[project]?.layerActions.indices.contains(index) == true else {
+            throw EngineError(.invalidArgument, "The plate has no pause or change with the number \(index).")
+        }
+        ownPlates[project]!.layerActions.remove(at: index)
+    }
+
+    /// Only the mock has this, to make files with them: in the real core they come from projects of the desktop app.
+    public func setLayerActions(_ actions: [LayerAction], of project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        ownPlates[project, default: MockPlate(filaments: selected.filaments.count)].layerActions = actions.sorted { $0.height < $1.height }
+    }
+
     public func takeOverPlate(_ number: Int, of url: URL, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning] {
         _ = try objectsOf(project)
         guard let file = try MockProjectFile.read(url), file.plateList.indices.contains(number - 1) else {
@@ -677,6 +699,16 @@ public actor MockEngine: SlicerEngine {
         plate.changes = used
         for key in [PlateSetting.firstLayerOrder.rawValue, PlateSetting.otherLayersOrder.rawValue] where used[key] != nil && plate.filaments > slots {
             warnings.append(["text": "The file has \(plate.filaments) filaments. Those that are missing here are left out.", "setting": key])
+        }
+        plate.layerActions = file.layerActions?[number - 1] ?? []
+        let missing = plate.layerActions.filter { $0.filament ?? 0 >= slots }.map(MockLayerActions.describe)
+        if !missing.isEmpty {
+            warnings.append(["text": "The plate uses filaments of its file that are missing here. This is left out: \(missing.joined(separator: ", ")).",
+                             "setting": NSNull()])
+        }
+        if plate.layerActions.contains(where: { $0.type == .gcode }) {
+            warnings.append(["text": "The plate has G-code of its own at some layers in its file. The printer gets it as it is, so print it only when you trust the file.",
+                             "setting": NSNull()])
         }
         plate.fit(slots)
         ownPlates[project] = plate
@@ -1258,6 +1290,7 @@ public actor MockEngine: SlicerEngine {
         let file = MockProjectFile(printer: selected.printer, process: selected.process, filaments: selected.filaments,
                                    plateType: plate.type, changes: changes, parents: parents, objects: objects,
                                    plates: projects.map { ownPlates[$0]?.name ?? "" }, plateSettings: projects.map { ownPlates[$0]?.used(on: plate) ?? [:] },
+                                   layerActions: projects.map { ownPlates[$0]?.layerActions ?? [] },
                                    picture: drawn.isEmpty ? "none" : drawn.joined(separator: ", "))
         do {
             try file.data().write(to: url, options: .atomic)
@@ -1286,6 +1319,8 @@ public actor MockEngine: SlicerEngine {
         // The only setting the mock's toolpaths follow, and only in the process.
         let layerHeight = try process(of: project).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
         let heights = try layerHeights()
+        let layerActions = ownPlates[project]?.layerActions ?? [], printerValues = try settings(.printer, slot: 0).values
+        let plateValues = try process(of: project).values.merging(ownPlates[project]?.used(on: plate) ?? [:]) { $1 }
 
         // What is below the plate or beside it is not printed.
         let (least, most) = plate.bounds
@@ -1316,7 +1351,8 @@ public actor MockEngine: SlicerEngine {
             if index == stages.count / 2, let failure = behavior.sliceFailure { throw failure }
         }
 
-        let paths = MockToolpaths.generate(boxes: boxes, settings: .init(layerHeight: layerHeight))
+        let actions = MockLayerActions(layerActions, boxes: boxes, layerHeight: layerHeight, process: plateValues, printer: printerValues)
+        let paths = MockToolpaths.generate(boxes: boxes, settings: .init(layerHeight: layerHeight), actions: actions.byLayer)
         let filament = selection.filaments.first ?? ""
         let summary: [String: Any] = [
             "time": paths.totalTime,
@@ -1326,7 +1362,7 @@ public actor MockEngine: SlicerEngine {
                 ["text": "\"\($0.name)\" is outside the plate and will not be printed.", "setting": NSNull(), "blocking": false] as [String: Any]
             } + printed.flatMap { $0.describeRanges(outside: heights) }.map {
                 ["text": $0, "setting": MockLayerRange.height, "blocking": false]
-            },
+            } + actions.warnings,
             "filename": "\((objects[0].name as NSString).deletingPathExtension)_\(Self.filamentType(base(.filament, filament)))_\(Self.printTime(paths.totalTime)).gcode",
         ]
         let result = MockSliceResult(
@@ -1548,6 +1584,8 @@ private struct MockProjectFile: Codable {
     var plates: [String]?
     /// The settings of their own, one for each of `plates`.
     var plateSettings: [[String: SettingValue]]?
+    /// What happens at their layers, one list for each of `plates`.
+    var layerActions: [[LayerAction]]?
     let picture: String
 
     /// The document of `sc_file_plates_json`.

@@ -606,6 +606,16 @@ public actor LiveEngine: SlicerEngine {
         try settingRules(of: 0, part: nil, in: project)
     }
 
+    public func layerActions(of project: ProjectID) throws(EngineError) -> [LayerAction] {
+        let project = try handle(project)
+        return try decode([LayerAction].self, "sc_project_layer_actions_json") { sc_project_layer_actions_json(project.pointer, $0, $1) }
+    }
+
+    public func removeLayerAction(at index: Int, of project: ProjectID) throws(EngineError) {
+        let project = try handle(project), index = Int32(exactly: index) ?? -1 // no list is that long
+        try check { sc_project_layer_action_remove(project.pointer, index, $0) }
+    }
+
     public func takeOverPlate(_ number: Int, of url: URL, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning] {
         let project = try handle(project), number = Int32(exactly: number) ?? 0 // no plate has this number
         return try decode(TakenOver.self, "sc_project_plate_take_over") {

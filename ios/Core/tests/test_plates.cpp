@@ -1089,23 +1089,6 @@ TEST_CASE("Settings of a plate that cannot be taken over", "[plates][3mf]")
     CHECK(plate.value("spiral_mode") == "1");
 }
 
-TEST_CASE("Plates in files with pauses", "[plates][3mf]")
-{
-    Engine   engine;
-    Project  project(engine, {CUBE}), other(engine, {CUBE});
-    fs::path file = save({&project, &other});
-    write_zip_entry(file, "Metadata/custom_gcode_per_layer.xml", R"(<?xml version="1.0" encoding="utf-8"?>
-<custom_gcodes_per_layer>
-<plate><plate_info id="1"/><mode value="MultiAsSingle"/></plate>
-<plate><plate_info id="2"/><layer top_z="6" type="1" extruder="1" color="" extra="" gcode="M400 U1"/><mode value="MultiAsSingle"/></plate>
-</custom_gcodes_per_layer>)");
-    CHECK(Plate(project).take_over(file, 1).empty());
-    const json warnings = Plate(other).take_over(file, 2);
-    REQUIRE(warnings.size() == 1);
-    CHECK(warnings[0]["text"].get<std::string>().find("pauses") != std::string::npos);
-    CHECK(warnings[0]["setting"] == nullptr);
-}
-
 TEST_CASE("Nozzles that a person chose for the filaments of a plate", "[plates][3mf]")
 {
     Engine         engine(H2D);

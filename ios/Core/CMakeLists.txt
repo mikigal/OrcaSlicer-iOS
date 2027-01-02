@@ -11,6 +11,7 @@ add_library(slicer_core STATIC
     src/file_settings.cpp
     src/font_file.cpp src/font_file.hpp
     src/job.cpp
+    src/layer_actions.cpp src/layer_actions.hpp
     src/layer_ranges.cpp src/layer_ranges.hpp
     src/measure.cpp
     src/object_settings.cpp src/object_settings.hpp

@@ -160,6 +160,13 @@ import Testing
         try await checkPlateRules(engine())
     }
 
+    @Test func actionsAtLayersFollowTheContract() async throws {
+        let file = URL.temporaryDirectory.appending(path: "LayerActions-\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try LayerActionFile.write(to: file)
+        try await checkLayerActionRules(engine(), file: file)
+    }
+
     @Test func calibrationsFollowTheContract() async throws {
         try await checkCalibrationRules(engine())
         try await checkInputShapingRules(engine())

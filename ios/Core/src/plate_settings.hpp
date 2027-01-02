@@ -3,6 +3,7 @@
 #pragma once
 
 #include "common.hpp"
+#include "layer_actions.hpp"
 
 #include <libslic3r/PrintConfig.hpp>
 
@@ -24,6 +25,7 @@ struct Plate
     std::string                name;
     Slic3r::DynamicPrintConfig config; // its settings as the engine has them, and the place of its prime tower if a file gave it one
     std::shared_ptr<const Calibration> calibration; // for a project that was made as one
+    LayerActions                       layer_actions;
 };
 
 // Without those that do not count now, because the selected printer does not have this type of plate.
@@ -42,7 +44,7 @@ nlohmann::json plate_rules_json(const sc_project &project);
 void           set_plate_setting(sc_project &project, const std::string &key, const nlohmann::json &value);
 void           reset_plate_setting(sc_project &project, const char *key); // all when it is NULL
 
-// The orders of filaments name all of them by number. Call the first one before a filament slot is removed, and the second one
+// The orders of filaments name all of them by number, and what happens at a layer can name one. Call the first one before a filament slot is removed, and the second one
 // after their number changed.
 void forget_filament(Plate &plate, const RemovedFilament &filament);
 void fit_filaments(Plate &plate, size_t count);

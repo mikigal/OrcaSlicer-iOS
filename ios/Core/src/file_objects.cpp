@@ -114,27 +114,6 @@ Vec2d core::plate_offset(const Pointfs &shape, size_t count, int number)
     return layout.middle_of(number) - layout.middle;
 }
 
-// Pauses, and changes of the filament at a height.
-static bool has_gcode_at_layers(const std::string &path, int plate)
-{
-    using boost::property_tree::ptree;
-    const std::optional<std::string> text = core::read_3mf_entry(path, "Metadata/custom_gcode_per_layer.xml");
-    if (!text || text->empty())
-        return false;
-    ptree tree;
-    try {
-        std::istringstream stream(*text);
-        read_xml(stream, tree);
-    } catch (const boost::property_tree::ptree_error &) {
-        throw Error(SC_FILE_ERROR, "The list of pauses in this file is damaged.");
-    }
-    static const ptree EMPTY;
-    for (const auto &[tag, item] : tree.get_child("custom_gcodes_per_layer", EMPTY))
-        if (tag == "plate" && item.get("plate_info.<xmlattr>.id", 0) == plate && item.count("layer") != 0)
-            return true;
-    return false;
-}
-
 // --- Reading ---------------------------------------------------------------------------------------------------------
 
 // How finely curved STEP surfaces become triangles; the desktop app's defaults.
@@ -393,10 +372,11 @@ sc_status sc_project_plate_take_over(sc_project *project, const char *path, int3
         if (found == plates.end())
             throw Error(SC_INVALID_ARGUMENT, "The file has no plate " + std::to_string(plate) + ".");
         const std::optional<Vec2d> tower    = core::file_tower_place(project->engine, path, plate);
-        const bool                 pauses   = has_gcode_at_layers(path, plate);
+        core::LayerActions         actions  = core::read_layer_actions(path, plate);
         json                       warnings = core::take_over(*project, found->name, found->data);
-        if (pauses)
-            warn(warnings, "The plate has pauses or changes of the filament at some layers in its file. This app does not read them.");
+        project->plate.layer_actions = core::usable_layer_actions(
+            std::move(actions), project->engine.presets.filament_presets.size(),
+            [&warnings](const std::string &text, const std::string &setting) { warn(warnings, text, setting); });
         if (tower) {
             project->plate.config.set_key_value("wipe_tower_x", new ConfigOptionFloats{tower->x()});
             project->plate.config.set_key_value("wipe_tower_y", new ConfigOptionFloats{tower->y()});

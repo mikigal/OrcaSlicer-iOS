@@ -209,13 +209,14 @@ static std::set<uint64_t> arrange(sc_project &project, const std::vector<ModelOb
     const bool         is_bbl = project.engine.presets.is_bbl_vendor();
     Print              print;
     print.is_BBL_printer() = is_bbl;
-    print.apply(project.model, config);
+    Model model = project.model; // shares the meshes
+    core::apply_with_layer_actions(print, model, config, project.plate.layer_actions);
     std::vector<const ModelInstance *> staying;
     for (const ModelInstance *instance : core::all_instances(project.model))
         if (std::find(objects.begin(), objects.end(), instance->get_object()) == objects.end())
             staying.push_back(instance);
     if (core::fit_prime_tower(print, config, staying))
-        print.apply(project.model, config);
+        print.apply(model, config);
     ArrangeParams params = arrange_params(print, options);
 
     struct Item

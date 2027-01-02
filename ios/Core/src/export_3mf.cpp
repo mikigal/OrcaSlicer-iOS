@@ -71,7 +71,8 @@ static Vec2d find_prime_tower(const sc_project &project)
     DynamicPrintConfig settings = core::slicing_config(project);
     Print              print;
     print.is_BBL_printer() = project.engine.presets.is_bbl_vendor();
-    print.apply(project.model, settings);
+    Model model = project.model; // shares the meshes
+    core::apply_with_layer_actions(print, model, settings, project.plate.layer_actions);
     core::fit_prime_tower(print, settings, core::all_instances(project.model));
     return {settings.option<ConfigOptionFloats>("wipe_tower_x")->get_at(0), settings.option<ConfigOptionFloats>("wipe_tower_y")->get_at(0)};
 }
@@ -99,6 +100,8 @@ static void write_projects(const std::vector<sc_project *> &projects, const std:
         plate.filament_maps    = config.option<ConfigOptionInts>("filament_map", true)->values;
         plate.printer_model_id = core::printer_model_id(engine);
         plate.nozzle_diameters = config.option("nozzle_diameter")->serialize();
+        if (!project.plate.layer_actions.gcodes.empty())
+            model.plates_custom_gcodes[int(i)] = project.plate.layer_actions;
         const Vec3d offset     = to_3d(core::plate_offset(shape, projects.size(), int(i) + 1), 0.);
         for (const ModelObject *object : project.model.objects) {
             ModelObject &placed = *model.add_object(*object);

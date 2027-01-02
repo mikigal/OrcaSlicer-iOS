@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 22)
+        #expect(SC_CONTRACT_VERSION == 23)
     }
 
     @Test func statusesMapBothWays() {
@@ -72,6 +72,13 @@ struct ContractTests {
         let long = #"{"problem": "The name is too long.", "exists": false}"#, taken = #"{"problem": null, "exists": true}"#
         #expect(try ContractJSON.decode(PresetNameCheck.self, from: long, function: "test") == .init(problem: "The name is too long.", exists: false))
         #expect(try ContractJSON.decode(PresetNameCheck.self, from: taken, function: "test") == .init(problem: nil, exists: true))
+    }
+
+    @Test func actionsAtLayersDecode() throws {
+        let json = #"[{"height": 6, "type": "pause", "filament": null, "text": "Put in the magnet"}, {"height": 10.2, "type": "filament", "filament": 1, "text": null}, {"height": 12, "type": "new", "filament": null, "text": null}]"#
+        #expect(try ContractJSON.decode([LayerAction].self, from: json, function: "test") == [
+            LayerAction(height: 6, type: .pause, text: "Put in the magnet"), LayerAction(height: 10.2, type: .filament, filament: 1), LayerAction(height: 12, type: .other),
+        ])
     }
 
     @Test func filesWithPresetsDecode() throws {
