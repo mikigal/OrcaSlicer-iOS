@@ -83,6 +83,7 @@ ios/scripts/core/compare-simulator.sh             # the same slices on the Mac a
 ios/scripts/core/compare-desktop.sh /path/to/OrcaSlicer.app  # the desktop release must give the same toolpaths; run after an upgrade
 ios/scripts/core/compare-app.sh                   # the app in the simulator must export the same G-code as the Mac; run after package.sh
 ios/scripts/core/package.sh                       # pack the core for the app into ios/build/SlicerCore.xcframework
+ios/scripts/core/test-printers.sh                 # the clients for printers against mock printers, and a build for the iPhone; about a minute
 ios/scripts/core/record_fixture.py                # record the settings of MockEngine's presets; run after an upgrade or when LiveEngineTests asks for it
 ```
 

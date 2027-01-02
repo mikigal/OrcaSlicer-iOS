@@ -9,13 +9,13 @@ Developer: Mikołaj Gałązka
 - Contract version 13: settings and filament for each object and part, and keeping them, painting and places when a 3MF is read, if the app asks for it
 - Contract version 14: import and export of user presets
 - Contract version 15: splitting into objects and parts, cutting
-- `ios/Printers`: the client for Bambu Lab printers and the other print hosts, tested on mock servers only
+- `ios/Printers/Hosts`: the other print hosts, built from upstream's sources and tested on mock servers only
 
 ## Next
 
 - Painting supports and seams
 - Not run yet with contract versions 10 to 12: the UI tests on the small iPhone and the iPad. Passed: all 60 UI tests for the iPhone with the real core (8 more are only for the iPad), all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
-- C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
+- C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
 
 ## Done
 
@@ -47,6 +47,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 11**: more colours for the preview. One number for each move: actual speed, flow, actual flow, fan, temperature, pressure advance, acceleration and jerk, as the engine's G-code reader knows them. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PreviewValueRules.swift`). They take 7 to 9 bytes more for each move, measured with three models on the Mac; not measured on a phone.
 - **Contract version 12**: which settings are enabled and shown for the current values, by the desktop app's own rules. `ConfigManipulation.cpp` is compiled unchanged, and CMake takes the functions with rules out of `Tab.cpp`, so an upgrade brings its new rules along and a missing function stops the build (`ios/Core/upstream_rules.cmake`, `ios/compat/desktop`). One rule, a line in `ParamsPanel.cpp`, is written again by hand. Tests search upstream's interface for rules in places we do not take them from. 11 new core test cases; `MockEngine` has a few of the rules and passes the same `ios/Engine/Tests/SettingRuleRules.swift`. Not compared with the desktop app's window.
 - The core does not ask for the free space of the disk (`statfs`) any more, for which Apple wants a reason, and is 24 MB smaller: the linker could not drop any of its unused code, because GMP's assembly was packed into the same file. `package.sh` refuses a core that brings either back. Checked in a release build of the app for the simulator.
+- **`ios/Printers/Bambu`**: a client for Bambu Lab printers in LAN Only mode with Developer Mode, without their network plugin: model and firmware, state, sending files, starting, pausing, resuming and stopping prints. 50 tests against our own mock printer (`ios/scripts/core/test-printers.sh`), which follows upstream's sources and community notes. **Not tested on a real printer**, on an iPhone or in the simulator, and not connected to the app yet. Camera, finding printers in the network, and choosing nozzles on printers with two are missing.
 
 ## Known problems
 
@@ -59,6 +60,14 @@ Developer: Mikołaj Gałązka
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**The client for Bambu Lab printers is ready to connect** (`ios/Printers/Bambu`). It fits behind your `PrinterService` as it is; nothing in `Printer.swift` had to change. To connect it:
+
+- A framework target `SlicerPrinters` in `ios/project.yml` with the sources `Printers/Bambu` (`excludes: ["README.md"]`), the resource folder `build/Generated/Printers` (`type: folder`, `buildPhase: resources`), the dependency `SlicerEngine`, and `SWIFT_INCLUDE_PATHS` like the other frameworks. Not in the app's own target, because everything there belongs to the main actor.
+- `ios/scripts/core/printer_errors.py` before XcodeGen, next to `extract_settings.py`. It writes upstream's English texts for 1075 error codes. Without the file only the most frequent ones have a text.
+- `BambuPrinterService(errorTexts: BambuErrorTexts(contentsOf: url))`, where the file is `Printers/bambu-errors.json` in the framework's bundle. Use it for `.bambuLAN`. The other hosts follow with `ios/Printers/Hosts`.
+- For the screens: a person always confirms the certificate. A printer without Developer Mode gives `.notAllowed`, so explain LAN Only mode and Developer Mode before (PLAN.md, section 6). An order is never sent twice: when the answer is lost, the message asks to look at the printer. Sending a file with the name of the running print is refused.
+- `ios/Printers/mock/bambu_mock.py` is a printer to try it with in the simulator; `--help` lists models and faults. Please start no real printer with it until we have gone through the list in the README with its owner.
 
 **A test of yours depends on the speed of the Mac:** `SettingsTests.everyPageCanBeShown` needs a window scene, and there was none yet when the test ran while the Mac was busy. Waiting for the scene would help.
 
