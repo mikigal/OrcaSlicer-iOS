@@ -43,6 +43,11 @@ void change_process(sc_engine &engine, const std::string &key, const Slic3r::Con
 nlohmann::json variants_json(sc_preset_kind kind, const Slic3r::DynamicPrintConfig &config);
 nlohmann::json rules_json(const std::vector<SettingRule> &rules, const std::set<std::string> &keys);
 
+// Puts the usual value in place of each one that sc_setting_set() would refuse, and of an empty list that cannot be empty. The
+// reasons go to `refused`. A value that only looks different in a file, like a rounded number, becomes the usual one too.
+void check_values(sc_preset_kind kind, Slic3r::DynamicPrintConfig &config, const Slic3r::DynamicPrintConfig &usual,
+                  std::vector<Error> &refused);
+
 // The engine keeps one filament with changes, the "edited" one, and reads the others as they are stored. While this
 // object lives, those have their changes too.
 class ChangedFilaments

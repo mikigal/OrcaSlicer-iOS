@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 16)
+        #expect(SC_CONTRACT_VERSION == 17)
     }
 
     @Test func statusesMapBothWays() {
@@ -72,6 +72,18 @@ struct ContractTests {
         let long = #"{"problem": "The name is too long.", "exists": false}"#, taken = #"{"problem": null, "exists": true}"#
         #expect(try ContractJSON.decode(PresetNameCheck.self, from: long, function: "test") == .init(problem: "The name is too long.", exists: false))
         #expect(try ContractJSON.decode(PresetNameCheck.self, from: taken, function: "test") == .init(problem: nil, exists: true))
+    }
+
+    @Test func filesWithPresetsDecode() throws {
+        let presets = try sample(FilePresets.self, "presets-file.json").presets
+        #expect(presets.map(\.kind) == [.printer, nil] && presets.map(\.vendor) == ["BBL", nil] && presets.map(\.imported) == [true, false])
+        #expect(presets[0].gcode == ["machine_start_gcode"] && presets[0].warnings.map(\.setting) == ["post_process"] && presets[0].problem == nil)
+        #expect(presets[1].problem == "This preset is damaged." && presets[1].parent == nil)
+
+        // The core tells an empty list from a missing one.
+        let names = PresetNames(printers: ["My \"X1C\""], processes: [])
+        #expect(try JSONDecoder().decode([String: [String]].self, from: Data(ContractJSON.encode(names).utf8)) == ["printers": ["My \"X1C\""], "processes": []])
+        #expect(try ContractJSON.decode(PresetNames.self, from: ContractJSON.encode(names), function: "test") == names)
     }
 
     @Test func selectionDecodes() throws {

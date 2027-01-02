@@ -63,6 +63,27 @@ struct MockEngineTests {
         try await checkUserPresetRules(MockEngine(behavior: .instant))
     }
 
+    @Test func filesWithPresetsFollowTheContract() async throws {
+        try await checkPresetFileRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func importedPresetsInstallTheVendor() async throws {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).orca_printer")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = try MockEngine(behavior: .instant)
+        try await first.installVendor(id: "Prusa")
+        try await first.selectPreset(.printer, slot: 0, name: "Prusa MK4 0.4 nozzle")
+        try await first.savePreset(.printer, slot: 0, as: "My MK4", replacing: false)
+        #expect(try await first.exportPresets(PresetNames(printers: ["My MK4"]), to: url).printers == ["My MK4"])
+
+        let engine = try MockEngine(behavior: .instant)
+        #expect(try await engine.presetsInFile(url).map(\.vendor) == ["Prusa"])
+        #expect(try await engine.vendors().first { $0.id == "Prusa" }?.installed == false)
+        #expect(try await engine.importPresets(url, replacing: PresetNames()).map(\.vendor) == ["Prusa"])
+        #expect(try await engine.vendors().first { $0.id == "Prusa" }?.installed == true)
+        try await engine.selectPreset(.printer, slot: 0, name: "My MK4")
+    }
+
     @Test func plateTypesFollowTheContract() async throws {
         try await checkPlateTypeRules(MockEngine(behavior: .instant))
     }

@@ -112,6 +112,14 @@ struct MockSettings {
                                                                      variants: current.variants)
     }
 
+    /// Puts a preset from a file, which is based on `parent`, in the place of one with the same name. Changes are kept as they look.
+    mutating func store(_ values: [String: SettingValue], from parent: String, _ kind: PresetKind, _ name: String) {
+        let id = PresetID(kind: kind, name: name), old = stored[id]?.values.merging(changes[id] ?? [:]) { $1 }
+        stored[id] = PresetSettings(preset: name, values: values, changed: [:],
+                                    variants: stored[PresetID(kind: kind, name: parent)]?.variants ?? [])
+        if let old { changes[id] = old.filter { $0.value != values[$0.key] } }
+    }
+
     mutating func delete(_ kind: PresetKind, _ name: String) {
         stored[PresetID(kind: kind, name: name)] = nil
         changes[PresetID(kind: kind, name: name)] = nil
@@ -121,6 +129,13 @@ struct MockSettings {
     func differences(_ kind: PresetKind, _ name: String, from base: String) throws(EngineError) -> [String: SettingValue] {
         let base = stored[PresetID(kind: kind, name: base)]?.values ?? [:]
         return try settings(kind, name).values.filter { $0.value != base[$0.key] }
+    }
+
+    /// The same without its changes.
+    func storedDifferences(_ kind: PresetKind, _ name: String, from base: String) throws(EngineError) -> [String: SettingValue] {
+        var stored = self
+        try stored.reset(nil, kind, name)
+        return try stored.differences(kind, name, from: base)
     }
 
     /// Changes a preset so that it has these differences from `base`.

@@ -65,6 +65,29 @@ public protocol SlicerEngine: Actor {
     /// and for one that is the `parent` of others.
     func deletePreset(_ kind: PresetKind, name: String) throws(EngineError)
 
+    // Files with presets of the user
+    /// Writes presets of the user to a file, as they are saved. The desktop app imports it too. The end of its name decides on the
+    /// kind: "orca_printer" for a printer with its filaments and processes, "orca_filament" for filaments, "orca_bundle" or "zip"
+    /// for any presets, and "json" for one. With nil for the filaments or processes of an "orca_printer", all that fit the
+    /// printer go into it. Returns the names of everything in the file: what the presets are based on is added.
+    ///
+    /// Addresses and passwords of printers, scripts and paths are left out. Fails with `.presetError` for a preset that is not one
+    /// of the user, with `.invalidArgument` when the kind of file cannot hold the presets, and with `.unsupported` for a "json"
+    /// with a preset that is based on another one of the user. An existing file is only replaced when the new one is complete.
+    @discardableResult
+    func exportPresets(_ presets: PresetNames, to url: URL) throws(EngineError) -> PresetNames
+    /// The presets in such a file, and what `importPresets` would do with them. Changes nothing. Fails with `.fileError` when the
+    /// file is damaged or far too large, and with `.unsupported` when it has no presets or is of another kind.
+    func presetsInFile(_ url: URL) throws(EngineError) -> [FilePreset]
+    /// Imports the presets without a `problem`, and installs the vendors they need. Of those that exist already, it replaces only
+    /// the ones in `replacing`. Read `presets`, `selection()`, the settings and `plate()` again.
+    ///
+    /// The selection and unsaved changes stay. A selected preset that is replaced keeps the values it had, which now count as
+    /// changed: `resetSetting` goes to the imported ones. Fails like `presetsInFile`, or with `.fileError` when the presets cannot
+    /// be written; all presets are then as before.
+    @discardableResult
+    func importPresets(_ url: URL, replacing: PresetNames) throws(EngineError) -> [FilePreset]
+
     // Settings of a 3MF project
     /// The presets a 3MF project was saved with. Nil when it has none to take over: another type of file, a model without
     /// settings, or a project of PrusaSlicer. Changes nothing, and is fast for large models too.

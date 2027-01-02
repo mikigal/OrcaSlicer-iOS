@@ -390,6 +390,32 @@ DynamicPrintConfig core::find_changes(sc_preset_kind kind, const DynamicPrintCon
     return changes;
 }
 
+void core::check_values(sc_preset_kind kind, DynamicPrintConfig &config, const DynamicPrintConfig &usual, std::vector<Error> &refused)
+{
+    for (const std::string &key : config.keys()) {
+        const ConfigOption *value = config.option(key), *usual_value = usual.option(key);
+        if (usual_value == nullptr || *value == *usual_value)
+            continue;
+        if (to_json(*value) == to_json(*usual_value) ||
+            (key == "thumbnails" && same_pictures(config.opt_string(key), usual.opt_string(key)))) {
+            config.set_key_value(key, usual_value->clone());
+            continue;
+        }
+        if (setting_keys(kind).count(key) == 0)
+            continue;
+        const ConfigOptionDef &def = *print_config_def.get(key);
+        try {
+            if (list_scope(def) != nullptr && static_cast<const ConfigOptionVectorBase *>(value)->empty() &&
+                !static_cast<const ConfigOptionVectorBase *>(usual_value)->empty())
+                refuse(def, "there is no value.");
+            parse(def, *usual_value, to_json(*value));
+        } catch (const Error &error) {
+            refused.push_back(error);
+            config.set_key_value(key, usual_value->clone());
+        }
+    }
+}
+
 core::ChangedFilaments::ChangedFilaments(sc_engine &engine)
 {
     const std::string edited = engine.presets.filaments.get_edited_preset().name;

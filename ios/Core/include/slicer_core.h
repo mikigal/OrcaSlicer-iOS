@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 16
+#define SC_CONTRACT_VERSION 17
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -209,6 +209,50 @@ sc_status sc_preset_save(sc_engine *engine, sc_preset_kind kind, int32_t slot, c
 // sc_preset_select(). Without another printer, none is selected. Read the presets and the selection again.
 // SC_PRESET_ERROR for presets of the system, and for one that is the "parent" of others.
 sc_status sc_preset_delete(sc_engine *engine, sc_preset_kind kind, const char *name, sc_error *error);
+
+// --- Files with presets of the user ----------------------------------------------------------------------------------
+
+// The desktop app imports and exports the same files: ".orca_printer" with a printer and its filaments and processes,
+// ".orca_filament" with filaments, ".orca_bundle" and ".zip" with any presets, and ".json" with one preset. The desktop app only
+// imports the last kind. What it imports from a ".zip" or a ".json" are presets like the ones made there. From the others it
+// makes a bundle that cannot be edited, and leaves out a preset that is based on another one of the same file.
+
+// Writes presets of the user as they are saved, without unsaved changes. The end of `path` decides on the kind of file, and
+// `presets` names them: {"printers": ["My X1C"], "filaments": ["My PLA"], "processes": []}
+// When "filaments" or "processes" are missing for an ".orca_printer", all of the user that fit the printer go into it, as in the
+// desktop app. A preset of the user on which another one is based is always added, because that one is of no use without it.
+// `json` gets the names of everything in the file, in the same form as `presets`.
+// Addresses, user names, passwords and keys for the connection to a printer are left out, and so are scripts, plugins and the
+// paths to a picture or model of the plate.
+// An existing file is only replaced when the new one is complete. SC_PRESET_ERROR for a preset that does not exist or is not of
+// the user, SC_INVALID_ARGUMENT for presets that this kind of file cannot hold, and SC_UNSUPPORTED for a ".json" with a preset that
+// is based on another one of the user.
+sc_status sc_presets_export(sc_engine *engine, const char *presets, const char *path, char **json, sc_error *error);
+
+// The presets in such a file, and what sc_presets_import() would do with them. Changes nothing:
+// {"presets": [{"kind": "printer", "name": "My X1C", "parent": "Bambu Lab X1 Carbon 0.4 nozzle", "exists": false,
+//   "problem": null, "vendor": "BBL", "gcode": ["machine_start_gcode"], "warnings": [{"text": "...", "setting": "post_process"}]}]}
+// "exists" is true when the user has a preset with this name, which can be replaced.
+// "problem" says why a preset cannot be imported, for example because "parent", the preset it is based on, is missing. "kind" is
+// null for a file that is damaged or no preset at all.
+// "vendor" has the parent and is not installed yet. Importing installs it. null when nothing has to be installed.
+// "gcode" lists the settings with G-code that differs from the parent's. It moves the printer, so tell the user when the file comes
+// from someone else.
+// "warnings" say what will not be as in the file. "setting" can be null.
+// SC_FILE_ERROR when the file is damaged or far too large, SC_UNSUPPORTED when it has no presets or is of another kind.
+sc_status sc_presets_file_json(sc_engine *engine, const char *path, char **json, sc_error *error);
+
+// Imports the presets without a "problem" as presets of the user, and installs the vendors they need. Of those that exist
+// already, it replaces the ones that `replace` names, in the form of sc_presets_export(). The others stay as they are. NULL
+// replaces none.
+// `json` gets the same as from sc_presets_file_json(), with "imported": true or false for each. "exists" is as it was before, and
+// "vendor" was installed.
+// What sc_presets_export() leaves out is not taken from a file either, and a value that sc_setting_set() would refuse becomes the
+// usual one.
+// The selection and unsaved changes stay. As in the desktop app, a selected preset that is replaced keeps the values it had,
+// which now count as changed: sc_setting_reset() goes to the imported ones. Read the presets and the selection again.
+// When it fails, all presets are as before, but a vendor can be installed.
+sc_status sc_presets_import(sc_engine *engine, const char *path, const char *replace, char **json, sc_error *error);
 
 // --- Settings of a 3MF project ---------------------------------------------------------------------------------------
 

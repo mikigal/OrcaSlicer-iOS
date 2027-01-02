@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct sc_engine
@@ -48,6 +49,10 @@ void install_vendor(sc_engine &engine, const std::string &id);
 // The vendor in the resources folder, installed or not, that has one of these printers or this model. Empty when none has.
 std::string vendor_of_printer(const sc_engine &engine, const std::vector<std::string> &printers, const std::string &model);
 bool        is_installed(const sc_engine &engine, const std::string &vendor_id);
+
+// The vendors in the resources folder that have these presets, installed or not. A preset that none has is left out.
+using PresetNames = std::set<std::pair<sc_preset_kind, std::string>>;
+std::map<PresetNames::value_type, std::string> vendors_of_presets(const sc_engine &engine, const PresetNames &names);
 
 // Everything that is selected at once, and the changes that replace the current ones. The presets must exist.
 struct Selection

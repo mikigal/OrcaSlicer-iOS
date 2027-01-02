@@ -6,7 +6,8 @@ enum MockPresetName {
     /// - Parameters:
     ///   - own: the name of the preset to save, when it is a person's own.
     ///   - system: the names of the system's presets of this kind.
-    static func problem(with name: String, own: String?, system: [String]) -> String? {
+    ///   - imported: whether the preset comes from a file. It can then have the short name of another one.
+    static func problem(with name: String, own: String?, system: [String], imported: Bool = false) -> String? {
         if name.isEmpty { return "The name field is not allowed to be empty." }
         let symbols = "<>[]:/\\|?*\""
         if name.contains(where: symbols.contains) { return "Name is invalid; illegal characters: \(symbols)" }
@@ -24,7 +25,7 @@ enum MockPresetName {
         if name.hasPrefix(" ") { return "The name is not allowed to start with a space." }
         if name.hasSuffix(" ") { return "The name is not allowed to end with a space." }
         // The desktop app shows "Bambu PLA Basic" for "Bambu PLA Basic @BBL X1C".
-        if system.contains(where: { $0.contains("@") && $0.prefix { $0 != "@" }.trimmingCharacters(in: .whitespaces) == name }) {
+        if !imported, system.contains(where: { $0.contains("@") && $0.prefix { $0 != "@" }.trimmingCharacters(in: .whitespaces) == name }) {
             return "The name cannot be the same as a preset alias name."
         }
         if [".json", ".ini"].contains(where: name.lowercased().hasSuffix) {

@@ -147,6 +147,29 @@ public actor LiveEngine: SlicerEngine {
         try check { sc_preset_delete(engine, kind.cValue, name, $0) }
     }
 
+    // MARK: Files with presets of the user
+
+    public func exportPresets(_ presets: PresetNames, to url: URL) throws(EngineError) -> PresetNames {
+        let engine = try engine(), names = ContractJSON.encode(presets)
+        return try decode(PresetNames.self, "sc_presets_export") {
+            sc_presets_export(engine, names, url.path(percentEncoded: false), $0, $1)
+        }
+    }
+
+    public func presetsInFile(_ url: URL) throws(EngineError) -> [FilePreset] {
+        let engine = try engine()
+        return try decode(FilePresets.self, "sc_presets_file_json") {
+            sc_presets_file_json(engine, url.path(percentEncoded: false), $0, $1)
+        }.presets
+    }
+
+    public func importPresets(_ url: URL, replacing: PresetNames) throws(EngineError) -> [FilePreset] {
+        let engine = try engine(), names = ContractJSON.encode(replacing)
+        return try decode(FilePresets.self, "sc_presets_import") {
+            sc_presets_import(engine, url.path(percentEncoded: false), names, $0, $1)
+        }.presets
+    }
+
     // MARK: Settings of a 3MF project
 
     public func fileSettings(_ url: URL) throws(EngineError) -> FileSettings? {

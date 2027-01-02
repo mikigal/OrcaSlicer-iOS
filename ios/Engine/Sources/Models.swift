@@ -69,6 +69,88 @@ public struct PresetNameCheck: Decodable, Sendable, Equatable {
     public let exists: Bool
 }
 
+/// Names of presets by kind, for files with a person's own presets.
+public struct PresetNames: Codable, Sendable, Equatable {
+    public var printers: [String]?
+    public var filaments: [String]?
+    public var processes: [String]?
+
+    public init(printers: [String]? = nil, filaments: [String]? = nil, processes: [String]? = nil) {
+        self.printers = printers
+        self.filaments = filaments
+        self.processes = processes
+    }
+
+    public subscript(kind: PresetKind) -> [String]? {
+        get {
+            switch kind {
+            case .printer: printers
+            case .filament: filaments
+            case .process: processes
+            }
+        }
+        set {
+            switch kind {
+            case .printer: printers = newValue
+            case .filament: filaments = newValue
+            case .process: processes = newValue
+            }
+        }
+    }
+}
+
+/// `sc_presets_file_json` and `sc_presets_import`: a preset in a file, and what becomes of it here.
+public struct FilePreset: Decodable, Sendable, Equatable {
+    public struct Warning: Decodable, Sendable, Equatable {
+        public let text: String
+        public let setting: String?
+    }
+
+    /// Nil for a file that is damaged or no preset at all.
+    public let kind: PresetKind?
+    public let name: String
+    /// What it is based on. Nil when it stands alone.
+    public let parent: String?
+    /// The user has a preset with this name, which can be replaced.
+    public let exists: Bool
+    /// Why it cannot be imported, in English. Nil when it can.
+    public let problem: String?
+    /// Has the preset it is based on and is not installed yet. Importing installs it.
+    public let vendor: String?
+    /// Keys of settings with G-code that differs from the parent's. It moves the printer, so tell the user when the file comes
+    /// from someone else.
+    public let gcode: [String]
+    /// What is not as in the file.
+    public let warnings: [Warning]
+    /// Always false before the import.
+    public let imported: Bool
+
+    enum CodingKeys: String, CodingKey { case kind, name, parent, exists, problem, vendor, gcode, warnings, imported }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind).map { name in
+            guard let kind = PresetKind(contractName: name) else {
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown kind \(name)")
+            }
+            return kind
+        }
+        name = try c.decode(String.self, forKey: .name)
+        parent = try c.decodeIfPresent(String.self, forKey: .parent)
+        exists = try c.decode(Bool.self, forKey: .exists)
+        problem = try c.decodeIfPresent(String.self, forKey: .problem)
+        vendor = try c.decodeIfPresent(String.self, forKey: .vendor)
+        gcode = try c.decode([String].self, forKey: .gcode)
+        warnings = try c.decode([Warning].self, forKey: .warnings)
+        imported = try c.decodeIfPresent(Bool.self, forKey: .imported) ?? false
+    }
+}
+
+/// The document around them.
+struct FilePresets: Decodable {
+    let presets: [FilePreset]
+}
+
 /// `sc_selection_json`
 public struct PresetSelection: Decodable, Sendable, Equatable {
     public let printer: String

@@ -105,16 +105,18 @@ void core::install_vendor(sc_engine &engine, const std::string &id)
 }
 
 // Calls `visit` with the ID and the profile of each vendor in the resources folder.
-template<class Visit> static void each_vendor(const sc_engine &engine, Visit &&visit)
+template<class Visit> static void each_vendor(const sc_engine &engine, Visit &&visit, bool with_library = false)
 {
     for (const fs::directory_entry &entry : fs::directory_iterator(engine.resources_dir / "profiles")) {
         if (entry.path().extension() != ".json")
             continue;
         boost::nowide::ifstream file(entry.path().string());
         const json              profile = json::parse(file, nullptr, false);
+        const std::string       id      = entry.path().stem().string();
         // The folder also holds the filament library and other lists, which have no printers.
-        if (profile.is_object() && !profile.value("machine_model_list", json::array()).empty())
-            visit(entry.path().stem().string(), profile);
+        if (profile.is_object() && ((with_library && id == PresetBundle::ORCA_FILAMENT_LIBRARY) ||
+                                    !profile.value("machine_model_list", json::array()).empty()))
+            visit(id, profile);
     }
 }
 
@@ -130,6 +132,24 @@ std::string core::vendor_of_printer(const sc_engine &engine, const std::vector<s
                 by_model = id;
     });
     return by_name.empty() ? by_model : by_name;
+}
+
+std::map<core::PresetNames::value_type, std::string> core::vendors_of_presets(const sc_engine &engine, const PresetNames &names)
+{
+    std::map<PresetNames::value_type, std::string> found;
+    if (names.empty())
+        return found;
+    each_vendor(
+        engine,
+        [&](const std::string &id, const json &profile) {
+            for (const auto &[kind, list] : {std::pair(SC_PRESET_PRINTER, "machine_list"), std::pair(SC_PRESET_FILAMENT, "filament_list"),
+                                             std::pair(SC_PRESET_PROCESS, "process_list")})
+                for (const json &item : profile.value(list, json::array()))
+                    if (const auto name = names.find({kind, item.value("name", "")}); name != names.end())
+                        found.emplace(*name, id);
+        },
+        true);
+    return found;
 }
 
 // --- Selection -------------------------------------------------------------------------------------------------------

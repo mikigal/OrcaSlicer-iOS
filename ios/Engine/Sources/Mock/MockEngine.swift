@@ -257,6 +257,132 @@ public actor MockEngine: SlicerEngine {
         }
     }
 
+    // MARK: Files with presets of the user
+
+    public func exportPresets(_ presets: PresetNames, to url: URL) throws(EngineError) -> PresetNames {
+        let ending = url.pathExtension.lowercased(), count = PresetKind.allCases.reduce(0) { $0 + (presets[$1]?.count ?? 0) }
+        func refuse(_ reason: String) -> EngineError { EngineError(.invalidArgument, reason) }
+        if !MockPresetFile.isArchive(url), ending != "json" { throw refuse("There is no file with presets that ends in \".\(ending)\".") }
+        if count == 0 { throw refuse("No preset is chosen.") }
+        if ending == "json", count != 1 { throw refuse("A .json file holds one preset.") }
+        if ending == "orca_filament", presets.filaments?.count != count { throw refuse("An .orca_filament file holds only filaments.") }
+        if ending == "orca_printer", presets.printers?.count != 1 { throw refuse("An .orca_printer file holds one printer.") }
+
+        var names = PresetNames(printers: [], filaments: [], processes: []), files: [MockPresetFile.Settings] = []
+        for kind in PresetKind.allCases {
+            var wanted = presets[kind] ?? []
+            if ending == "orca_printer", presets[kind] == nil, let printer = presets.printers?.first {
+                wanted = offered(kind).filter { $0.parent != nil && $0.fits(base(.printer, printer)) }.map(\.name)
+            }
+            for name in wanted where names[kind]?.contains(name) == false {
+                guard let preset = offered(kind).first(where: { $0.name == name }) else {
+                    throw EngineError(.presetError, "There is no preset named \"\(name)\".")
+                }
+                guard let parent = preset.parent else {
+                    throw EngineError(.presetError, "\"\(name)\" is not your own preset, so it cannot be exported.")
+                }
+                let leftOut = MockPresetFile.scripts.union(MockPresetFile.platePictures).union(MockPresetFile.connection)
+                var file = try settings.storedDifferences(kind, name, from: parent).filter { !leftOut.contains($0.key) }
+                file.merge(["name": .text(name), "version": .text(fixture.engineVersion + ".0"), "from": .text("User"), "inherits": .text(parent),
+                            MockPresetFile.idKey(kind): kind == .filament ? .list([name]) : .text(name)]) { $1 }
+                files.append(file)
+                names[kind]?.append(name)
+            }
+        }
+        try MockPresetFile.write(files, to: url)
+        return names
+    }
+
+    public func presetsInFile(_ url: URL) throws(EngineError) -> [FilePreset] {
+        let json = ["presets": try found(in: url).map(\.json)]
+        return try ContractJSON.decode(FilePresets.self, from: ContractJSON.encode(json), function: "sc_presets_file_json").presets
+    }
+
+    public func importPresets(_ url: URL, replacing: PresetNames) throws(EngineError) -> [FilePreset] {
+        var json: [[String: Any]] = []
+        for preset in try found(in: url) {
+            let wanted = preset.problem == nil && (!preset.exists || replacing[preset.kind]?.contains(preset.name) == true)
+            json.append(preset.json.merging(["imported": wanted]) { $1 })
+            guard wanted else { continue }
+            if let vendor = preset.vendor { installedVendors.insert(vendor) }
+            switch preset.kind {
+            case .printer:
+                fixture.printers.save(preset.parent, as: preset.name)
+                plates[preset.name] = plates[preset.name] ?? plates[preset.parent]
+            case .filament: fixture.filaments.save(preset.parent, as: preset.name)
+            case .process: fixture.processes.save(preset.parent, as: preset.name)
+            }
+            settings.store(preset.values, from: preset.parent, preset.kind, preset.name)
+        }
+        return try ContractJSON.decode(FilePresets.self, from: ContractJSON.encode(["presets": json]), function: "sc_presets_import").presets
+    }
+
+    private struct FoundPreset {
+        let kind: PresetKind, name: String, parent: String, exists: Bool
+        var problem: String?, vendor: String?
+        var gcode: [String] = [], warnings: [[String: Any]] = []
+        var values: [String: SettingValue] = [:]
+
+        var json: [String: Any] {
+            ["kind": kind.contractName, "name": name, "parent": parent.isEmpty ? NSNull() : parent, "exists": exists,
+             "problem": problem ?? NSNull(), "vendor": vendor ?? NSNull(), "gcode": gcode, "warnings": warnings]
+        }
+
+        mutating func warn(_ text: String, _ key: String? = nil) { warnings.append(["text": text, "setting": key ?? NSNull()]) }
+    }
+
+    /// The mock takes only presets that are based on one of the system.
+    private func found(in url: URL) throws(EngineError) -> [FoundPreset] {
+        var found: [FoundPreset] = []
+        for file in try MockPresetFile.read(url) {
+            guard let kind = PresetKind.allCases.first(where: { file[MockPresetFile.idKey($0)] != nil }) else { continue }
+            let all: [any FixturePreset] = switch kind {
+            case .printer: fixture.printers
+            case .filament: fixture.filaments
+            case .process: fixture.processes
+            }
+            let name = file["name"]?.texts.first ?? "", parentName = file["inherits"]?.texts.first ?? ""
+            let parent = all.first { $0.name == parentName && $0.parent == nil }
+            var preset = FoundPreset(kind: kind, name: name, parent: parentName, exists: all.contains { $0.name == name && $0.parent != nil })
+            preset.problem = MockPresetName.problem(with: name, own: nil, system: all.filter { $0.parent == nil }.map(\.name), imported: true)
+            if preset.problem == nil, parent == nil {
+                preset.problem = "There is no preset named \"\(parentName)\", on which this one is based."
+            }
+            if let parent, preset.problem == nil {
+                if !offered(kind).contains(where: { $0.name == parent.name }) { preset.vendor = parent.vendor }
+                try read(file, into: &preset)
+            }
+            found.append(preset)
+        }
+        return PresetKind.allCases.flatMap { kind in found.filter { $0.kind == kind } }
+    }
+
+    private func read(_ file: MockPresetFile.Settings, into preset: inout FoundPreset) throws(EngineError) {
+        var trial = settings, unknown: [String] = []
+        try trial.reset(nil, preset.kind, preset.parent)
+        let usual = try trial.settings(preset.kind, preset.parent).values
+        for (key, value) in file.sorted(by: { $0.key < $1.key }) where !MockPresetFile.header.contains(key) && !MockPresetFile.connection.contains(key) {
+            if PresetKind.allCases.contains(where: { MockPresetFile.idKey($0) == key }) { continue }
+            if MockPresetFile.scripts.contains(key) || MockPresetFile.platePictures.contains(key) {
+                guard value.texts.contains(where: { !$0.isEmpty }) else { continue }
+                preset.warn(MockPresetFile.scripts.contains(key) ? "The preset has scripts or plugins. They do not run on this device."
+                    : "The preset has its own picture or model of the plate. This app does not show it.", key)
+            } else if usual[key] == nil {
+                unknown.append(key)
+            } else {
+                do {
+                    try trial.set(key, to: value, preset.kind, preset.parent)
+                } catch {
+                    preset.warn("\(error.message) The usual value is used.", key)
+                }
+            }
+        }
+        if !unknown.isEmpty { preset.warn("This app does not have these settings of the preset: \(unknown.joined(separator: ", ")).") }
+        let new = try trial.settings(preset.kind, preset.parent)
+        preset.values = new.values
+        preset.gcode = new.changed.keys.filter { $0.hasSuffix("_gcode") }.sorted()
+    }
+
     private func replaceSelected(_ kind: PresetKind, _ old: String, with new: String) {
         switch kind {
         case .printer: if selected.printer == old { selected.printer = new }

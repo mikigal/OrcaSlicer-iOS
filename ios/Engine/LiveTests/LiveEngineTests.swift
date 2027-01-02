@@ -64,6 +64,10 @@ import Testing
         try await checkUserPresetRules(engine())
     }
 
+    @Test func filesWithPresetsFollowTheContract() async throws {
+        try await checkPresetFileRules(engine())
+    }
+
     @Test func plateTypesFollowTheContract() async throws {
         try await checkPlateTypeRules(engine())
     }

@@ -1,0 +1,6 @@
+{"presets": [
+  {"kind": "printer", "name": "My X1C", "parent": "Bambu Lab X1 Carbon 0.4 nozzle", "exists": false, "problem": null, "vendor": "BBL",
+   "gcode": ["machine_start_gcode"], "warnings": [{"text": "The preset has scripts or plugins. They do not run on this device.", "setting": "post_process"}],
+   "imported": true},
+  {"kind": null, "name": "damaged", "parent": null, "exists": false, "problem": "This preset is damaged.", "vendor": null, "gcode": [], "warnings": []}
+]}
