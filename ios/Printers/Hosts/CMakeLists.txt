@@ -58,3 +58,7 @@ set_source_files_properties(src/contract.cpp src/digest.cpp src/host.cpp src/Htt
 set_property(SOURCE src/Http.mm APPEND PROPERTY COMPILE_OPTIONS "-fobjc-arc")
 # slicer_core has the stand-ins for the desktop interface.
 target_link_libraries(printer_hosts PUBLIC "-framework Foundation" "-framework Security" PRIVATE slicer_core libslic3r boost_libs cereal::cereal TBB::tbb)
+
+if (SLICER_PLATFORM STREQUAL "macosx")
+    add_subdirectory(tests)
+endif ()
