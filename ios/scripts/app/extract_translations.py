@@ -146,6 +146,25 @@ def rule_texts():
     return [t for t in texts if t and not re.search(r"%(\d+%|[-+.\d]*l*[a-z])", t)]
 
 
+def calibration_texts():
+    """Names, fields and explanations of the test prints. The core fills some sentences with values; those stay in English."""
+    texts = {}
+    for name in ("calibration.cpp", "calibration_prints.cpp"):
+        source = (ROOT / "ios/Core/src" / name).read_text(encoding="utf-8")
+        for m in re.finditer(rf"{STRING}(?:\s*{STRING})*", source):
+            before, after = source[:m.start()].rstrip(), source[m.end():].lstrip()
+            text = literal(m.group(0))
+            # Pieces of a sentence have a plus beside them, and mistakes of the app are for its developers.
+            line = source[source.rfind("\n", 0, m.start()):m.start()]
+            if before.endswith("+") or after.startswith("+") or "SC_INVALID_ARGUMENT" in line or "SC_INTERNAL_ERROR" in line:
+                continue
+            if text.endswith(" ") or re.search(r"%[-+.\d]*l*[a-z]", text):
+                continue
+            if re.match(r"[A-Z]", text) and (" " in text or '"label", ' in line or "number(" in line):
+                texts[text] = None
+    return list(texts)
+
+
 # --- What printers say ------------------------------------------------------------------------------------------------
 
 PRINTERS = ROOT / "ios/Printers"
@@ -224,7 +243,7 @@ def translate(language, groups, contexts):
 
 
 def build(layout):
-    groups = {"Settings": settings_texts(layout, json.loads(DEFINITIONS.read_text(encoding="utf-8"))), "Messages": engine_messages(), "Rules": rule_texts()}
+    groups = {"Settings": settings_texts(layout, json.loads(DEFINITIONS.read_text(encoding="utf-8"))), "Messages": engine_messages(), "Rules": rule_texts(), "Calibrations": calibration_texts()}
     contexts = settings_contexts()
     result = {}
     for language in languages():

@@ -137,6 +137,8 @@ final class Workspace {
         fileprivate(set) var name = ""
         /// The settings that only this plate has, by the keys of `PlateSetting`.
         fileprivate(set) var settings: [String: SettingValue] = [:]
+        /// Set for a test print. Its models belong together, so nothing is added, moved or taken away.
+        fileprivate(set) var calibration: CalibrationInfo?
         // The rest is up to date only while another one is shown.
         fileprivate var content = Content()
         fileprivate var models: [Model] = []
@@ -154,6 +156,7 @@ final class Workspace {
             let project: ProjectID
             let name: String
             let settings: [String: SettingValue]
+            let calibration: CalibrationInfo?
             let content: Content
         }
 
@@ -224,7 +227,12 @@ final class Workspace {
     private(set) var plateGeometry: PlateGeometry?
     private(set) var models: [Model] = []
     /// The model that can be moved.
-    var selected: ObjectID? { didSet { picksSide = false } }
+    var selected: ObjectID? {
+        didSet {
+            if selected != nil, calibration != nil { selected = nil }
+            picksSide = false
+        }
+    }
     /// The next touch on the selected model chooses the side it lies on.
     var picksSide = false { didSet { if picksSide { stopMeasuring() } } }
     /// nil when nobody measures.
@@ -286,6 +294,10 @@ final class Workspace {
     /// An index of `beds`: the plate on the screen. Everything else in here is about that one.
     private(set) var shown = 0
     private var project: ProjectID { beds[shown].project }
+    /// The test print on the shown plate.
+    var calibration: CalibrationInfo? { beds[shown].calibration }
+    /// Test prints whose result a person has not entered yet, the newest first.
+    private(set) var calibrationPrints: [CalibrationPrint] = []
     private var nextBed = 1
     private var leaves = 0
     /// Every plate of the engine, also those that only undo needs.
@@ -344,6 +356,7 @@ final class Workspace {
         selection = try await engine.selection()
         plate = try await engine.plate()
         printers = store?.loadPrinters() ?? []
+        calibrationPrints = store?.loadCalibrations() ?? []
         try await reload()
         // The changes of a known one come back with the plate, see `restorePlate`.
         if !printers.contains(where: { $0.id == selection.printer }) { rememberPrinter() }
@@ -841,6 +854,16 @@ final class Workspace {
     /// - Returns: the keys of its models.
     @discardableResult
     private func add(_ file: URL, plate: Int?, offers: Bool = true) async throws -> [Int] {
+        if calibration != nil {
+            // Changing the plate deletes files that no model is from.
+            let wasOpen = !openFiles.insert(file).inserted
+            defer { if !wasOpen { openFiles.remove(file) } }
+            // To the last plate that takes models, or to a new one.
+            let other = beds.lastIndex { $0.calibration == nil }
+            if other == nil { try await appendBed() }
+            leave()
+            try await enter(other ?? beds.count - 1)
+        }
         let known = Set(models.map(\.id)), folder = file.deletingLastPathComponent()
         do {
             try await engine.addFile(file, plate: plate, to: project)
@@ -957,7 +980,7 @@ final class Workspace {
 
     func remove(_ id: ObjectID) async {
         await perform { [self] in
-            guard models.contains(where: { $0.id == id }) else { return }
+            guard calibration == nil, models.contains(where: { $0.id == id }) else { return }
             let before = now
             try await engine.removeObject(id, from: project)
             revision += 1
@@ -969,7 +992,7 @@ final class Workspace {
     /// Puts a copy that stands like the model on a free spot, and selects it.
     func duplicate(_ id: ObjectID) async {
         await perform { [self] in
-            guard let model = models.first(where: { $0.id == id }), let source = sources[model.key] else { return }
+            guard calibration == nil, let model = models.first(where: { $0.id == id }), let source = sources[model.key] else { return }
             let before = now, key = nextKey
             nextKey += 1
             sources[key] = source
@@ -1010,6 +1033,8 @@ final class Workspace {
         for i in list.indices where list[i].paint == nil { list[i].paint = await readPaint(list[i].object) }
         // Models that undo brought back are last in the engine. Here they get their old place.
         models = list.sorted { $0.key < $1.key }
+        // It says whether its printer and its filament are still selected.
+        if calibration != nil { beds[shown].calibration = try await engine.calibration(of: project) ?? calibration }
         latest = try await engine.snapshot(of: project)
         forgetUnused()
         if !list.contains(where: { $0.id == selected }) { selected = nil }
@@ -1060,7 +1085,7 @@ final class Workspace {
         rememberPrinter()
         guard let plateStore else { return }
         var plate = PlateStore.Plate()
-        for (i, bed) in now.beds.enumerated() {
+        for (i, bed) in now.beds.enumerated() where bed.calibration == nil {
             for item in bed.content.items {
                 let file = item.source.file.deletingLastPathComponent().lastPathComponent + "/" + item.source.file.lastPathComponent
                 var placement = item.placement
@@ -1069,6 +1094,7 @@ final class Workspace {
             }
         }
         // One plate without a name is what earlier versions wrote.
+        if beds.contains(where: { $0.calibration != nil }) { plate.calibrations = beds.map { $0.calibration.map { .init(kind: $0.kind, values: $0.values) } } }
         if beds.count > 1 || !beds[0].name.isEmpty || !beds[0].settings.isEmpty {
             plate.beds = beds.map(\.name)
             plate.bedSettings = beds.contains { !$0.settings.isEmpty } ? beds.map(\.settings) : nil
@@ -1116,6 +1142,15 @@ final class Workspace {
             var left: [Int: PlateStore.Model] = [:]
             let names = saved.beds ?? [""]
             for (i, name) in names.enumerated() {
+                if let wanted = saved.calibrations.flatMap({ $0.indices.contains(i) ? $0[i] : nil }) {
+                    // It is made again, because a file does not have everything.
+                    do {
+                        try await appendCalibration(wanted.kind, wanted.values)
+                        if i == 0 { beds.removeFirst() }
+                        beds[i].name = name
+                        continue
+                    } catch { lost.append(name) }
+                }
                 if i > 0 { try await appendBed() }
                 if !name.isEmpty { try await engine.setPlateName(name, of: beds[i].project) }
                 beds[i].name = name
@@ -1804,7 +1839,8 @@ final class Workspace {
 
     /// Takes a model to another plate, where it gets a free place, and shows that one. nil makes a new plate.
     func move(_ id: ObjectID, toBed target: Int?) async {
-        guard canChangeBeds, let model = models.first(where: { $0.id == id }), target != beds[shown].id else { return }
+        guard canChangeBeds, calibration == nil, let model = models.first(where: { $0.id == id }), target != beds[shown].id else { return }
+        guard !beds.contains(where: { $0.id == target && $0.calibration != nil }) else { return }
         await perform { [self] in
             let before = now, from = shown
             ending = before
@@ -1868,6 +1904,82 @@ final class Workspace {
             } catch { problem = (error as? EngineError)?.message.translated ?? error.localizedDescription }
         }
         return problem
+    }
+
+    // MARK: Calibrations
+
+    func calibrations() async -> [Calibration] {
+        do { return try await engine.calibrations() } catch {
+            report(error)
+            return []
+        }
+    }
+
+    func check(_ kind: Calibration.Kind, _ values: CalibrationValues) async -> CalibrationCheck? { try? await engine.checkCalibration(kind, values: values) }
+
+    /// Puts a test print on a plate of its own and shows it.
+    /// - Returns: why it did not work.
+    func addCalibration(_ kind: Calibration.Kind, _ values: CalibrationValues) async -> String? {
+        guard canChangeBeds else { return String(localized: "Wait until the app has finished what it is doing.") }
+        await settings.finishChanges()
+        var problem: String?
+        await perform { [self] in
+            let before = now
+            do {
+                try await appendCalibration(kind, values)
+                leave()
+                try await enter(beds.count - 1)
+                record(before)
+                if let info = calibration { keepCalibrations([CalibrationPrint(info: info)] + calibrationPrints) }
+            } catch { problem = (error as? EngineError)?.message.translated ?? error.localizedDescription }
+        }
+        return problem
+    }
+
+    /// The settings that follow from what a person has found on the print.
+    func results(of print: CalibrationPrint, _ reading: CalibrationValues) async throws -> [CalibrationResult] { try await engine.calibrationResult(print.info, reading: reading) }
+
+    /// Selects the presets of the test and changes their settings. Saving them is another step, as for every change.
+    func use(_ results: [CalibrationResult], of print: CalibrationPrint) async {
+        for kind in [PresetKind.printer, .process, .filament] {
+            let found = results.filter { $0.kind == kind }
+            guard let preset = found.first?.preset else { continue }
+            if selectedName(kind) != preset { await select(kind, preset) }
+            await changeSelection { [self] in
+                tellLost(await restore(.init(kind: Int(kind.rawValue), slot: 0, preset: preset, changes: Dictionary(found.map { ($0.key, $0.value) }, uniquingKeysWith: { $1 }))))
+            }
+        }
+        forget(print)
+    }
+
+    func forget(_ print: CalibrationPrint) { keepCalibrations(calibrationPrints.filter { $0.id != print.id }) }
+
+    private func keepCalibrations(_ prints: [CalibrationPrint]) {
+        calibrationPrints = Array(prints.prefix(20))
+        store?.saveCalibrations(calibrationPrints)
+    }
+
+    private func appendCalibration(_ kind: Calibration.Kind, _ values: CalibrationValues) async throws {
+        let project = try await engine.createCalibration(kind, values: values)
+        projects.insert(project)
+        var bed = Bed(id: nextBed, project: project)
+        nextBed += 1
+        bed.calibration = try await engine.calibration(of: project)
+        bed.name = bed.calibration?.name.translated ?? ""
+        bed.settings = try await ownSettings(of: project)
+        // They come from no file, and nobody asks for it: these models are never copied, and the next launch makes the test again.
+        for (index, object) in try await engine.objects(in: project).enumerated() {
+            let source = Source(version: nextVersion, file: modelsFolder.appending(path: "calibration"), index: index)
+            bed.content.items.append(Item(key: nextKey, source: source, placement: object.placement, id: object.id))
+            (keys[object.id], sources[nextKey]) = (nextKey, source)
+            nextVersion += 1
+            nextKey += 1
+        }
+        bed.content.middle = plateBox.center
+        bed.content.filaments = selection.filaments.count
+        bed.content.removals = removals
+        bed.content.snapshot = try await engine.snapshot(of: project)
+        beds.append(bed)
     }
 
     private func appendBed() async throws {
@@ -1955,6 +2067,8 @@ final class Workspace {
         let target = beds[i].content, project = beds[i].project, shift = SIMD3(plateBox.center - target.middle, 0)
         guard let snapshot = target.snapshot else { return }
         try await engine.restore(snapshot, in: project)
+        // A test was made for the plate of its printer.
+        guard beds[i].calibration == nil else { return }
         for object in try await engine.objects(in: project) {
             guard var placement = target.items.first(where: { $0.id == object.id })?.placement else { continue }
             placement.position += shift
@@ -1991,7 +2105,7 @@ final class Workspace {
     }
 
     private var now: State {
-        State(beds: beds.enumerated().map { i, bed in .init(id: bed.id, project: bed.project, name: bed.name, settings: bed.settings, content: i == shown ? content : bed.content) }, shown: beds[shown].id)
+        State(beds: beds.enumerated().map { i, bed in .init(id: bed.id, project: bed.project, name: bed.name, settings: bed.settings, calibration: bed.calibration, content: i == shown ? content : bed.content) }, shown: beds[shown].id)
     }
 
     /// A painting or the settings of a model are one step, and that is not finished.
@@ -2033,6 +2147,7 @@ final class Workspace {
             var bed = known[old.id] ?? Bed(id: old.id, project: old.project)
             bed.name = old.name
             bed.settings = old.settings
+            bed.calibration = old.calibration
             // The engine gets it when the plate is shown.
             if bed.content != old.content || known[old.id]?.name != old.name || known[old.id]?.settings != old.settings { bed.fits = nil }
             bed.content = old.content
@@ -2211,7 +2326,7 @@ final class Workspace {
     /// Another printer can have another plate. The models keep their places around its middle. Those of other plates, and of steps to
     /// undo, follow when they are shown, see `enter`.
     private func moveModels(by shift: SIMD2<Double>) async throws {
-        guard shift != .zero else { return }
+        guard shift != .zero, calibration == nil else { return }
         for object in try await engine.objects(in: project) {
             var placement = object.placement
             placement.position += SIMD3(shift, 0)
@@ -2352,10 +2467,12 @@ final class Workspace {
                 let folder = Self.projectFolder.appending(path: UUID().uuidString)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let file = folder.appending(path: projectName)
-                if beds.count > 1 {
+                // A test print cannot be in a file with other plates.
+                let others = calibration == nil ? beds.indices.filter { beds[$0].calibration == nil } : []
+                if others.count > 1 {
                     try await completeHidden()
-                    for i in beds.indices where i != shown { try await bring(i) }
-                    try await engine.exportProjects(beds.map(\.project), to: file, pictures: allPictures)
+                    for i in others where i != shown { try await bring(i) }
+                    try await engine.exportProjects(others.map { beds[$0].project }, to: file, pictures: allPictures)
                 } else {
                     try await engine.exportProject(project, to: file, pictures: pictureSource)
                 }
@@ -2504,6 +2621,13 @@ final class Workspace {
 }
 
 /// Keeps the selected presets between launches.
+/// A test print that was made, until a person has entered what it shows. The print takes longer than iOS keeps the app.
+struct CalibrationPrint: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var date = Date()
+    let info: CalibrationInfo
+}
+
 struct SelectionStore {
     struct Selection: Codable, Equatable {
         var printer: String
@@ -2526,6 +2650,9 @@ struct SelectionStore {
     func loadPrinters() -> [Workspace.PrinterSetup] {
         defaults.data(forKey: "printerSetups").flatMap { try? JSONDecoder().decode([Workspace.PrinterSetup].self, from: $0) } ?? []
     }
+
+    func loadCalibrations() -> [CalibrationPrint] { defaults.data(forKey: "calibrationPrints").flatMap { try? JSONDecoder().decode([CalibrationPrint].self, from: $0) } ?? [] }
+    func saveCalibrations(_ prints: [CalibrationPrint]) { defaults.set(try? JSONEncoder().encode(prints), forKey: "calibrationPrints") }
 
     func savePrinters(_ printers: [Workspace.PrinterSetup]) {
         defaults.set(try? JSONEncoder().encode(printers), forKey: "printerSetups")

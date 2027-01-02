@@ -6,6 +6,78 @@ final class SettingsUITests: AppUITestCase {
         assertVisible(AccessibilityID.Settings.page(id))
     }
 
+    /// A test print from the settings to the changed preset.
+    func testCalibrating() throws {
+        launch(screen: "settings")
+        let open = element(AccessibilityID.Calibration.open)
+        for _ in 0..<12 where !open.exists || !open.isHittable { app.swipeUp() }
+        open.tap()
+        let kind = element(AccessibilityID.Calibration.kind("temperature"))
+        XCTAssertTrue(kind.waitForExistence(timeout: 10))
+        capture("calibration-kinds")
+        try auditAccessibility()
+        kind.tap()
+        let make = element(AccessibilityID.Calibration.make)
+        XCTAssertTrue(make.waitForExistence(timeout: 5))
+        capture("calibration-form")
+        // The fields. The pictures show their numbers whole.
+        try auditAccessibility(unclipped: [""])
+        for _ in 0..<4 where !make.isHittable { app.swipeUp() }
+        make.tap()
+        assertVisible(AccessibilityID.Calibration.note)
+        XCTAssertFalse(element(AccessibilityID.Plate.tools).exists)
+        capture("calibration-plate")
+        element(AccessibilityID.Plate.slice).tap()
+        assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
+        tab("Settings").tap()
+        for _ in 0..<12 where !open.exists || !open.isHittable { app.swipeUp() }
+        open.tap()
+        let made = element(AccessibilityID.Calibration.made("temperature"))
+        XCTAssertTrue(made.waitForExistence(timeout: 10))
+        made.tap()
+        let field = element(AccessibilityID.Calibration.field("temperature"))
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("215")
+        element(AccessibilityID.Settings.keyboardDone).tap()
+        let use = element(AccessibilityID.Calibration.use)
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        capture("calibration-result")
+        // The fields. The pictures show their numbers whole.
+        try auditAccessibility(unclipped: [""])
+        for _ in 0..<4 where !use.isHittable { app.swipeUp() }
+        use.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 10))
+        capture("calibration-used")
+        XCTAssertTrue(element(AccessibilityID.SavePreset.open).waitForExistence(timeout: 5) || { app.swipeDown(); app.swipeDown(); return element(AccessibilityID.SavePreset.open).waitForExistence(timeout: 5) }())
+    }
+
+    /// The models of the desktop app, sliced by the core when it is linked.
+    func testCalibratingWithTheEngineOfThisBuild() throws {
+        launch(screen: "settings", realEngine: true, language: .polish)
+        let open = element(AccessibilityID.Calibration.open)
+        for (kind, name) in [("temperature", "temperature"), ("flowRatio", "flow")] {
+            tab("Ustawienia").tap()
+            XCTAssertTrue(element(AccessibilityID.Settings.list).waitForExistence(timeout: 60))
+            for _ in 0..<14 where !open.exists || !open.isHittable { app.swipeUp() }
+            open.tap()
+            let row = element(AccessibilityID.Calibration.kind(kind))
+            XCTAssertTrue(row.waitForExistence(timeout: 20))
+            for _ in 0..<3 where !row.isHittable { app.swipeUp() }
+            row.tap()
+            let make = element(AccessibilityID.Calibration.make)
+            XCTAssertTrue(make.waitForExistence(timeout: 5))
+            capture("calibration-real-form-\(name)")
+            for _ in 0..<4 where !make.isHittable { app.swipeUp() }
+            make.tap()
+            XCTAssertTrue(element(AccessibilityID.Calibration.note).waitForExistence(timeout: 60))
+            capture("calibration-real-plate-\(name)")
+            element(AccessibilityID.Plate.slice).tap()
+            XCTAssertTrue(element(AccessibilityID.Preview.layer).waitForExistence(timeout: 240))
+            capture("calibration-real-preview-\(name)")
+        }
+    }
+
     func testEditingASetting() throws {
         launch(screen: "settings", "-settings-mode", "simple")
         element(AccessibilityID.Settings.link("process.quality")).tap()

@@ -86,9 +86,8 @@ final class RealConnectionUITests: AppUITestCase {
         element(AccessibilityID.Control.target).tap()
         element(AccessibilityID.Control.target).typeText("35\n")
         element(AccessibilityID.Control.set).tap()
-        sleep(2)
-        XCTAssertFalse(element(AccessibilityID.Control.problem).exists)
-        element(AccessibilityID.Control.done).tap()
+        // It closes when the printer has confirmed.
+        XCTAssertTrue(element(AccessibilityID.Control.set).waitForNonExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '/ 35 °C'")).firstMatch.waitForExistence(timeout: 10))
         capture("real-controls-after")
     }

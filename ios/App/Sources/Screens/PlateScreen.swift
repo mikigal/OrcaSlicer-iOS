@@ -65,7 +65,7 @@ private struct PlateView: View {
                 }
                 if !workspace.hasTool {
                     if workspace.canUndo || workspace.canRedo { undoButtons }
-                    if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
+                    if !workspace.models.isEmpty, workspace.calibration == nil { PlateTools(workspace: workspace) }
                     // One empty plate needs no menu.
                     if (!workspace.models.isEmpty || workspace.beds.count > 1), workspace.measuring == nil, !workspace.picksSide {
                         BedMenu(workspace: workspace).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -339,6 +339,14 @@ private struct PlateView: View {
                     .accessibilityIdentifier(AccessibilityID.Plate.changes)
             }
 
+            if let calibration = workspace.calibration {
+                Text(calibration.problem?.translated ?? String(localized: "A test print. Its models stay as they are. Enter the result under Settings, Calibration."))
+                    .font(.footnote)
+                    .foregroundStyle(calibration.problem == nil ? Color.subdued : Color.warningText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityID.Calibration.note)
+            }
+
             switch workspace.slicing {
             case .running(let progress):
                 HStack(spacing: 12) {
@@ -380,7 +388,7 @@ private struct PlateView: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(.action)
-        .disabled(workspace.models.isEmpty || workspace.isBusy)
+        .disabled(workspace.models.isEmpty || workspace.isBusy || workspace.calibration?.problem != nil)
         .accessibilityIdentifier(AccessibilityID.Plate.slice)
     }
 }

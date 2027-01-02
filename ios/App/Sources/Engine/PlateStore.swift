@@ -12,6 +12,8 @@ struct PlateStore {
         var beds: [String]?
         /// Their own settings, when one has some.
         var bedSettings: [[String: SettingValue]]?
+        /// What makes their test prints, when one has some. Their models are not in `models`.
+        var calibrations: [TestPrint?]?
         /// Which of them was on the screen.
         var shown: Int?
     }
@@ -41,6 +43,11 @@ struct PlateStore {
         }
 
         var placement: ObjectPlacement { .init(position: position, rotation: rotation, scale: scale) }
+    }
+
+    struct TestPrint: Codable, Equatable {
+        var kind: Calibration.Kind
+        var values: CalibrationValues
     }
 
     /// The changes to the preset in one place.

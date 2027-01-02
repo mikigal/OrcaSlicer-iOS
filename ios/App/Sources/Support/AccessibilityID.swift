@@ -275,6 +275,19 @@ nonisolated enum AccessibilityID {
         static func choice(_ slot: Int, _ tray: Int) -> String { "print.tray.\(slot).\(tray)" }
     }
 
+    enum Calibration {
+        static let open = "calibration.open"
+        static let close = "calibration.close"
+        static let make = "calibration.make"
+        static let use = "calibration.use"
+        static let problem = "calibration.problem"
+        static let note = "calibration.note"
+        static func kind(_ kind: String) -> String { "calibration.kind.\(kind)" }
+        static func made(_ kind: String) -> String { "calibration.made.\(kind)" }
+        static func field(_ key: String) -> String { "calibration.field.\(key)" }
+        static func result(_ key: String) -> String { "calibration.result.\(key)" }
+    }
+
     enum About {
         static let open = "about.open"
         static let screen = "about.screen"

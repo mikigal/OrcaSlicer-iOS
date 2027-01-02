@@ -237,6 +237,22 @@
         }
       }
     },
+    "%@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@"
+          }
+        }
+      }
+    },
     "%@, %@ left" : {
       "localizations" : {
         "en" : {
@@ -654,6 +670,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Waza wychodzi dobrze tylko bez podpór, z jedną ścianą i bez wypełnienia u góry."
+          }
+        }
+      }
+    },
+    "A test print. Its models stay as they are. Enter the result under Settings, Calibration." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wydruk testowy. Jego modele zostają tak, jak są. Wynik wpisz w Ustawieniach, w Kalibracji."
           }
         }
       }
@@ -1167,6 +1193,26 @@
         }
       }
     },
+    "Calibration" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibracja"
+          }
+        }
+      }
+    },
+    "Calibration…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalibracja…"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "pl" : {
@@ -1223,6 +1269,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmienia drukarkę, filament i proces"
+          }
+        }
+      }
+    },
+    "Choose" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz"
           }
         }
       }
@@ -1697,6 +1753,16 @@
         }
       }
     },
+    "Enter the Result" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz wynik"
+          }
+        }
+      }
+    },
     "Erase" : {
       "localizations" : {
         "pl" : {
@@ -1921,6 +1987,42 @@
         }
       }
     },
+    "For %@ and %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "For %1$@ and %2$@."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dla drukarki %@ i filamentu %@."
+          }
+        }
+      }
+    },
+    "Forget This Test" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapomnij o tym teście"
+          }
+        }
+      }
+    },
+    "Forget this test without a result?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapomnieć o tym teście bez wyniku?"
+          }
+        }
+      }
+    },
     "From" : {
       "localizations" : {
         "pl" : {
@@ -2033,6 +2135,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zielony"
+          }
+        }
+      }
+    },
+    "Heat and Move from This App" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grzanie i ruch z tej aplikacji"
           }
         }
       }
@@ -2878,6 +2990,16 @@
         }
       }
     },
+    "New Test Print" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowy wydruk testowy"
+          }
+        }
+      }
+    },
     "No Model on the Plate" : {
       "localizations" : {
         "pl" : {
@@ -3150,6 +3272,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tylko modele"
+          }
+        }
+      }
+    },
+    "Only while you stand at the printer: keep your hands out of it, check that nothing is in the way, and be ready to turn it off." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko gdy stoisz przy drukarce: nie wkładaj do niej rąk, sprawdź, czy nic nie przeszkadza, i miej wyłącznik pod ręką."
           }
         }
       }
@@ -3674,6 +3806,16 @@
         }
       }
     },
+    "Put on a New Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połóż na nowej płycie"
+          }
+        }
+      }
+    },
     "Qhull is available from www.qhull.org." : {
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
@@ -3684,6 +3826,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wystaje poza płytę"
+          }
+        }
+      }
+    },
+    "Read About This Test" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przeczytaj o tym teście"
           }
         }
       }
@@ -4637,6 +4789,16 @@
         }
       }
     },
+    "Slice and print it like any other plate. Then come back here to enter what you see on it." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potnij i wydrukuj jak każdą inną płytę. Potem wróć tutaj i wpisz, co na nim widać."
+          }
+        }
+      }
+    },
     "Slice the plate to see its toolpaths." : {
       "localizations" : {
         "pl" : {
@@ -5363,6 +5525,16 @@
         }
       }
     },
+    "They are changes of the preset. Save them in the settings to keep them." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To zmiany w profilu. Zapisz je w ustawieniach, żeby je zachować."
+          }
+        }
+      }
+    },
     "Third-Party Licenses" : {
       "localizations" : {
         "pl" : {
@@ -5633,6 +5805,16 @@
         }
       }
     },
+    "Use These Values" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj tych wartości"
+          }
+        }
+      }
+    },
     "User" : {
       "localizations" : {
         "pl" : {
@@ -5669,6 +5851,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wersja"
+          }
+        }
+      }
+    },
+    "Wait until the app has finished what it is doing." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poczekaj, aż aplikacja skończy to, co robi."
           }
         }
       }

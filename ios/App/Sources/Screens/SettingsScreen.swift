@@ -18,6 +18,7 @@ struct SettingsScreen: View {
     @State private var isResetting = false
     @State private var isSaving = false
     @State private var isImporting = false
+    @State private var isCalibrating = false
     @State private var query = ""
     /// Made once, when the engine is ready.
     @State private var search: SettingsSearch?
@@ -92,6 +93,7 @@ struct SettingsScreen: View {
         }
         .failureAlert(workspace, isVisible: AppNavigation.shared.tab == .settings && !workspace.isFirstRun && workspace.presetImport == nil)
         .sheet(isPresented: $isSaving) { SaveChangesSheet(workspace: workspace) }
+        .sheet(isPresented: $isCalibrating) { CalibrationSheet(workspace: workspace) }
         .navigationSplitViewStyle(.balanced)
         // It keeps clear of the tabs itself. Without this an empty strip stays above the columns.
         .ignoresSafeArea(.container, edges: isWide ? .top : [])
@@ -160,6 +162,9 @@ struct SettingsScreen: View {
                 }
             }
             Section {
+                Button("Calibration…") { isCalibrating = true }
+                    .tint(.actionText)
+                    .accessibilityIdentifier(AccessibilityID.Calibration.open)
                 Button("Import Presets…") { isImporting = true }
                     .tint(.actionText)
                     .accessibilityIdentifier(AccessibilityID.ImportPresets.open)
