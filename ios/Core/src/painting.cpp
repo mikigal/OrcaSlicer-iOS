@@ -123,7 +123,7 @@ struct Touch
     Vec3f  point;
 };
 
-sc_status sc_painting_stroke(sc_painting *painting, const sc_brush *brush, const sc_paint_hit *hits, size_t count, sc_error *error)
+sc_status sc_painting_stroke(sc_painting *painting, const sc_brush *brush, const sc_surface_hit *hits, size_t count, sc_error *error)
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, painting, brush);
@@ -147,7 +147,7 @@ sc_status sc_painting_stroke(sc_painting *painting, const sc_brush *brush, const
         }
 
         std::vector<Touch> touches;
-        for (const sc_paint_hit *hit = hits; hit != hits + count; ++hit) {
+        for (const sc_surface_hit *hit = hits; hit != hits + count; ++hit) {
             const auto after = std::upper_bound(painting->parts.begin(), painting->parts.end(), hit->triangle,
                                                 [](size_t triangle, const Part &part) { return triangle < part.first_triangle; });
             const Vec3f point(hit->point[0], hit->point[1], hit->point[2]);

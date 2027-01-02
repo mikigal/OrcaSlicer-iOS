@@ -45,6 +45,16 @@ final class PaintingHandle {
     deinit { sc_painting_destroy(pointer) }
 }
 
+final class MeasuringHandle {
+    let pointer: OpaquePointer
+    private let project: ProjectHandle // released after the measuring
+    init(_ pointer: OpaquePointer, project: ProjectHandle) {
+        self.pointer = pointer
+        self.project = project
+    }
+    deinit { sc_measuring_destroy(pointer) }
+}
+
 /// A job that another thread can cancel while the engine destroys it.
 final class JobHandle: @unchecked Sendable {
     private let lock = NSLock()
@@ -115,6 +125,13 @@ extension PlatePicture {
 
 extension PaintKind {
     var cValue: sc_paint_kind { sc_paint_kind(rawValue: UInt32(rawValue)) }
+}
+
+extension sc_surface_hit {
+    /// A number that does not fit is not one the core can know.
+    init(_ hit: SurfaceHit) {
+        self.init(triangle: UInt32(exactly: hit.triangle) ?? .max, point: (hit.point.x, hit.point.y, hit.point.z))
+    }
 }
 
 extension sc_brush {

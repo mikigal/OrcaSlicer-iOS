@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 15
+#define SC_CONTRACT_VERSION 16
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -482,10 +482,10 @@ typedef struct sc_brush {
 } sc_brush;
 
 // A point a person touched on the object, in the mesh of sc_project_object_mesh() for the object as it stands now.
-typedef struct sc_paint_hit {
+typedef struct sc_surface_hit {
     uint32_t triangle;
     float    point[3];
-} sc_paint_hit;
+} sc_surface_hit;
 
 // Painting on one object. Nothing reaches the project before sc_painting_apply(). Destroy it before the project.
 // Removing the object or changing its shape ends the painting, and for SC_PAINT_FILAMENTS also removing a filament slot: the
@@ -499,7 +499,7 @@ void      sc_painting_destroy(sc_painting *painting);
 // Paints along the points in this order, and between points that follow each other. So give the points of a finger close to
 // each other, and start the next call with the last point of the one before while the finger stays on the object.
 // On failure nothing is painted.
-sc_status sc_painting_stroke(sc_painting *painting, const sc_brush *brush, const sc_paint_hit *hits, size_t count, sc_error *error);
+sc_status sc_painting_stroke(sc_painting *painting, const sc_brush *brush, const sc_surface_hit *hits, size_t count, sc_error *error);
 
 // Takes everything of this kind away.
 sc_status sc_painting_clear(sc_painting *painting, sc_error *error);
@@ -510,6 +510,46 @@ sc_status sc_painting_mesh(sc_painting *painting, int32_t value, sc_mesh *mesh, 
 
 // Puts the painting into the project, for slicing and saving. `changed` can be NULL. Painting can go on afterwards.
 sc_status sc_painting_apply(sc_painting *painting, bool *changed, sc_error *error);
+
+// --- Measuring -------------------------------------------------------------------------------------------------------
+
+// Distances and angles between points, edges, circles and flat surfaces of objects, like "Measure" in the desktop app. It changes
+// nothing. Everything is in millimetres on the plate, as the objects stood when it was found: find it again when one has moved.
+// Keep it only while the user measures, because it remembers the surface of each object. For a million triangles that takes up to
+// half a second at the first point and 500 MB, measured on a Mac. Destroy it before the project.
+typedef struct sc_measuring sc_measuring;
+
+sc_status sc_measuring_open(sc_project *project, sc_measuring **measuring, sc_error *error);
+void      sc_measuring_destroy(sc_measuring *measuring);
+
+// What can be measured where a person touches an object. One of:
+//
+// {"id": 1, "type": "point", "point": [118, 118, 20]}
+// {"id": 2, "type": "edge", "from": [118, 118, 20], "to": [138, 118, 20], "center": null}
+// {"id": 3, "type": "circle", "center": [128, 128, 20], "normal": [0, 0, 1], "radius": 10}
+// {"id": 4, "type": "plane", "point": [128, 128, 20], "normal": [0, 0, 1]}
+//
+// It is the edge or circle that is nearest to the point, if it is nearer than `distance`, or the end of that edge, or else the flat
+// surface. The desktop app has a `distance` of 0.5; 0 finds only the flat surface. A finger needs more when the object is small on
+// the screen. "center" of an edge is the middle of the regular polygon it belongs to, such as a hexagon, or null.
+sc_status sc_measuring_find_json(sc_measuring *measuring, uint64_t object_id, const sc_surface_hit *hit, double distance, char **json,
+                                 sc_error *error);
+
+// Any other point, for example one in the middle of an edge or a surface. The JSON is as above.
+sc_status sc_measuring_point_json(sc_measuring *measuring, const double point[3], char **json, sc_error *error);
+
+// The triangles of a "plane", to show which surface was found. Empty for the other types.
+sc_status sc_measuring_surface(sc_measuring *measuring, uint64_t feature_id, sc_mesh *mesh, sc_error *error);
+
+// Measures between two of them.
+//
+// {"distance": {"value": 20, "from": [118, 118, 20], "to": [138, 118, 20]}, "direct": null,
+//  "angle": {"degrees": 90, "center": [118, 118, 20], "from": [128, 118, 20], "to": [118, 128, 20]}}
+// Each can be null. They are what the desktop app shows. "distance" is measured at a right angle where there is one, and then an edge
+// or surface goes on beyond its ends; "direct" is the way to the nearest point that really is there, when that is longer. Circles
+// count from their centre, but from their line when the other one is a surface. "angle" goes from one point to the other around its
+// centre, and is null when both are parallel or one has no direction.
+sc_status sc_measuring_result_json(sc_measuring *measuring, uint64_t first_id, uint64_t second_id, char **json, sc_error *error);
 
 // --- Slicing ---------------------------------------------------------------------------------------------------------
 

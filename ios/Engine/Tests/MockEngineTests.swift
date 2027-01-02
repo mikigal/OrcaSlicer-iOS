@@ -155,6 +155,10 @@ struct MockEngineTests {
         try await checkSimplifyRules(MockEngine(behavior: .instant))
     }
 
+    @Test func measuringFollowsTheContract() async throws {
+        try await checkMeasuringRules(MockEngine(behavior: .instant))
+    }
+
     @Test func rulesForSettingsFollowTheContract() async throws {
         try await checkSettingRuleRules(MockEngine(behavior: .instant))
     }

@@ -23,7 +23,7 @@ struct MockPainting {
     var values: [Int: Int]
 
     /// Checks everything before it paints, so that a failure changes nothing.
-    mutating func paint(_ hits: [PaintHit], with brush: PaintBrush, on object: MockObject) throws(EngineError) {
+    mutating func paint(_ hits: [SurfaceHit], with brush: PaintBrush, on object: MockObject) throws(EngineError) {
         let shapeIsUsable = switch brush.shape {
         case .sphere(let radius): (0.01...1000).contains(radius)
         case .circle(let radius, let camera): (0.01...1000).contains(radius) && (0..<3).allSatisfy { camera[$0].isFinite }
@@ -32,7 +32,7 @@ struct MockPainting {
         case .band(let height): (0.01...10000).contains(height)
         }
         guard shapeIsUsable, (0...90).contains(brush.overhangs) else { throw EngineError(.invalidArgument, "This brush cannot paint.") }
-        let surface = Surface(object)
+        let surface = MockSurface(object)
         for hit in hits where !surface.normals.indices.contains(hit.triangle) || !(0..<3).allSatisfy({ hit.point[$0].isFinite }) {
             throw EngineError(.invalidArgument, "This point is not on the object.")
         }
@@ -51,7 +51,8 @@ struct MockPainting {
     }
 }
 
-private struct Surface {
+/// The triangles of an object on the plate, and what is next to what.
+struct MockSurface {
     let corners: [[SIMD3<Double>]]
     let normals: [SIMD3<Double>]
     private let neighbors: [[Int]]
@@ -74,7 +75,7 @@ private struct Surface {
         }
     }
 
-    func triangles(of shape: PaintBrush.Shape, at hit: PaintHit, values: [Int: Int]?) -> [Int] {
+    func triangles(of shape: PaintBrush.Shape, at hit: SurfaceHit, values: [Int: Int]?) -> [Int] {
         let point = SIMD3<Double>(hit.point)
         func near(_ radius: Float) -> [Int] {
             corners.indices.filter { $0 == hit.triangle || distance(corners[$0].reduce(.zero, +) / 3, point) <= Double(radius) }

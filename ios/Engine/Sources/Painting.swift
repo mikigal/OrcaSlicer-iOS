@@ -47,8 +47,8 @@ public struct PaintBrush: Sendable, Equatable {
     }
 }
 
-/// `sc_paint_hit`: a point a person touched on an object.
-public struct PaintHit: Sendable, Equatable {
+/// `sc_surface_hit`: a point a person touched on an object.
+public struct SurfaceHit: Sendable, Equatable {
     /// In `SlicerEngine.mesh(of:in:)`.
     public var triangle: Int
     /// On the plate, for the object as it stands now.

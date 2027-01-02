@@ -19,6 +19,8 @@ public actor LiveEngine: SlicerEngine {
     private var nextProjectID: UInt64 = 1
     private var paintings: [PaintingID: PaintingHandle] = [:]
     private var nextPaintingID: UInt64 = 1
+    private var measurings: [MeasuringID: MeasuringHandle] = [:]
+    private var nextMeasuringID: UInt64 = 1
 
     /// - Parameters:
     ///   - resources: upstream's resources folder, read-only.
@@ -271,11 +273,11 @@ public actor LiveEngine: SlicerEngine {
         paintings[painting] = nil
     }
 
-    public func paint(_ hits: [PaintHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError) {
+    public func paint(_ hits: [SurfaceHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError) {
         let painting = try handle(painting)
         // A number that does not fit is not one the core can know.
         var brush = sc_brush(brush, value: Int32(exactly: brush.value) ?? -1)
-        let hits = hits.map { sc_paint_hit(triangle: UInt32(exactly: $0.triangle) ?? .max, point: ($0.point.x, $0.point.y, $0.point.z)) }
+        let hits = hits.map { sc_surface_hit($0) }
         try check { sc_painting_stroke(painting.pointer, &brush, hits, hits.count, $0) }
     }
 
@@ -299,6 +301,50 @@ public actor LiveEngine: SlicerEngine {
     private func handle(_ painting: PaintingID) throws(EngineError) -> PaintingHandle {
         guard let handle = paintings[painting] else {
             throw EngineError(.invalidArgument, "This painting is not open.")
+        }
+        return handle
+    }
+
+    // MARK: Measuring
+
+    public func openMeasuring(in project: ProjectID) throws(EngineError) -> MeasuringID {
+        let project = try handle(project)
+        var pointer: OpaquePointer?
+        try check { sc_measuring_open(project.pointer, &pointer, $0) }
+        let id = MeasuringID(rawValue: nextMeasuringID)
+        nextMeasuringID += 1
+        measurings[id] = MeasuringHandle(pointer!, project: project)
+        return id
+    }
+
+    public func closeMeasuring(_ measuring: MeasuringID) {
+        measurings[measuring] = nil
+    }
+
+    public func findFeature(at hit: SurfaceHit, within distance: Double, on object: ObjectID, in measuring: MeasuringID) throws(EngineError) -> MeasuredFeature {
+        let measuring = try handle(measuring)
+        var hit = sc_surface_hit(hit)
+        return try decode(MeasuredFeature.self, "sc_measuring_find_json") { sc_measuring_find_json(measuring.pointer, object, &hit, distance, $0, $1) }
+    }
+
+    public func addPoint(_ point: SIMD3<Double>, in measuring: MeasuringID) throws(EngineError) -> MeasuredFeature {
+        let measuring = try handle(measuring)
+        return try decode(MeasuredFeature.self, "sc_measuring_point_json") { sc_measuring_point_json(measuring.pointer, [point.x, point.y, point.z], $0, $1) }
+    }
+
+    public func surface(of feature: MeasuredFeature.ID, in measuring: MeasuringID) throws(EngineError) -> ObjectMesh {
+        let measuring = try handle(measuring)
+        return try copyMesh { sc_measuring_surface(measuring.pointer, feature, $0, $1) }
+    }
+
+    public func measure(from first: MeasuredFeature.ID, to second: MeasuredFeature.ID, in measuring: MeasuringID) throws(EngineError) -> MeasuringResult {
+        let measuring = try handle(measuring)
+        return try decode(MeasuringResult.self, "sc_measuring_result_json") { sc_measuring_result_json(measuring.pointer, first, second, $0, $1) }
+    }
+
+    private func handle(_ measuring: MeasuringID) throws(EngineError) -> MeasuringHandle {
+        guard let handle = measurings[measuring] else {
+            throw EngineError(.invalidArgument, "This measuring is not open.")
         }
         return handle
     }

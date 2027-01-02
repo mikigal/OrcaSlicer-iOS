@@ -1,4 +1,4 @@
-#include "support.hpp"
+#include "parts.hpp"
 
 #include <libslic3r/Model.hpp>
 
@@ -49,11 +49,11 @@ struct Painting
     ~Painting() { sc_painting_destroy(handle); }
 
     // What a person touches who looks from `eye` in this direction.
-    sc_paint_hit touch(Vec3f eye, Vec3f direction)
+    sc_surface_hit touch(Vec3f eye, Vec3f direction)
     {
         Mesh mesh;
         REQUIRE(sc_project_object_mesh(project.handle, object, &mesh.raw, error.out()) == SC_OK);
-        sc_paint_hit hit     = {std::numeric_limits<uint32_t>::max(), {}};
+        sc_surface_hit hit     = {std::numeric_limits<uint32_t>::max(), {}};
         float        nearest = std::numeric_limits<float>::max();
         for (size_t i = 0; i < mesh.triangles(); ++i) {
             const Vec3f a = mesh.corner(i, 0), ab = mesh.corner(i, 1) - a, ac = mesh.corner(i, 2) - a, p = direction.cross(ac);
@@ -72,9 +72,9 @@ struct Painting
         return hit;
     }
     // From above, relative to the middle of the plate.
-    sc_paint_hit from_above(float x, float y) { return touch({128 + x, 128 + y, 500}, {0, 0, -1}); }
+    sc_surface_hit from_above(float x, float y) { return touch({128 + x, 128 + y, 500}, {0, 0, -1}); }
 
-    sc_status stroke(const sc_brush &brush, const std::vector<sc_paint_hit> &hits)
+    sc_status stroke(const sc_brush &brush, const std::vector<sc_surface_hit> &hits)
     {
         return sc_painting_stroke(handle, &brush, hits.data(), hits.size(), error.out());
     }
@@ -129,7 +129,7 @@ TEST_CASE("Brushes paint the surface they touch", "[painting]")
     }
     SECTION("a sphere paints around an edge, and a circle only what a person sees")
     {
-        const sc_paint_hit edge = painting.from_above(9.5f, 0);
+        const sc_surface_hit edge = painting.from_above(9.5f, 0);
         REQUIRE(painting.stroke(brush(SC_BRUSH_CIRCLE, 2), {edge}) == SC_OK);
         const double seen = painting.area(2);
         CHECK(seen < circle * 0.65);
@@ -138,7 +138,7 @@ TEST_CASE("Brushes paint the surface they touch", "[painting]")
     }
     SECTION("a line between points that follow each other")
     {
-        const std::vector<sc_paint_hit> hits = {painting.from_above(-5, 0), painting.from_above(5, 0)};
+        const std::vector<sc_surface_hit> hits = {painting.from_above(-5, 0), painting.from_above(5, 0)};
         REQUIRE(painting.stroke(brush(SC_BRUSH_CIRCLE, 1), {hits[0]}) == SC_OK);
         REQUIRE(painting.stroke(brush(SC_BRUSH_CIRCLE, 1), {hits[1]}) == SC_OK);
         CHECK(painting.area(1) == Approx(2 * circle).epsilon(0.03));
@@ -147,7 +147,7 @@ TEST_CASE("Brushes paint the surface they touch", "[painting]")
     }
     SECTION("the same point twice, as from a finger that rests")
     {
-        const sc_paint_hit hit = painting.from_above(0, 0);
+        const sc_surface_hit hit = painting.from_above(0, 0);
         REQUIRE(painting.stroke(brush(SC_BRUSH_SPHERE, 1), {hit, hit, hit}) == SC_OK);
         CHECK(painting.area(1) == Approx(circle).epsilon(0.03));
     }
@@ -167,7 +167,7 @@ TEST_CASE("Brushes paint the surface they touch", "[painting]")
     }
     SECTION("a band around the object")
     {
-        const sc_paint_hit side = painting.touch({500, 128, 8}, {-1, 0, 0});
+        const sc_surface_hit side = painting.touch({500, 128, 8}, {-1, 0, 0});
         REQUIRE(painting.stroke(brush(SC_BRUSH_HEIGHT, 1), {side}) == SC_OK);
         CHECK(painting.area(1) == Approx(4 * 20 * 4).epsilon(0.03));
     }
@@ -185,7 +185,7 @@ TEST_CASE("Brushes paint the surface they touch", "[painting]")
         sc_brush overhangs  = brush(SC_BRUSH_HEIGHT, 1);
         overhangs.height    = 100;
         overhangs.overhangs = 45;
-        sc_paint_hit low    = painting.touch({500, 128, 0.01f}, {-1, 0, 0});
+        sc_surface_hit low    = painting.touch({500, 128, 0.01f}, {-1, 0, 0});
         low.point[2]        = -1;
         REQUIRE(painting.stroke(overhangs, {low}) == SC_OK);
         CHECK(painting.area(1) == Approx(400)); // the bottom
@@ -284,7 +284,7 @@ TEST_CASE("Painted supports are printed", "[painting][slow]")
     CHECK(printed(sliced(project), "Support") == 0);
 
     Painting           painting(project, SC_PAINT_SUPPORTS);
-    const sc_paint_hit below = painting.touch({128, 128, 0.1f}, {0, 0, 1}); // the underside of the bridge
+    const sc_surface_hit below = painting.touch({128, 128, 0.1f}, {0, 0, 1}); // the underside of the bridge
     REQUIRE(painting.stroke(brush(SC_BRUSH_FILL, 1), {below}) == SC_OK);
     REQUIRE(painting.apply());
     const double wanted = printed(sliced(project), "Support");
@@ -324,6 +324,27 @@ TEST_CASE("Painted filaments are printed", "[painting][slow]")
     CHECK(slots == std::set<int>{0, 1});
 }
 
+TEST_CASE("Painting the parts of an object", "[painting]")
+{
+    Engine  engine;
+    Project project(engine, {cube()});
+    // What is not printed cannot be touched.
+    add_box(model_of(project), ModelVolumeType::PARAMETER_MODIFIER, {30, 30, 5});
+    add_box(model_of(project), ModelVolumeType::MODEL_PART, {4, 4, 8}, {18, 0, 0});
+    Painting painting(project, SC_PAINT_SEAM);
+    REQUIRE(painting.stroke(brush(SC_BRUSH_FILL, 1), {painting.from_above(18, 0)}) == SC_OK);
+    CHECK(painting.area(1) == Approx(16));
+    REQUIRE(painting.stroke(brush(SC_BRUSH_FILL, 2), {painting.from_above(0, 0)}) == SC_OK);
+    CHECK(painting.area(1) == Approx(16));
+    CHECK(painting.area(2) == Approx(400));
+    REQUIRE(painting.apply());
+    const ModelObject &object = model_of(project);
+    CHECK(!object.volumes[0]->seam_facets.empty());
+    CHECK(object.volumes[1]->seam_facets.empty());
+    CHECK(!object.volumes[2]->seam_facets.empty());
+    CHECK(Painting(project, SC_PAINT_SEAM).area(1) == Approx(16));
+}
+
 TEST_CASE("A removed filament ends its painting", "[painting]")
 {
     Engine            engine;
@@ -355,7 +376,7 @@ TEST_CASE("A painted seam and fuzzy skin change the walls", "[painting][slow]")
     const std::string before = walls(sliced(project));
     for (const sc_paint_kind kind : {SC_PAINT_SEAM, SC_PAINT_FUZZY_SKIN}) {
         Painting           painting(project, kind);
-        const sc_paint_hit side = painting.touch({128, 500, 10}, {0, -1, 0});
+        const sc_surface_hit side = painting.touch({128, 500, 10}, {0, -1, 0});
         REQUIRE(painting.stroke(brush(SC_BRUSH_FILL, 1), {side}) == SC_OK);
         REQUIRE(painting.apply());
         CHECK(walls(sliced(project)) != before);
@@ -376,10 +397,10 @@ TEST_CASE("Painting refuses what it cannot do", "[painting][errors]")
     CHECK(sc_painting_open(project.handle, painting.object, sc_paint_kind(4), &none, painting.error.out()) == SC_INVALID_ARGUMENT);
     CHECK(none == nullptr);
 
-    const sc_paint_hit hit     = painting.from_above(0, 0);
-    const auto         refused = [&](const std::function<void(sc_brush &, sc_paint_hit &)> &change) {
+    const sc_surface_hit hit     = painting.from_above(0, 0);
+    const auto         refused = [&](const std::function<void(sc_brush &, sc_surface_hit &)> &change) {
         sc_brush     with = brush(SC_BRUSH_CIRCLE, 1);
-        sc_paint_hit at   = hit;
+        sc_surface_hit at   = hit;
         change(with, at);
         return painting.stroke(with, {hit, at}) == SC_INVALID_ARGUMENT;
     };

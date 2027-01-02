@@ -134,7 +134,7 @@ TEST_CASE("Simplifying takes painting away, unless nothing was simplified", "[si
         const uint64_t id = project.objects()[index]["id"];
         sc_mesh        mesh = {};
         REQUIRE(sc_project_object_mesh(project.handle, id, &mesh, error.out()) == SC_OK);
-        sc_paint_hit hit = {0, {}};
+        sc_surface_hit hit = {0, {}};
         for (int corner = 0; corner < 3; ++corner)
             for (int axis = 0; axis < 3; ++axis)
                 hit.point[axis] += mesh.positions[3 * mesh.indices[corner] + axis] / 3;

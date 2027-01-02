@@ -26,7 +26,7 @@ func checkSimplifyRules(_ engine: any SlicerEngine) async throws {
     let painting = try await engine.openPainting(.seam, of: id, in: project)
     let mesh = try await engine.mesh(of: id, in: project)
     let corner = (0..<3).map { mesh.positions[Int(mesh.indices[0]) * 3 + $0] }
-    try await engine.paint([PaintHit(triangle: 0, point: SIMD3(corner))], with: PaintBrush(.triangle, value: 1), in: painting)
+    try await engine.paint([SurfaceHit(triangle: 0, point: SIMD3(corner))], with: PaintBrush(.triangle, value: 1), in: painting)
     try await engine.applyPainting(painting)
     #expect(try await engine.objects(in: project)[0].painted == [.seam])
 
@@ -50,7 +50,7 @@ func checkSimplifyRules(_ engine: any SlicerEngine) async throws {
     let cube = before[2].id, paintingOfCube = try await engine.openPainting(.seam, of: cube, in: project)
     let top = try await engine.mesh(of: cube, in: project)
     let point = (0..<3).map { top.positions[Int(top.indices[0]) * 3 + $0] }
-    try await engine.paint([PaintHit(triangle: 0, point: SIMD3(point))], with: PaintBrush(.triangle, value: 1), in: paintingOfCube)
+    try await engine.paint([SurfaceHit(triangle: 0, point: SIMD3(point))], with: PaintBrush(.triangle, value: 1), in: paintingOfCube)
     try await engine.applyPainting(paintingOfCube)
     #expect(try await engine.simplify(cube, in: project, to: SimplifyLimit(maxError: 0.001)) == 12)
     #expect(try await engine.objects(in: project)[2].painted == [.seam])

@@ -100,6 +100,10 @@ import Testing
         try await checkSimplifyRules(engine())
     }
 
+    @Test func measuringFollowsTheContract() async throws {
+        try await checkMeasuringRules(engine())
+    }
+
     @Test func rulesForSettingsFollowTheContract() async throws {
         try await checkSettingRuleRules(engine())
     }

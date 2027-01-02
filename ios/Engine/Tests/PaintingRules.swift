@@ -23,7 +23,7 @@ func checkPaintingRules(_ engine: any SlicerEngine) async throws {
 
     let mesh = try await engine.mesh(of: id, in: project)
     let top = try #require(triangles(mesh).firstIndex { $0.allSatisfy { $0.z > 19.99 } })
-    let hit = PaintHit(triangle: top, point: triangles(mesh)[top].reduce(.zero, +) / 3)
+    let hit = SurfaceHit(triangle: top, point: triangles(mesh)[top].reduce(.zero, +) / 3)
 
     let painting = try await engine.openPainting(.seam, of: id, in: project)
     func painted(_ value: Int) async throws -> Float { area(try await engine.paintedMesh(value, in: painting)) }
@@ -51,9 +51,9 @@ func checkPaintingRules(_ engine: any SlicerEngine) async throws {
     await engine.closePainting(painting)
     await #expect { try await engine.clearPainting(painting) } throws: { ($0 as? EngineError)?.kind == .invalidArgument }
     let again = try await engine.openPainting(.seam, of: id, in: project)
-    let moved = PaintHit(triangle: top, point: hit.point + [30, 0, 0])
+    let moved = SurfaceHit(triangle: top, point: hit.point + [30, 0, 0])
     for shape in [PaintBrush.Shape.triangle, .sphere(radius: 2), .circle(radius: 2, camera: [158, 128, 300]), .band(height: 3)] {
-        let low = PaintHit(triangle: top, point: moved.point - [0, 0, shape == .band(height: 3) ? 2 : 0])
+        let low = SurfaceHit(triangle: top, point: moved.point - [0, 0, shape == .band(height: 3) ? 2 : 0])
         try await engine.paint([low], with: PaintBrush(shape, value: 2), in: again)
         #expect(area(try await engine.paintedMesh(2, in: again)) > 1, "\(shape)")
         try await engine.paint([moved], with: PaintBrush(.fill(angle: 180), value: 0), in: again)
@@ -67,7 +67,7 @@ func checkPaintingRules(_ engine: any SlicerEngine) async throws {
                   PaintBrush(.triangle, value: 3), PaintBrush(.triangle, value: -1), PaintBrush(.triangle, value: 1, overhangs: 100)] {
         await #expect { try await engine.paint([moved], with: wrong, in: again) } throws: { ($0 as? EngineError)?.kind == .invalidArgument }
     }
-    await #expect { try await engine.paint([moved, PaintHit(triangle: 12, point: .zero)], with: PaintBrush(.triangle, value: 1), in: again) }
+    await #expect { try await engine.paint([moved, SurfaceHit(triangle: 12, point: .zero)], with: PaintBrush(.triangle, value: 1), in: again) }
         throws: { ($0 as? EngineError)?.kind == .invalidArgument }
     #expect(area(try await engine.paintedMesh(1, in: again)) == 0)
     // There is one filament slot, so only the values 0 and 1.

@@ -46,6 +46,8 @@ public actor MockEngine: SlicerEngine {
     private var nextProjectID: UInt64 = 1
     private var paintings: [PaintingID: MockPainting] = [:]
     private var nextPaintingID: UInt64 = 1
+    private var measurings: [MeasuringID: MockMeasuring] = [:]
+    private var nextMeasuringID: UInt64 = 1
     private var nextObjectID: ObjectID = 1
     private var isSlicing = false
 
@@ -532,7 +534,7 @@ public actor MockEngine: SlicerEngine {
         paintings[painting] = nil
     }
 
-    public func paint(_ hits: [PaintHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError) {
+    public func paint(_ hits: [SurfaceHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError) {
         let (open, object) = try opened(painting)
         try check(brush.value, for: open.kind)
         try paintings[painting]?.paint(hits, with: brush, on: object)
@@ -573,6 +575,46 @@ public actor MockEngine: SlicerEngine {
         case .fuzzySkin: 1
         }
         guard (0...last).contains(value) else { throw EngineError(.invalidArgument, "This cannot be painted: \(value)") }
+    }
+
+    public func openMeasuring(in project: ProjectID) throws(EngineError) -> MeasuringID {
+        _ = try objectsOf(project)
+        let id = MeasuringID(rawValue: nextMeasuringID)
+        nextMeasuringID += 1
+        measurings[id] = MockMeasuring(project: project)
+        return id
+    }
+
+    public func closeMeasuring(_ measuring: MeasuringID) {
+        measurings[measuring] = nil
+    }
+
+    public func findFeature(at hit: SurfaceHit, within distance: Double, on object: ObjectID, in measuring: MeasuringID) throws(EngineError) -> MeasuredFeature {
+        var open = try opened(measuring)
+        let feature = try open.find(at: hit, within: distance, on: try objectsOf(open.project)[index(of: object, in: open.project)])
+        measurings[measuring] = open
+        return feature
+    }
+
+    public func addPoint(_ point: SIMD3<Double>, in measuring: MeasuringID) throws(EngineError) -> MeasuredFeature {
+        var open = try opened(measuring)
+        guard (0..<3).allSatisfy({ point[$0].isFinite }) else { throw EngineError(.invalidArgument, "This point cannot be used for measuring.") }
+        defer { measurings[measuring] = open }
+        return open.add(.point(point))
+    }
+
+    public func surface(of feature: MeasuredFeature.ID, in measuring: MeasuringID) throws(EngineError) -> ObjectMesh {
+        try opened(measuring).known(feature).surface
+    }
+
+    public func measure(from first: MeasuredFeature.ID, to second: MeasuredFeature.ID, in measuring: MeasuringID) throws(EngineError) -> MeasuringResult {
+        let open = try opened(measuring)
+        return MockMeasuring.measure(try open.known(first).feature.shape, try open.known(second).feature.shape)
+    }
+
+    private func opened(_ measuring: MeasuringID) throws(EngineError) -> MockMeasuring {
+        guard let open = measurings[measuring] else { throw EngineError(.invalidArgument, "This measuring is not open.") }
+        return open
     }
 
     /// Not a real 3MF file, only something to share and to open again here: other apps cannot read it.

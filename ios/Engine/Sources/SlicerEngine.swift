@@ -147,7 +147,7 @@ public protocol SlicerEngine: Actor {
     /// Paints along the points in this order, and between points that follow each other. So give the points of a finger close to
     /// each other, and start the next call with the last point of the one before while the finger stays on the object. On failure
     /// nothing is painted.
-    func paint(_ hits: [PaintHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError)
+    func paint(_ hits: [SurfaceHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError)
     /// Takes everything of this kind away.
     func clearPainting(_ painting: PaintingID) throws(EngineError)
     /// The surface with this value, on the plate like `mesh(of:in:)`. It lies exactly on the object's own surface, and has triangles
@@ -156,6 +156,24 @@ public protocol SlicerEngine: Actor {
     /// Puts the painting into the project, for slicing and saving, and returns whether that changed anything. Painting can go on.
     @discardableResult
     func applyPainting(_ painting: PaintingID) throws(EngineError) -> Bool
+
+    // Measuring
+    /// Starts measuring distances and angles between points, edges, circles and flat surfaces of objects, like "Measure" in the desktop
+    /// app. Close it when the user is done, because it remembers the surface of each object: up to 500 MB for a million triangles.
+    func openMeasuring(in project: ProjectID) throws(EngineError) -> MeasuringID
+    /// Unknown IDs are ignored.
+    func closeMeasuring(_ measuring: MeasuringID)
+    /// What can be measured where a person touches an object: the edge or circle that is nearest to the point, if it is nearer than
+    /// `distance`, or the end of that edge, or else the flat surface. The desktop app has a `distance` of 0.5; 0 finds only the flat
+    /// surface. A finger needs more when the object is small on the screen.
+    ///
+    /// It stays where it was found. Find it again when an object has moved.
+    func findFeature(at hit: SurfaceHit, within distance: Double, on object: ObjectID, in measuring: MeasuringID) throws(EngineError) -> MeasuredFeature
+    /// Any other point, for example one in the middle of an edge or a surface.
+    func addPoint(_ point: SIMD3<Double>, in measuring: MeasuringID) throws(EngineError) -> MeasuredFeature
+    /// The triangles of a flat surface, to show which one was found. Empty for other features.
+    func surface(of feature: MeasuredFeature.ID, in measuring: MeasuringID) throws(EngineError) -> ObjectMesh
+    func measure(from first: MeasuredFeature.ID, to second: MeasuredFeature.ID, in measuring: MeasuringID) throws(EngineError) -> MeasuringResult
 
     /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
