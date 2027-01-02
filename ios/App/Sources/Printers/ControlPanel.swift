@@ -421,7 +421,7 @@ struct SpoolsView: View {
 }
 
 /// Filament around the core: round where it meets the flange at the back. The one in front hides the other end.
-private struct Winding: Shape {
+nonisolated private struct Winding: Shape {
     func path(in box: CGRect) -> Path {
         let depth = box.height * 0.2
         var path = Path()
