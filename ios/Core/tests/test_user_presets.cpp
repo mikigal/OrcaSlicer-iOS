@@ -512,6 +512,34 @@ TEST_CASE("A printer that stands alone takes its own presets along", "[user pres
     }
 }
 
+TEST_CASE("No filament slot keeps a preset that was deleted with its printer", "[user presets]")
+{
+    Engine engine;
+    write_own_printer(engine, "Workshop");
+    for (const char *name : {"Another PLA", "Workshop PLA"})
+        write_preset(engine, FILAMENT, name, {{"compatible_printers", {"Workshop"}}, {"inherits", X1C_PLA}});
+    engine.restart();
+    const bool has_other = GENERATE(true, false);
+    CAPTURE(has_other);
+    if (has_other)
+        REQUIRE(engine.select(PRINTER, X1C) == SC_OK);
+    REQUIRE(engine.select(PRINTER, "Workshop") == SC_OK);
+    REQUIRE(engine.select(FILAMENT, "Workshop PLA", 0) == SC_OK);
+    REQUIRE(engine.select(FILAMENT, "Another PLA", 1) == SC_OK);
+    REQUIRE(engine.select(FILAMENT, "Workshop PLA", 2) == SC_OK);
+
+    REQUIRE(remove(engine, PRINTER, "Workshop") == SC_OK);
+    if (!has_other)
+        REQUIRE(engine.select(PRINTER, X1C) == SC_OK);
+    const json filaments = engine.selection()["filaments"];
+    CHECK(filaments.size() == (has_other ? 3 : 1)); // without a printer it is like the first launch
+    for (const json &name : filaments) {
+        CAPTURE(name);
+        CHECK(find(engine, FILAMENT, name)["compatible"] == true);
+    }
+    slice_cube(engine);
+}
+
 static fs::path save_project(Engine &engine)
 {
     Project        project(engine, {model("20mm_cube.obj")});
