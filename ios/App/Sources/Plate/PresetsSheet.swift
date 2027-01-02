@@ -75,7 +75,8 @@ struct PresetSections: View {
     }
 
     private func header(_ title: LocalizedStringKey) -> some View {
-        Text(title).foregroundStyle(isInColumn ? AnyShapeStyle(Color.subdued) : AnyShapeStyle(.secondary))
+        // `.primary` is the style the system itself uses for headers.
+        Text(title).foregroundStyle(isInColumn ? AnyShapeStyle(Color.subdued) : AnyShapeStyle(.primary))
     }
 }
 
