@@ -29,6 +29,7 @@ set(SLIC3R_BUILD_ID "ios")
 set(SLIC3R_STATIC ON)
 set(SLIC3R_CAD OFF)
 set(SLIC3R_PCH ON CACHE BOOL "Use a precompiled header for the engine")
+option(SLICER_UPSTREAM_TESTS "Add upstream's own test suites to the macOS build, see ios/scripts/core/test-upstream.sh" OFF)
 
 # The same flags as upstream's top-level project. They change behaviour, not only warnings.
 add_compile_options(-fsigned-char)

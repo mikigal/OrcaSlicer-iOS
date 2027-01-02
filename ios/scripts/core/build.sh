@@ -17,6 +17,7 @@ jobs="${JOBS:-$(( cores / ${#platforms[@]} > 0 ? cores / ${#platforms[@]} : 1 ))
 
 build() {
     cmake -S "$ios_dir" -B "$ios_dir/build/$1/core" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ios_dir/cmake/$1.cmake" \
+            -DSLICER_UPSTREAM_TESTS="${UPSTREAM_TESTS:-OFF}" \
         && cmake --build "$ios_dir/build/$1/core" --target "${TARGET:-all}" -- -k 0 -j "$jobs"
 }
 

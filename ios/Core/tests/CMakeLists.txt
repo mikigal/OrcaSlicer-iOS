@@ -14,3 +14,7 @@ set_source_files_properties(test_setting_rules.cpp PROPERTIES
     COMPILE_DEFINITIONS "SLIC3R_CURRENTLY_COMPILING_GUI_MODULE;GUI_DIR=\"${REPO_DIR}/src/slic3r/GUI\"")
 include(upstream_emboss.cmake)
 catch_discover_tests(core-tests DISCOVERY_MODE PRE_TEST)
+
+if (SLICER_UPSTREAM_TESTS)
+    add_subdirectory(upstream)
+endif ()

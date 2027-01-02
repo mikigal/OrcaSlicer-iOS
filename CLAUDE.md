@@ -85,6 +85,7 @@ ios/scripts/core/compare-app.sh                   # the app in the simulator mus
 ios/scripts/core/package.sh                       # pack the core for the app into ios/build/SlicerCore.xcframework
 ios/scripts/core/test-hosts.sh                    # print hosts against mock servers on this Mac; one to two minutes; run after changes in ios/Printers/Hosts
 ios/scripts/core/test-printers.sh                 # the clients for printers against mock printers, and a build for the iPhone; about a minute
+ios/scripts/core/test-upstream.sh                 # upstream's own test suites with our libraries; about three minutes, the first time ten; run after an upgrade and after changes in ios/deps or ios/compat
 ios/scripts/core/record_fixture.py                # record the settings of MockEngine's presets; run after an upgrade or when LiveEngineTests asks for it
 ```
 

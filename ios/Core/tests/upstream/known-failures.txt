@@ -1,0 +1,4 @@
+# Tests of upstream that are known to fail with our build, for ios/scripts/core/test-upstream.sh: comment lines with the
+# reason, then one test on each line, as in "fff_print: Name of the test". An empty line ends a group.
+#
+# There are none in 2.5.5.
