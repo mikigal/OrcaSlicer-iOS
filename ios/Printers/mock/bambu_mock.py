@@ -17,7 +17,7 @@ import hashlib
 import json
 import os
 import re
-import re
+import select
 import shutil
 import socket
 import ssl
@@ -397,7 +397,8 @@ class Broker:
 
     def __init__(self, printer, connection):
         self.printer, self.connection = printer, connection
-        self.write_lock = threading.Lock()
+        # Python 3.9 breaks a TLS connection that one thread reads while another one writes.
+        self.connection_lock = threading.Lock()
         self.is_subscribed = False
         self.report = f"device/{printer.options.serial}/report"
         self.request = f"device/{printer.options.serial}/request"
@@ -405,7 +406,10 @@ class Broker:
     def read(self, count):
         data = b""
         while len(data) < count:
-            part = self.connection.recv(count - len(data))
+            if not self.connection.pending() and not select.select([self.connection], [], [], self.connection.gettimeout())[0]:
+                raise socket.timeout
+            with self.connection_lock:
+                part = self.connection.recv(count - len(data))
             if not part:
                 raise EOFError
             data += part
@@ -432,7 +436,7 @@ class Broker:
             if not length:
                 break
         try:
-            with self.write_lock:
+            with self.connection_lock:
                 self.connection.sendall(head + payload)
         except OSError:
             pass
