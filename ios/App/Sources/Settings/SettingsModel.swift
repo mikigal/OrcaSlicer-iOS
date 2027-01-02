@@ -35,14 +35,15 @@ final class SettingsModel {
     var changed: (PresetKind) -> Void = { _ in }
     private let engine: any SlicerEngine
     private var queue: Task<Void, Never>?
-    /// Only for the process: the settings of one model, which follow those of the process until they are changed.
-    private let object: (id: ObjectID, project: ProjectID)?
+    /// Only for the process: the settings of one model, which follow those of the process until they are changed, or of a part of
+    /// it, which follow those of the model.
+    private let object: (id: ObjectID, part: PartID?, project: ProjectID)?
     var isOfObject: Bool { object != nil }
     private var kinds: [PresetKind] { isOfObject ? [.process] : PresetKind.allCases }
 
-    init(engine: any SlicerEngine, object: ObjectID? = nil, in project: ProjectID? = nil) {
+    init(engine: any SlicerEngine, object: ObjectID? = nil, part: PartID? = nil, in project: ProjectID? = nil) {
         self.engine = engine
-        self.object = object.flatMap { id in project.map { (id, $0) } }
+        self.object = object.flatMap { id in project.map { (id, part, $0) } }
     }
 
     /// Reads everything again. Call it after another preset is selected.
@@ -57,7 +58,7 @@ final class SettingsModel {
 
     private func read(_ kind: PresetKind) async throws {
         if let object {
-            presets[.process] = PresetSettings(try await engine.settings(of: object.id, part: nil, in: object.project), preset: "\(object.id)")
+            presets[.process] = PresetSettings(try await engine.settings(of: object.id, part: object.part, in: object.project), preset: "\(object.id)")
             return
         }
         guard kind == .filament else {
@@ -86,7 +87,7 @@ final class SettingsModel {
         for kind in kinds {
             let slot = slot(kind)
             // Without rules every setting can be changed, as the engine allows it anyway.
-            let list = (object == nil ? try? await engine.settingRules(kind, slot: slot) : try? await engine.settingRules(of: object!.id, part: nil, in: object!.project)) ?? []
+            let list = (object == nil ? try? await engine.settingRules(kind, slot: slot) : try? await engine.settingRules(of: object!.id, part: object!.part, in: object!.project)) ?? []
             if slot == self.slot(kind) { rules[kind] = Dictionary(grouping: list, by: \.key) }
         }
     }
@@ -229,7 +230,7 @@ final class SettingsModel {
         refusals = refusals.filter { $0.key.kind != kind || (definition != nil && $0.key.key != definition?.key) }
         await enqueue { [self] in
             if let object {
-                try? await engine.resetSetting(definition?.key, of: object.id, part: nil, in: object.project)
+                try? await engine.resetSetting(definition?.key, of: object.id, part: object.part, in: object.project)
             } else {
                 try? await engine.resetSetting(definition?.key, in: kind, slot: slot(kind))
             }
@@ -243,7 +244,7 @@ final class SettingsModel {
         do {
             let value: SettingValue = definition.isList ? .list(items) : .text(items.first ?? "")
             if let object {
-                try await engine.changeSetting(field.key, to: value, of: object.id, part: nil, in: object.project)
+                try await engine.changeSetting(field.key, to: value, of: object.id, part: object.part, in: object.project)
             } else {
                 try await engine.changeSetting(field.key, to: value, in: field.kind, slot: slot(field.kind))
             }

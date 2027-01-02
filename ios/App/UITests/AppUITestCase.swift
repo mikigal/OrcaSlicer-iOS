@@ -161,6 +161,7 @@ class AppUITestCase: XCTestCase {
         var findings: [String] = []
         let tabBar = app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame : .zero, navigationBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
         let lower = app.frame.height * 0.4, keyboard = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame : .null
+        let lists = isPad ? app.collectionViews.allElementsBoundByIndex.map(\.frame) : []
         func check(_ types: XCUIAccessibilityAuditType) throws {
             try app.performAccessibilityAudit(for: types) { issue in
                 let element = issue.element
@@ -181,6 +182,8 @@ class AppUITestCase: XCTestCase {
                 if self.isPad, issue.auditType == .contrast, navigationBars.contains(where: { $0.minX <= frame.minX && frame.maxX <= $0.maxX && frame.minY < $0.maxY }) { return true }
                 // Black letters on white beside the picture of an iPad.
                 if self.isPad, issue.auditType == .contrast, ["X", "Y", "Z"].contains(element?.label ?? "") { return true }
+                // The lower edge of a sheet on an iPad cuts a row in two.
+                if issue.auditType == .contrast, lists.contains(where: { $0.minX <= frame.minX && frame.maxX <= $0.maxX && $0.minY < frame.minY && frame.minY < $0.maxY && frame.maxY > $0.maxY - 4 }) { return true }
                 // Controls that cannot be used are pale on purpose.
                 if issue.auditType == .contrast && element?.isEnabled == false { return true }
                 if issue.auditType == .dynamicType {

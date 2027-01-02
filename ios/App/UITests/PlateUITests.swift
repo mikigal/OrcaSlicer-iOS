@@ -493,6 +493,48 @@ final class PlateUITests: AppUITestCase {
         capture("object-settings-sliced")
     }
 
+    /// One model in two parts, each with its own filament, with the real core when it is linked.
+    func testPartsWithTheirOwnFilament() throws {
+        openPlate("cube-20mm.stl", realEngine: true)
+        openPresets()
+        element(AccessibilityID.Presets.addFilament).tap()
+        XCTAssertTrue(element(AccessibilityID.Presets.filament(1)).waitForExistence(timeout: 20))
+        closePresets()
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons[AccessibilityID.Cut.open].firstMatch.tap()
+        element(AccessibilityID.Cut.joint).tap()
+        app.buttons["Parts of One Model"].firstMatch.tap()
+        let start = element(AccessibilityID.Cut.start)
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        start.tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
+
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Settings of the Model"].firstMatch.tap()
+        let part = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'objectSettings.part.'")).firstMatch
+        XCTAssertTrue(part.waitForExistence(timeout: 10))
+        capture("parts")
+        // The system's picker, which has a second line for a long name.
+        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C"]
+        try auditAccessibility(unclipped: names)
+        part.tap()
+        let filament = element(AccessibilityID.ObjectSettings.filament)
+        XCTAssertTrue(app.staticTexts["What you change here is for this part only. Everything else follows the model."].waitForExistence(timeout: 10))
+        filament.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '2: '")).firstMatch.tap()
+        sleep(1)
+        capture("parts-part")
+        try auditAccessibility(unclipped: names)
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Filament 2"].waitForExistence(timeout: 10) || part.label.contains("Filament 2"), part.label)
+        element(AccessibilityID.ObjectSettings.done).tap()
+        if element(AccessibilityID.Placement.done).exists { element(AccessibilityID.Placement.done).tap() }
+        sleep(2)
+        capture("parts-plate")
+        slice(timeout: 120)
+        capture("parts-sliced")
+    }
+
     /// Painting with a finger, with the real core when it is linked.
     func testPaintingWithTheEngineOfThisBuild() throws {
         launch(screen: "plate", realEngine: true)

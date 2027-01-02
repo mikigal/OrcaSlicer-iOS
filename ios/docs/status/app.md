@@ -16,7 +16,7 @@ Developer: Maciej Kwiatkowski
 
 ## Next
 
-- M2, app side: settings of parts
+- M4, app side: height ranges, modifiers and several plates; the contract cannot make the first two yet
 
 ## Done
 
@@ -26,7 +26,7 @@ Developer: Maciej Kwiatkowski
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind. Coverage report: `ios/build/Generated/settings-report.md`. Definitions, values, changes and resets come from the engine (contract version 2); a test fails when the engine has a setting without a place.
 - A0.3 Metal toolpath renderer, measured on an iPhone 15 Pro: 10 million moves take 564 MB and 84 ms a frame completely, 7 ms with only the outside. Results and conclusions: `ios/Renderer/README.md`. All M0 tasks of this lane are done.
 
-- M4 so far: orienting and arranging with the engine, in a menu on the plate, laying a model on a side a person taps, painting, settings and a filament of its own, duplicating, simple shapes, measuring, simplifying, splitting into models, cutting with plugs, dowels, snaps or a dovetail, and undo and redo of all of it with the engine's snapshots.
+- M4 so far: orienting and arranging with the engine, in a menu on the plate, laying a model on a side a person taps, painting, settings and a filament of its own, duplicating, simple shapes, measuring, simplifying, splitting into models or parts, a filament and settings for each part, cutting with plugs, dowels, snaps or a dovetail, and undo and redo of all of it with the engine's snapshots.
 - M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
 - M5, early: the iPad. Wide windows show the plate and the preview with a column and settings and printers as split views; menu bar with shortcuts, trackpad and mouse, dropped files. `test.sh --ipad` and `run.sh --ipad` use a project simulator of its own.
 - M5, early: the app in Polish. Engine messages with values filled in, and messages written by the core itself, stay in English. Nobody but its developer has read the translation yet.
@@ -55,7 +55,7 @@ Developer: Maciej Kwiatkowski
   | 1,000,000 | 0.12 mm | 0.4 s | 10.3 s | 2.4 million | 1311 MB | 2.3 GB |
 
   The phone stayed cool. Not tested: several models, supports, slicing in the background, and phones with less memory; the oldest ones with iOS 26 have 4 GB.
-- **Contract version 18 is in use**, thank you: undo and redo go through `snapshot` and `restore`, and splitting into objects and cutting are on the plate. Checked in the simulator with the real core. Splitting into parts, and halves as parts of one object, wait for a screen for parts.
+- **Contract version 18 is in use**, thank you: undo and redo go through `snapshot` and `restore`, and splitting into objects and cutting are on the plate. Checked in the simulator with the real core. Splitting into parts, cutting into parts of one object, and a filament and settings for each part are in the app too, and the plate shows parts in the colour of their filament.
 
 - **Printers (M3): a proposal for the connection.** `ios/Engine/Sources/Printers/Printer.swift` has the protocols `PrinterService` and `PrinterConnection`, and `MockPrinterService` follows them. Whatever you build in `ios/Printers`, in C++ or Swift, has to fit behind them; tell me what does not. Points that matter to the screens:
   - `identify()` checks address, access code and certificate. An unknown or changed certificate is `.untrustedCertificate` with its fingerprint; the person confirms it, and `Printer.certificate` holds it from then on.

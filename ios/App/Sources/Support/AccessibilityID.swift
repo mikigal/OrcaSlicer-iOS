@@ -120,6 +120,7 @@ nonisolated enum AccessibilityID {
         static let clear = "cut.clear"
         static let problem = "cut.problem"
         static let split = "cut.split"
+        static let splitIntoParts = "cut.splitIntoParts"
     }
 
     enum ObjectSettings {
@@ -127,6 +128,7 @@ nonisolated enum AccessibilityID {
         static let filament = "objectSettings.filament"
         static let reset = "objectSettings.reset"
         static let done = "objectSettings.done"
+        static func part(_ name: String) -> String { "objectSettings.part.\(name)" }
     }
 
     enum Paint {

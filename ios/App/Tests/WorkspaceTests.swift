@@ -179,14 +179,7 @@ struct WorkspaceTests {
         await w.split(w.models[0].id)
         #expect(w.models.count == 1 && w.notice != nil && !w.canRedo)
         w.closeNotice()
-        // Two boxes in one file.
-        var text = ""
-        for (n, x) in [0, 30].enumerated() {
-            for c in 0..<8 { text += "v \(x + (c & 1) * 10) \((c >> 1 & 1) * 10) \((c >> 2 & 1) * 10)\n" }
-            for f in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] { text += "f " + f.map { "\($0 + 1 + 8 * n)" }.joined(separator: " ") + "\n" }
-        }
-        let file = URL.temporaryDirectory.appending(path: "two-\(UUID().uuidString).obj")
-        try text.write(to: file, atomically: true, encoding: .utf8)
+        let file = try twoBoxes()
         defer { try? FileManager.default.removeItem(at: file) }
         await w.open([file])
         await w.split(w.models[1].id)
@@ -195,6 +188,75 @@ struct WorkspaceTests {
         #expect(w.models.count == 2)
         await w.redo()
         #expect(w.models.count == 3)
+    }
+
+    @Test func partsHaveTheirOwnFilamentAndSettings() async throws {
+        let suite = "test-\(UUID().uuidString)", store = plateStore(), selection = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite); store.clear() }
+        let w = try await launch(store, selection), file = try twoBoxes()
+        defer { try? FileManager.default.removeItem(at: file) }
+        await w.addFilament()
+        await w.open([file])
+        let id = w.models[0].id
+        await w.splitIntoParts(id)
+        #expect(w.models.count == 1 && w.models[0].id == id && w.models[0].object.parts.count == 2 && w.notice != nil && w.failure == nil)
+        w.closeNotice()
+        await w.splitIntoParts(id)
+        #expect(w.notice != nil, "every part is in one piece")
+        w.closeNotice()
+
+        await w.openSettings(of: id)
+        let session = try #require(w.objectSettings), part = w.models[0].object.parts[1].id
+        await session.settings.change(session.settings.field("wall_loops", in: .process), to: "5")
+        let settings = try #require(await w.settings(of: part, in: session))
+        #expect(settings.presets[.process]?.values["wall_loops"] == .text("5") && settings.presets[.process]?.changed.isEmpty == true, "it follows its model")
+        await settings.change(settings.field("wall_loops", in: .process), to: "9")
+        await w.selectFilament(1, part: part, in: session)
+        #expect(w.paintedSurfaces.count == 1, "the part has its colour")
+        await w.closeObjectSettings()
+        func isRight(_ w: Workspace) -> Bool {
+            let object = w.models[0].object
+            return object.changed == ["wall_loops"] && object.filament == 0 && object.parts.map(\.changed) == [[], ["wall_loops"]] && object.parts.map(\.filament) == [nil, 1]
+        }
+        #expect(isRight(w))
+        await w.undo()
+        #expect(w.models[0].object.parts.map(\.changed) == [[], []] && w.paintedSurfaces.isEmpty)
+        await w.redo()
+        #expect(isRight(w) && w.paintedSurfaces.count == 1)
+        w.savePlate()
+        #expect(isRight(try await launch(store, selection)))
+
+        // One step back is the split itself.
+        await w.undo()
+        await w.undo()
+        #expect(w.models[0].object.parts.count == 1)
+    }
+
+    @Test func aCutCanLeaveOneModelWithTwoParts() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        let id = w.models[0].id
+        w.startCut(id)
+        let session = try #require(w.cutting)
+        session.joint = .parts
+        await session.finish()
+        #expect(session.isPossible)
+        await w.finishCut()
+        #expect(w.models.count == 1 && w.models[0].id == id && w.models[0].object.parts.count == 2 && w.selected == id && w.failure == nil)
+        await w.undo()
+        #expect(w.models[0].object.parts.count == 1)
+    }
+
+    /// In one file and one object, beside each other.
+    private func twoBoxes() throws -> URL {
+        var text = ""
+        for (n, x) in [0, 30].enumerated() {
+            for c in 0..<8 { text += "v \(x + (c & 1) * 10) \((c >> 1 & 1) * 10) \((c >> 2 & 1) * 10)\n" }
+            for f in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] { text += "f " + f.map { "\($0 + 1 + 8 * n)" }.joined(separator: " ") + "\n" }
+        }
+        let file = URL.temporaryDirectory.appending(path: "two-\(UUID().uuidString).obj")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        return file
     }
 
     // MARK: Filaments of models

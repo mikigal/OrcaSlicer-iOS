@@ -11,7 +11,8 @@ final class CutSession {
         var normal: SIMD3<Double> { var n = SIMD3<Double>.zero; n[rawValue] = 1; return n }
     }
 
-    enum Joint: Hashable { case none, connectors(CutConnector.Kind), groove }
+    /// `parts`: the halves stay one model.
+    enum Joint: Hashable { case none, connectors(CutConnector.Kind), groove, parts }
     enum Kept: CaseIterable { case both, upper, lower }
 
     let model: Workspace.Model
@@ -59,6 +60,7 @@ final class CutSession {
         if axis == .z, kept != .lower { cut.upper = .onCut }
         switch joint {
         case .none: break
+        case .parts: cut.asParts = true
         case .connectors(let kind):
             cut.connectors = connectors.map { CutConnector(position: $0, kind: kind, diameter: diameter, depth: kind == .snap ? max(diameter, 5) : 5) }
         case .groove:

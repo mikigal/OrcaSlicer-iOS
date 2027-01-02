@@ -46,6 +46,7 @@ struct CutPanel: View {
                         Text("Dowels").tag(CutSession.Joint.connectors(.dowel))
                         Text("Snaps").tag(CutSession.Joint.connectors(.snap))
                         Text("Dovetail").tag(CutSession.Joint.groove)
+                        Text("Parts of One Model").tag(CutSession.Joint.parts)
                     }
                     .accessibilityIdentifier(AccessibilityID.Cut.joint)
                 }

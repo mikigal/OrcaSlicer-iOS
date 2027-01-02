@@ -61,7 +61,7 @@ final class Workspace {
         let meshMatrix: simd_double4x4
         /// Of its source, when the mesh was read.
         fileprivate let version: Int?
-        /// What is painted with each filament, and where the object stood then. nil when it has to be read again.
+        /// What is painted with each filament, or a part with a filament of its own, and where the object stood then. nil when it has to be read again.
         fileprivate(set) var paint: (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4)?
         var id: ObjectID { object.id }
 
@@ -949,6 +949,12 @@ final class Workspace {
     /// Only filaments are shown when nobody paints, as in the desktop app.
     private func readPaint(_ object: ModelObject) async -> (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4) {
         var surfaces: [(slot: Int, geometry: MeshGeometry)] = []
+        // What is painted lies on top of the parts, so they come first.
+        for part in object.parts where part.type == .part && part.filament.map({ $0 != object.filament }) == true {
+            if let device = Graphics.shared?.device, let mesh = try? await engine.mesh(of: object.id, part: part.id, in: project), let geometry = MeshGeometry(mesh: mesh, device: device) {
+                surfaces.append((part.filament!, geometry))
+            }
+        }
         if object.painted.contains(.filaments), let device = Graphics.shared?.device, let id = try? await engine.openPainting(.filaments, of: object.id, in: project) {
             for slot in selection.filaments.indices {
                 if let mesh = try? await engine.paintedMesh(slot + 1, in: id), let geometry = MeshGeometry(mesh: mesh, device: device) { surfaces.append((slot, geometry)) }
@@ -958,7 +964,7 @@ final class Workspace {
         return (surfaces, object.matrix)
     }
 
-    /// The painted surfaces of all models, as they stand now.
+    /// The painted surfaces and the parts with another filament, of all models, as they stand now.
     var paintedSurfaces: [PlacedMesh] {
         let colors = filamentColors
         return models.flatMap { model in
@@ -998,6 +1004,21 @@ final class Workspace {
         }
     }
 
+    /// Makes a part of each piece. The model stays one, but each part can have its own filament and settings.
+    func splitIntoParts(_ id: ObjectID) async {
+        guard !isBusy, let old = models.first(where: { $0.id == id }) else { return }
+        runningTool = .split
+        defer { runningTool = nil }
+        await perform { [self] in
+            let before = now
+            guard let count = try await engine.splitIntoParts(id, in: project) else {
+                return tell(Notice(title: String(localized: "Nothing to Split"), text: String(localized: "“\(old.object.name)” is in one piece.")))
+            }
+            try await settle([id], moving: [], before)
+            tell(Notice(title: String(localized: "Split"), text: String(localized: "“\(old.object.name)” has \(count) parts now. In the settings of the model, each of them can have its own filament and settings.")))
+        }
+    }
+
     func startCut(_ id: ObjectID) {
         guard !isBusy, let model = models.first(where: { $0.id == id }) else { return }
         stopMeasuring()
@@ -1017,7 +1038,7 @@ final class Workspace {
         await perform { [self] in
             let before = now
             guard let result = try await engine.cut(session.model.id, with: session.cut, in: project) else { return }
-            let halves = [result.upper, result.lower].compactMap(\.self) + result.dowels
+            let halves = session.joint == .parts ? [session.model.id] : [result.upper, result.lower].compactMap(\.self) + result.dowels
             try await settle(halves, moving: halves.count > 1 ? halves : [], before)
             if !result.open.isEmpty {
                 tell(Notice(title: String(localized: "The Model Has Holes"), text: String(localized: "So the cut has holes too, and can print badly. Check the preview.")))
@@ -1025,10 +1046,10 @@ final class Workspace {
         }
     }
 
-    /// For models that came from another one, which is gone.
+    /// For models that came from another one, or that one itself.
     private func settle(_ new: [ObjectID], moving: [ObjectID], _ before: State) async throws {
         revision += 1
-        for id in new {
+        for id in new where keys[id] == nil {
             keys[id] = nextKey
             nextKey += 1
         }
@@ -1066,6 +1087,8 @@ final class Workspace {
     final class ObjectSettingsSession: Identifiable {
         let id: ObjectID
         let settings: SettingsModel
+        /// Of the parts that were looked at.
+        fileprivate var parts: [PartID: SettingsModel] = [:]
         fileprivate let before: State
         fileprivate var hasChanged = false
 
@@ -1080,27 +1103,51 @@ final class Workspace {
         guard !isBusy, objectSettings == nil, models.contains(where: { $0.id == id }) else { return }
         let session = ObjectSettingsSession(id: id, settings: SettingsModel(engine: engine, object: id, in: project), before: now)
         do { try await session.settings.load() } catch { return report(error) }
-        session.settings.changed = { [weak self, weak session] _ in
-            self?.revision += 1
-            session?.hasChanged = true
-        }
+        watch(session.settings, in: session)
         objectSettings = session
     }
 
-    func selectFilament(_ slot: Int, in session: ObjectSettingsSession) async {
+    /// The settings of one part, which follow those of its model. nil when they cannot be read.
+    func settings(of part: PartID, in session: ObjectSettingsSession) async -> SettingsModel? {
+        // Those of the model may have changed since the last time.
+        await session.settings.finishChanges()
+        let settings = session.parts[part] ?? SettingsModel(engine: engine, object: session.id, part: part, in: project)
+        do { try await settings.load() } catch {
+            report(error)
+            return nil
+        }
+        session.parts[part] = settings
+        watch(settings, in: session)
+        return settings
+    }
+
+    private func watch(_ settings: SettingsModel, in session: ObjectSettingsSession) {
+        settings.changed = { [weak self, weak session] _ in
+            self?.revision += 1
+            session?.hasChanged = true
+        }
+    }
+
+    /// - Parameter slot: nil for a part that should have the one of its model.
+    func selectFilament(_ slot: Int?, part: PartID? = nil, in session: ObjectSettingsSession) async {
         await perform { [self] in
-            try await engine.selectFilament(slot, for: session.id, part: nil, in: project)
+            try await engine.selectFilament(slot, for: session.id, part: part, in: project)
             revision += 1
             session.hasChanged = true
+            // Parts have other colours now.
+            if let i = models.firstIndex(where: { $0.id == session.id }) { models[i].paint = nil }
             try await reloadModels()
         }
     }
+
+    /// Reads the models again, for what the engine says about them.
+    func refresh() async { await perform { [self] in try await reloadModels() } }
 
     /// Call it when the person is done.
     func closeObjectSettings() async {
         guard let session = objectSettings else { return }
         objectSettings = nil
-        await session.settings.finishChanges()
+        for settings in [session.settings] + session.parts.values { await settings.finishChanges() }
         guard session.hasChanged else { return }
         await perform { [self] in
             guard models.contains(where: { $0.id == session.id }) else { return }

@@ -4,6 +4,22 @@
     "" : {
       "shouldTranslate" : false
     },
+    "“%@” has %lld parts now. In the settings of the model, each of them can have its own filament and settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” has %2$lld parts now. In the settings of the model, each of them can have its own filament and settings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liczba części modelu „%1$@”: %2$lld. W ustawieniach modelu każda z nich może mieć własny filament i ustawienia."
+          }
+        }
+      }
+    },
     "“%@” has %lld plates." : {
       "localizations" : {
         "en" : {
@@ -222,6 +238,58 @@
         }
       }
     },
+    "%lld changed settings" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld changed setting"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld changed settings"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zmienione ustawienia"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zmienionych ustawień"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zmienione ustawienie"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zmienionego ustawienia"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld changes" : {
       "localizations" : {
         "en" : {
@@ -297,12 +365,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld łącznik"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -313,6 +375,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld łączników"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld łącznik"
                 }
               },
               "other" : {
@@ -978,6 +1046,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmienia drukarkę, filament i proces"
+          }
+        }
+      }
+    },
+    "Changes what it overlaps" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmienia to, na co zachodzi"
           }
         }
       }
@@ -1966,6 +2044,16 @@
         }
       }
     },
+    "Let this part follow the model again?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czy ta część ma znowu używać ustawień modelu?"
+          }
+        }
+      }
+    },
     "Level the Bed" : {
       "localizations" : {
         "pl" : {
@@ -1982,6 +2070,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Licencja"
+          }
+        }
+      }
+    },
+    "Like the Model (%lld)" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak model (%lld)"
           }
         }
       }
@@ -2595,6 +2693,36 @@
         }
       }
     },
+    "Part %@" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Część %@"
+          }
+        }
+      }
+    },
+    "Parts" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Części"
+          }
+        }
+      }
+    },
+    "Parts of One Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Części jednego modelu"
+          }
+        }
+      }
+    },
     "Password" : {
       "localizations" : {
         "pl" : {
@@ -2950,6 +3078,58 @@
         }
       }
     },
+    "Reset %lld Changes" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Reset %lld Change"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Reset %lld Changes"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmiany"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmian"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmianę"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmiany"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Reset %lld Changes in Filament" : {
       "localizations" : {
         "en" : {
@@ -3099,58 +3279,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Cofnij %lld zmiany w procesie"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Reset %lld Changes of This Model" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Change of This Model"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Changes of This Model"
-                }
-              }
-            }
-          }
-        },
-        "pl" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w tym modelu"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmian w tym modelu"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmianę w tym modelu"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w tym modelu"
                 }
               }
             }
@@ -3896,12 +4024,32 @@
         }
       }
     },
+    "Split" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podzielono"
+          }
+        }
+      }
+    },
     "Split into Models" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Podziel na modele"
+          }
+        }
+      }
+    },
+    "Split into Parts" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podziel na części"
           }
         }
       }
@@ -4196,6 +4344,16 @@
         }
       }
     },
+    "The connection is not encrypted unless the address begins with https://." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenie nie jest szyfrowane, chyba że adres zaczyna się od https://."
+          }
+        }
+      }
+    },
     "The engine is OrcaSlicer's, without changes. The app around it is new. It is not made or endorsed by any of these projects or companies, or by makers of printers." : {
       "localizations" : {
         "pl" : {
@@ -4384,6 +4542,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ta drukarka może odbierać pliki. To, co robi, pokazuje na własnej stronie."
+          }
+        }
+      }
+    },
+    "This printer prints every file it gets, and the app does not start prints yet." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta drukarka drukuje każdy otrzymany plik, a aplikacja jeszcze nie uruchamia wydruków."
           }
         }
       }
@@ -4582,6 +4750,16 @@
         }
       }
     },
+    "What you change here is for this part only. Everything else follows the model." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmiany dotyczą tylko tej części. Cała reszta jest taka jak w modelu."
+          }
+        }
+      }
+    },
     "Which Plate?" : {
       "localizations" : {
         "pl" : {
@@ -4618,26 +4796,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Twoja drukarka"
-          }
-        }
-      }
-    },
-    "This printer prints every file it gets, and the app does not start prints yet." : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ta drukarka drukuje każdy otrzymany plik, a aplikacja jeszcze nie uruchamia wydruków."
-          }
-        }
-      }
-    },
-    "The connection is not encrypted unless the address begins with https://." : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Połączenie nie jest szyfrowane, chyba że adres zaczyna się od https://."
           }
         }
       }

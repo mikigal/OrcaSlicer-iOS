@@ -101,6 +101,8 @@ struct PlateTools: View {
                     .accessibilityIdentifier(AccessibilityID.Cut.open)
                 Button("Split into Models", systemImage: "square.split.2x1") { Task { await workspace.split(model.id) } }
                     .accessibilityIdentifier(AccessibilityID.Cut.split)
+                Button("Split into Parts", systemImage: "square.split.2x2") { Task { await workspace.splitIntoParts(model.id) } }
+                    .accessibilityIdentifier(AccessibilityID.Cut.splitIntoParts)
             }
             ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { Task { await workspace.startMeasuring() } }
