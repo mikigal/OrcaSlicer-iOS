@@ -11,6 +11,9 @@ let package = Package(
         // protocols for printers: the file in Interface is a link to the one of the app lane.
         .target(name: "SlicerEngine", path: "Interface"),
         .target(name: "BambuPrinters", dependencies: ["SlicerEngine"], path: "Bambu", exclude: ["README.md"]),
+        // In the app it is one module with BambuPrinters, so the two must not have the same names for different things.
+        .target(name: "PrinterFinder", dependencies: ["SlicerEngine"], path: "Search"),
         .testTarget(name: "BambuPrintersTests", dependencies: ["BambuPrinters", "SlicerEngine"], path: "Tests/Bambu"),
+        .testTarget(name: "PrinterFinderTests", dependencies: ["PrinterFinder", "SlicerEngine"], path: "Tests/Search"),
     ]
 )
