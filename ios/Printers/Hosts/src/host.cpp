@@ -25,8 +25,10 @@
 #include <boost/filesystem.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <functional>
+#include <thread>
 
 using nlohmann::json;
 namespace fs = boost::filesystem;
@@ -293,6 +295,8 @@ void Host::run(const ph_canceler *canceler, const std::function<void(Operation &
     operation->certificate = boost::to_upper_copy(m_printer.certificate);
     operation->ports       = m_printer.ports;
     operation->patience    = Patience(m_printer.patience);
+    if (m_printer.approval)
+        operation->patience.approval = *m_printer.approval;
     if (!m_printer.secret.empty())
         operation->secrets.push_back(m_printer.secret);
     const Operation::Scope       scope(operation);
@@ -323,6 +327,33 @@ Identity Host::identify(const ph_canceler *canceler) const
     Identity identity;
     run(canceler, [&](Operation &operation) { identity = do_identify(operation); });
     return identity;
+}
+
+Access Host::pair(const Applicant &applicant, const std::function<void()> &asked, const ph_canceler *canceler) const
+{
+    for (const std::string *name : {&applicant.application, &applicant.user})
+        if (name->find_first_not_of(' ') == std::string::npos || std::any_of(name->begin(), name->end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; }))
+            throw Error(PH_INVALID_ARGUMENT, "ph_pair: the names of the app and the user are for people and cannot be empty or have line breaks");
+    Access access;
+    run(canceler, [&](Operation &operation) { access = do_pair(operation, applicant, asked); });
+    return access;
+}
+
+Access Host::do_pair(Operation &, const Applicant &, const std::function<void()> &) const
+{
+    throw Error(PH_NOT_ALLOWED, "Only an UltiMaker can be asked for access. Enter the login for this kind of connection.");
+}
+
+std::vector<Unit> Host::units(const ph_canceler *canceler) const
+{
+    std::vector<Unit> units;
+    run(canceler, [&](Operation &operation) { units = do_list_units(operation); });
+    return units;
+}
+
+std::vector<Unit> Host::do_list_units(Operation &) const
+{
+    throw Error(PH_NOT_ALLOWED, "Only a Repetier-Server can have several printers.");
 }
 
 Sent Host::send(const File &file, const std::function<void(double)> &progress, const ph_canceler *canceler) const
@@ -442,6 +473,11 @@ protected:
                      std::string("The file is on the printer, but the print did not start. ") + error.what());
     }
 
+    Error unexpected(const std::string &why = {}) const
+    {
+        return Error(PH_REJECTED, with_reason(device() + " answers, but not as expected. Check the address and the kind of connection.", why));
+    }
+
     // Upstream's errors can have an answer or other advice after the first line.
     static std::string first_line(std::string message)
     {
@@ -497,8 +533,7 @@ protected:
             throw *error;
         if (operation.exchanges.empty()) // over another connection than HTTP
             throw Error(PH_UNREACHABLE, "Nobody answers at " + device() + "." + (message.empty() ? "" : " (" + first_line(message.utf8_string()) + ")"));
-        throw refusal(message.empty() ? device() + " answers, but not as expected. Check the address and the kind of connection." :
-                                        first_line(message.utf8_string()));
+        throw message.empty() ? unexpected() : refusal(first_line(message.utf8_string()));
     }
 
     // For printers that only speak plain HTTP at a fixed path. Upstream puts "http://" in front itself.
@@ -836,8 +871,6 @@ public:
     explicit UltiMakerHost(Printer printer) : UpstreamHost(std::move(printer))
     {
         require_plain(m_printer, "UltiMaker", true);
-        if (m_printer.user.empty() || m_printer.secret.empty())
-            throw Error(PH_WRONG_CREDENTIALS, "UltiMaker needs the name and the key that the printer has created.");
     }
 
 protected:
@@ -853,8 +886,109 @@ protected:
                 return {boost::trim_copy_if(exchange.body, boost::is_any_of("\" \r\n")), {}, {}};
         return {};
     }
+    Identity do_identify(Operation &operation) const override
+    {
+        require_access();
+        return UpstreamHost::do_identify(operation);
+    }
+
+    // Upstream asks for access in generate_auth_creds(). That gives the printer the name of the desktop app to show, and returns the
+    // key in a translated sentence, so ask() is ours. Whether a person has decided comes from upstream's auth_status(). Upstream
+    // itself does not wait: there the person presses "Test" afterwards.
+    Access do_pair(Operation &operation, const Applicant &applicant, const std::function<void()> &asked) const override
+    {
+        check_model(operation);
+        const Access access = ask(operation, applicant);
+        asked();
+        wait_for_person(operation, access);
+        return access;
+    }
+
+    // Nobody should walk to a printer that UltiMaker::test() refuses afterwards.
+    void check_model(const Operation &operation) const
+    {
+        Slic3r::Http::get(url("api/v1/system/variant")).perform_sync();
+        if (const std::optional<Error> error = error_of(operation))
+            throw *error;
+        const json        answer = parse(operation.exchanges.back().body);
+        const std::string model  = answer.is_string() ? answer.get<std::string>() : std::string();
+        if (boost::starts_with(model, "Ultimaker 3") || model == "Ultimaker S5")
+            return;
+        if (boost::istarts_with(model, "Ultimaker") && model.size() < 50)
+            throw Error(PH_REJECTED, device() + " is an " + model + ", and files can only go to an UltiMaker 3 or S5.");
+        throw unexpected();
+    }
+
+    // For the description of this API, see ios/Printers/mock/hosts/ultimaker.py. It has an "exclusion_key" too, with which a new key
+    // replaces the one before. That would be the one of another iPhone, so it is not sent.
+    Access ask(Operation &operation, const Applicant &applicant) const
+    {
+        auto http = Slic3r::Http::post(url("api/v1/auth/request"));
+        http.set_post_body("application=" + Slic3r::Http::url_encode(applicant.application) + "&user=" + Slic3r::Http::url_encode(applicant.user));
+        http.perform_sync();
+        const Exchange &exchange = operation.exchanges.back();
+        const json      answer   = parse(exchange.body);
+        const Access    access{text_at(answer, {"id"}), text_at(answer, {"key"})};
+        if (!access.secret.empty())
+            operation.secrets.push_back(access.secret);
+        if (const std::optional<Error> error = error_of(exchange))
+            throw *error;
+        // The ID becomes a part of addresses, and both have to be good for ph_connection_create().
+        const bool is_id = !access.user.empty() && access.user == Slic3r::Http::url_encode(access.user) && access.user.find_first_not_of('.') != std::string::npos;
+        if (!is_id || access.secret.empty() || access.secret.find_first_of("\r\n") != std::string::npos)
+            throw unexpected();
+        return access;
+    }
+
+    void wait_for_person(const Operation &operation, const Access &access) const
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto seconds_since = [](Clock::time_point time) { return std::chrono::duration<double>(Clock::now() - time).count(); };
+        Printer    printer       = m_printer;
+        printer.user             = access.user;
+        printer.secret           = access.secret;
+        const auto                       host = UltiMakerHost(printer).make_host();
+        const auto                       start = Clock::now();
+        std::optional<Clock::time_point> broken; // since when the connection does not work
+        while (true) {
+            const std::string status = static_cast<const Slic3r::UltiMaker &>(*host).auth_status();
+            const Exchange   &answer = operation.exchanges.back();
+            if (status == "authorized")
+                return;
+            if (status == "unauthorized")
+                throw Error(PH_REFUSED, "The access was refused on the printer's screen. Ask again if this was a mistake.");
+            if (answer.problem == Problem::Unreachable || answer.problem == Problem::Interrupted || answer.status >= 500) {
+                // The person is on the way with the iPhone in the pocket, or the printer starts again.
+                if (!broken)
+                    broken = Clock::now();
+                if (seconds_since(*broken) > operation.patience.transfer)
+                    throw *error_of(answer);
+            } else if (status != "waiting") {
+                const std::optional<Error> error = error_of(answer);
+                throw error ? *error : unexpected();
+            } else {
+                broken.reset();
+                // Only after an answer. iOS can have stopped the app for a long time, and the person has decided meanwhile.
+                if (seconds_since(start) > operation.patience.approval)
+                    throw Error(PH_NO_ANSWER, "Nobody has allowed the access on the printer's screen in time. Ask again when you are at the printer.");
+            }
+            const auto asked = Clock::now();
+            while (!operation.canceled() && seconds_since(asked) < operation.patience.question)
+                std::this_thread::sleep_for(std::chrono::duration<double>(std::min(0.05, operation.patience.question)));
+            if (operation.canceled())
+                throw Error(PH_CANCELED, "Canceled.");
+        }
+    }
+
+    void require_access() const
+    {
+        if (m_printer.user.empty() || m_printer.secret.empty())
+            throw Error(PH_WRONG_CREDENTIALS, "UltiMaker needs the name and the key that the printer has created.");
+    }
+
     Sent do_send(Operation &operation, const File &file, const std::function<void(double)> &progress) const override
     {
+        require_access();
         if (!file.start)
             throw Error(PH_NOT_ALLOWED, "UltiMaker prints every file as soon as it arrives. Send it with the option to start the print. Nothing was sent.");
         check(operation, *make_host());
@@ -893,8 +1027,9 @@ protected:
     bool  is_upload(const std::string &path) const override { return boost::ends_with(path, "/api/v1/print_job"); }
     Error refusal(const std::string &message) const override
     {
+        // Also when the printer has forgotten the key. Then there is no question on its screen, so upstream's text does not fit.
         if (mentions(message, {"waiting for approval"}))
-            return Error(PH_WRONG_CREDENTIALS, message);
+            return Error(PH_WRONG_CREDENTIALS, "Nobody has allowed this key on the printer's screen. Allow it there, or ask the printer for a new one.");
         if (mentions(message, {"authentication credentials"}))
             return Error(PH_WRONG_CREDENTIALS, device() + " does not accept the name and the key.");
         return Error(PH_REJECTED, message);
@@ -912,49 +1047,70 @@ protected:
         return std::make_unique<Slic3r::Repetier>(&config);
     }
 
-    // A server can have several printers. Also checks the key, which the connection test does not.
-    std::string find_unit(Operation &operation, const Slic3r::PrintHost &host) const
+    // Also checks the key, which the connection test does not.
+    std::vector<Unit> do_list_units(Operation &operation) const override
     {
-        wxArrayString printers;
+        wxArrayString slugs;
         try {
-            host.get_printers(printers);
+            make_host()->get_printers(slugs);
         } catch (const Slic3r::HostNetworkError &) {
             const std::string why = reason(operation.exchanges.back().body);
             if (mentions(why, {"authorization", "permission", "apikey", "api key"}))
                 throw Error(PH_WRONG_CREDENTIALS, with_reason(device() + " does not accept the API key.", why));
-            throw;
+            throw unexpected(why);
         }
-        if (std::optional<Error> error = error_of(operation)) {
-            if (operation.exchanges.back().status == 403)
-                error->status = PH_WRONG_CREDENTIALS;
+        if (const std::optional<Error> error = error_while_reading(operation))
             throw *error;
+        // Upstream only takes the slugs.
+        const json        answer = parse(operation.exchanges.back().body);
+        const json        list   = answer.is_object() ? answer.value("data", json::array()) : json::array();
+        std::vector<Unit> units;
+        for (const wxString &slug : slugs.items) {
+            Unit unit{slug.utf8_string(), slug.utf8_string(), {}};
+            for (const json &printer : list) {
+                if (text_at(printer, {"slug"}) != unit.slug)
+                    continue;
+                const std::string name = text_at(printer, {"name"}), online = text_at(printer, {"online"}); // a number or a yes
+                if (!name.empty())
+                    unit.name = name;
+                if (!online.empty())
+                    unit.online = online != "0" && online != "false";
+            }
+            units.push_back(std::move(unit));
         }
-        std::string list;
-        for (const wxString &printer : printers.items) {
-            if (printer.utf8_string() == m_printer.unit)
+        return units;
+    }
+
+    // A server can have several printers.
+    std::string find_unit(Operation &operation) const
+    {
+        const std::vector<Unit> printers = do_list_units(operation);
+        std::string             list;
+        for (const Unit &printer : printers) {
+            if (printer.slug == m_printer.unit)
                 return m_printer.unit;
-            list += (list.empty() ? "" : ", ") + printer.utf8_string();
+            list += (list.empty() ? "" : ", ") + printer.slug;
         }
         if (printers.empty())
             throw Error(PH_REJECTED, device() + " has no printer.");
         if (!m_printer.unit.empty())
             throw Error(PH_REJECTED, device() + " has no printer with the name " + m_printer.unit + ". It has: " + list + ".");
-        if (printers.items.size() > 1)
+        if (printers.size() > 1)
             throw Error(PH_REJECTED, device() + " has several printers, and it is not clear which one to use: " + list + ".");
         return list;
     }
 
-    Identity read_identity(Operation &operation, const Slic3r::PrintHost &host) const override
+    Identity read_identity(Operation &operation, const Slic3r::PrintHost &) const override
     {
         const std::string version = text_at(parse(operation.exchanges.back().body), {"version"});
-        find_unit(operation, host);
+        find_unit(operation);
         return {{}, {}, version.empty() ? "Repetier-Server" : "Repetier-Server " + version};
     }
 
     Sent do_send(Operation &operation, const File &file, const std::function<void(double)> &progress) const override
     {
         Printer printer = m_printer;
-        printer.unit    = find_unit(operation, *make_host());
+        printer.unit    = find_unit(operation);
         return RepetierHost(printer).UpstreamHost::do_send(operation, file, progress);
     }
     bool is_upload(const std::string &path) const override

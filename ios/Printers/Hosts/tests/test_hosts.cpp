@@ -466,7 +466,7 @@ TEST_CASE("The hosts' own refusals", "[hosts][faults]")
     check("flashforge", {{"serial", "SN1"}, {"key", "1234"}, {"busy", true}}, {{}, "1234", "SN1"}, PH_BUSY, "busy");
     check("flashair", {{"disabled", true}}, {}, PH_NOT_ALLOWED, "only a memory card");
     const json ultimaker{{"user", "abc"}, {"password", "1234"}};
-    check("ultimaker", with(ultimaker, {{"approval", "unknown"}}), {"abc", "1234"}, PH_WRONG_CREDENTIALS, "approval");
+    check("ultimaker", with(ultimaker, {{"approval", "unknown"}}), {"abc", "1234"}, PH_WRONG_CREDENTIALS, "Nobody has allowed this key");
     check("ultimaker", with(ultimaker, {{"variant", "Ultimaker S7"}}), {"abc", "1234"}, PH_REJECTED, "not as expected");
     check("ultimaker", with(ultimaker, {{"busy", true}}), {"abc", "1234"}, PH_BUSY, "busy");
 }

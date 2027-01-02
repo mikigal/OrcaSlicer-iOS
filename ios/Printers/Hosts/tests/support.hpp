@@ -52,11 +52,18 @@ struct Result
     std::vector<double> progress;
 };
 
+// What ph_pair() gives.
+struct Paired : Result
+{
+    std::string user, secret;
+    int         asked = 0; // how often it said so
+};
+
 class Connection
 {
 public:
     // `address` with a scheme, or empty for the one of the mock.
-    explicit Connection(const Mock &mock, const Login &login = {}, std::string address = {}, double patience = 1);
+    explicit Connection(const Mock &mock, const Login &login = {}, std::string address = {}, double patience = 1, double approval = 300);
     ~Connection() { ph_connection_destroy(m_connection); }
     Connection(const Connection &)            = delete;
     Connection &operator=(const Connection &) = delete;
@@ -65,10 +72,13 @@ public:
     Result send(const std::string &path, const std::string &name, bool start = false);
     Result state();
     Result control(ph_action action);
+    Paired pair(const std::string &application = "Plater", const std::string &user = "iPhone");
+    Result units();
 
     ph_file file{};                         // the options for send()
     ph_canceler                *canceler = nullptr;
     std::function<void(double)> progressed;
+    std::function<void()>       asked;
 
 private:
     ph_connection *m_connection = nullptr;

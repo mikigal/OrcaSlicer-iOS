@@ -34,6 +34,8 @@ typedef enum ph_status {
     PH_REJECTED              = 9,  // the printer or this library does not take the request, for the reason in the message
     PH_CANCELED              = 10,
     PH_INTERNAL_ERROR        = 11, // unexpected; a bug here or in upstream's code
+    PH_REFUSED               = 12, // by a person at the printer; only from ph_pair()
+    PH_NO_ANSWER             = 13, // from a person at the printer; only from ph_pair()
 } ph_status;
 
 typedef struct ph_error {
@@ -59,14 +61,15 @@ typedef struct ph_printer {
     const char *serial;
     const char *model;       // as ph_identify() told it. Only Elegoo's printers need it, and it saves them some requests.
     const char *certificate; // the fingerprint a person has confirmed
-    const char *unit;        // which printer of a Repetier-Server: its "slug". Not needed when there is only one.
-    // Only for tests, where a printer cannot have its fixed ports and nobody wants to wait: "8080=51234,patience=0.1".
+    const char *unit;        // which printer of a Repetier-Server: its "slug", see ph_list_units(). Not needed when there is only one.
+    // Only for tests, where a printer cannot have its fixed ports and nobody wants to wait: "8080=51234,patience=0.1,approval=2".
     const char *test;
 } ph_printer;
 
 typedef struct ph_connection ph_connection;
 
-// Checks what can be checked without the printer, and sends nothing.
+// Checks what can be checked without the printer, and sends nothing. An UltiMaker can lack the user and the secret here, but only
+// ph_pair() works without them.
 ph_status ph_connection_create(const ph_printer *printer, ph_connection **connection, ph_error *error);
 
 // Not while another call uses the connection.
@@ -82,6 +85,31 @@ void         ph_canceler_destroy(ph_canceler *canceler);
 // {"model": "Elegoo Centauri Carbon 2", "serial": "...", "firmware": "OctoPrint 1.10.0"}
 // Most hosts tell less. What is not known is null.
 ph_status ph_identify(ph_connection *connection, ph_canceler *canceler, char **json, ph_error *error);
+
+// --- For the form that adds a printer --------------------------------------------------------------------------------
+
+typedef struct ph_applicant {
+    // The printer shows both to the person who decides, so they should recognise them: the names of the app and of the device.
+    const char *application;
+    const char *user;
+    void       *context;
+    void (*asked)(void *context); // once, when the printer shows the question; on the calling thread; can be NULL
+} ph_applicant;
+
+// Asks an UltiMaker for access and waits until a person allows it on the printer's screen. Then `user` and `secret` are those for
+// ph_printer. Release both with ph_string_free(). Other hosts fail with PH_NOT_ALLOWED.
+//
+// - PH_REFUSED when the person does not allow it, and PH_NO_ANSWER when nobody decides within five minutes. The printer can go on
+//   showing the question then, also after PH_CANCELED, but an answer to it has no effect here.
+// - While it waits, a connection that breaks off is no failure for about half a minute. And when iOS has stopped the app for a while,
+//   it asks once more before it gives up, so what a person has decided meanwhile counts.
+// - PH_REJECTED before anybody is asked when it is a model that ph_send() cannot use.
+ph_status ph_pair(ph_connection *connection, const ph_applicant *applicant, ph_canceler *canceler, char **user, char **secret, ph_error *error);
+
+// The printers of a Repetier-Server, for ph_printer.unit. There can be none. Other hosts fail with PH_NOT_ALLOWED.
+// {"units": [{"unit": "Marlin_RAMPS", "name": "Marlin RAMPS", "online": true}]}
+// "name" is for people. "online" is null when the server does not tell it.
+ph_status ph_list_units(ph_connection *connection, ph_canceler *canceler, char **json, ph_error *error);
 
 // --- Sending ---------------------------------------------------------------------------------------------------------
 

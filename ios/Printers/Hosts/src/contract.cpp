@@ -47,13 +47,18 @@ template<class... Pointers> static void require(const char *function, const Poin
         throw Error(PH_INVALID_ARGUMENT, std::string(function) + ": an argument is NULL");
 }
 
-static char *to_c(const json &value)
+static char *copied(const std::string &text)
 {
-    // Names come from printers, so they are not always valid UTF-8.
-    char *copy = ::strdup(value.dump(-1, ' ', false, json::error_handler_t::replace).c_str());
+    char *copy = ::strdup(text.c_str());
     if (copy == nullptr)
         throw std::bad_alloc();
     return copy;
+}
+
+static char *to_c(const json &value)
+{
+    // Names come from printers, so they are not always valid UTF-8.
+    return copied(value.dump(-1, ' ', false, json::error_handler_t::replace));
 }
 
 static json or_null(const std::string &text)
@@ -86,7 +91,7 @@ ph_status ph_connection_create(const ph_printer *printer, ph_connection **connec
         require("ph_connection_create", printer, connection);
         require("ph_connection_create", printer->kind, printer->address);
         Printer data{printer->kind, printer->address, or_empty(printer->user), or_empty(printer->secret), or_empty(printer->serial),
-                     or_empty(printer->model), or_empty(printer->certificate), or_empty(printer->unit), {}, 1};
+                     or_empty(printer->model), or_empty(printer->certificate), or_empty(printer->unit), {}, 1, {}};
         for (const std::string *field : {&data.user, &data.secret, &data.serial, &data.unit})
             if (field->find_first_of("\r\n") != std::string::npos)
                 throw Error(PH_INVALID_ARGUMENT, "The login cannot have a line break.");
@@ -100,6 +105,8 @@ ph_status ph_connection_create(const ph_printer *printer, ph_connection **connec
             const std::string name = option.substr(0, equals), value = option.substr(equals + 1);
             if (name == "patience")
                 data.patience = std::stod(value);
+            else if (name == "approval")
+                data.approval = std::stod(value);
             else
                 data.ports[name] = value;
         }
@@ -139,6 +146,36 @@ ph_status ph_identify(ph_connection *connection, ph_canceler *canceler, char **r
         require("ph_identify", connection, result);
         const Identity identity = connection->host->identify(canceler);
         *result = to_c({{"model", or_null(identity.model)}, {"serial", or_null(identity.serial)}, {"firmware", or_null(identity.firmware)}});
+    });
+}
+
+ph_status ph_pair(ph_connection *connection, const ph_applicant *applicant, ph_canceler *canceler, char **user, char **secret, ph_error *error)
+{
+    return guard(error, [&] {
+        require("ph_pair", connection, applicant);
+        require("ph_pair", user, secret);
+        require("ph_pair", applicant->application, applicant->user);
+        const Access access = connection->host->pair(
+            {applicant->application, applicant->user},
+            [&] {
+                if (applicant->asked != nullptr)
+                    applicant->asked(applicant->context);
+            },
+            canceler);
+        std::unique_ptr<char, decltype(&std::free)> name(copied(access.user), &std::free);
+        *secret = copied(access.secret);
+        *user   = name.release();
+    });
+}
+
+ph_status ph_list_units(ph_connection *connection, ph_canceler *canceler, char **result, ph_error *error)
+{
+    return guard(error, [&] {
+        require("ph_list_units", connection, result);
+        json units = json::array();
+        for (const Unit &unit : connection->host->units(canceler))
+            units.push_back({{"unit", unit.slug}, {"name", unit.name}, {"online", unit.online ? json(*unit.online) : json()}});
+        *result = to_c(json{{"units", std::move(units)}});
     });
 }
 

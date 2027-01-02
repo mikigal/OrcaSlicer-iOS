@@ -120,11 +120,11 @@ Result create(const ph_printer &printer)
     return result;
 }
 
-Connection::Connection(const Mock &mock, const Login &login, std::string address, double patience)
+Connection::Connection(const Mock &mock, const Login &login, std::string address, double patience, double approval)
 {
     if (address.empty())
         address = mock.kind == "flashforge" ? "127.0.0.1" : mock.address(); // its port is fixed
-    const std::string test = mock.ports + (mock.ports.empty() ? "" : ",") + "patience=" + std::to_string(patience);
+    const std::string test = mock.ports + (mock.ports.empty() ? "" : ",") + "patience=" + std::to_string(patience) + ",approval=" + std::to_string(approval);
     ph_printer        printer{};
     printer.kind        = mock.kind.c_str();
     printer.address     = address.c_str();
@@ -187,6 +187,42 @@ Result Connection::control(ph_action action)
 {
     ph_error error{};
     return result_of(ph_control(m_connection, action, canceler, &error), error);
+}
+
+Paired Connection::pair(const std::string &application, const std::string &user)
+{
+    struct Context
+    {
+        Connection *connection;
+        int         asked = 0;
+    } context{this};
+    const ph_applicant applicant{application.c_str(), user.c_str(), &context, [](void *pointer) {
+                                     auto *context = static_cast<Context *>(pointer);
+                                     ++context->asked;
+                                     if (context->connection->asked)
+                                         context->connection->asked();
+                                 }};
+    char    *name = nullptr, *secret = nullptr;
+    ph_error error{};
+    Paired   paired;
+    static_cast<Result &>(paired) = result_of(ph_pair(m_connection, &applicant, canceler, &name, &secret, &error), error);
+    CHECK((name != nullptr) == (paired.status == PH_OK));
+    CHECK((secret != nullptr) == (paired.status == PH_OK));
+    paired.user   = name == nullptr ? "" : name;
+    paired.secret = secret == nullptr ? "" : secret;
+    paired.asked  = context.asked;
+    ph_string_free(name);
+    ph_string_free(secret);
+    return paired;
+}
+
+Result Connection::units()
+{
+    char    *text = nullptr;
+    ph_error error{};
+    Result   result = result_of(ph_list_units(m_connection, canceler, &text, &error), error);
+    result.json     = take(text);
+    return result;
 }
 
 static std::string hex(const unsigned char *bytes)

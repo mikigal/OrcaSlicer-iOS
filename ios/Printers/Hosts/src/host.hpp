@@ -30,6 +30,7 @@ struct Printer
     std::string                        kind, address, user, secret, serial, model, certificate, unit;
     std::map<std::string, std::string> ports;        // for tests; see printer_hosts.h
     double                             patience = 1;
+    std::optional<double>              approval; // seconds until a person has decided
 };
 
 // What is empty is not known.
@@ -50,6 +51,25 @@ struct Sent
     bool        started = false;
 };
 
+// One printer of a server with several.
+struct Unit
+{
+    std::string         slug, name;
+    std::optional<bool> online;
+};
+
+// Who wants to use a printer, as it shows that to the person who decides.
+struct Applicant
+{
+    std::string application, user;
+};
+
+// What a printer hands out when they allow it.
+struct Access
+{
+    std::string user, secret;
+};
+
 class Host
 {
 public:
@@ -60,6 +80,9 @@ public:
 
     Identity identify(const ph_canceler *canceler) const;
     Sent     send(const File &file, const std::function<void(double)> &progress, const ph_canceler *canceler) const;
+    // Calls `asked` when the printer shows the question, and returns when a person has allowed it.
+    Access            pair(const Applicant &applicant, const std::function<void()> &asked, const ph_canceler *canceler) const;
+    std::vector<Unit> units(const ph_canceler *canceler) const;
 
     // Runs `body` with everything it needs on this thread. What it throws becomes an Error without secrets.
     void run(const ph_canceler *canceler, const std::function<void(Operation &)> &body) const;
@@ -73,7 +96,9 @@ public:
 protected:
     virtual Identity    do_identify(Operation &operation) const = 0;
     virtual Sent        do_send(Operation &operation, const File &file, const std::function<void(double)> &progress) const = 0;
-    virtual std::string checked_name(const std::string &name, bool start) const;
+    virtual Access            do_pair(Operation &operation, const Applicant &applicant, const std::function<void()> &asked) const;
+    virtual std::vector<Unit> do_list_units(Operation &operation) const;
+    virtual std::string       checked_name(const std::string &name, bool start) const;
 
     std::string          device() const; // for messages
 

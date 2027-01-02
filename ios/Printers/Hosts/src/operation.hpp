@@ -53,6 +53,8 @@ struct Patience
     double answer    = 10 * scale;  // after that, until the answer starts
     double transfer  = 30 * scale;  // while sending or receiving, until the next bytes get through
     double digestion = 300 * scale; // after a file. Hosts read it once more before they answer, which takes long for a large one.
+    double approval  = 300 * scale; // until a person at the printer has decided. As long as in Cura.
+    double question  = 1 * scale;   // between two questions whether they have
 };
 
 class Operation
