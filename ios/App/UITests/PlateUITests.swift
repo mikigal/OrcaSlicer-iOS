@@ -2,6 +2,10 @@ import XCTest
 
 /// From a model to G-code.
 final class PlateUITests: AppUITestCase {
+    /// Reported as clipped in the column of an iPad. Placement-Move-large-text and pad-landscape-plate-large-text show them
+    /// whole.
+    private var clippedOnPad: [String] { isPad ? ["Center", "Smooth Cool Plate"] : [] }
+
     private func slice(timeout: TimeInterval = 30) {
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Preview.canvas, timeout: timeout)
@@ -9,12 +13,11 @@ final class PlateUITests: AppUITestCase {
 
     private func openPlate(_ models: String, textSize: TextSize = .standard, dark: Bool = false, realEngine: Bool = false) {
         launch(screen: "plate", textSize: textSize, dark: dark, realEngine: realEngine, "-open", models)
-        assertVisible(AccessibilityID.Plate.models, timeout: realEngine ? 60 : 10)
+        assertModels(models.split(separator: ",").map(String.init), timeout: realEngine ? 60 : 10)
     }
 
     func testSliceAndPreview() {
         openPlate("cube-20mm.stl,cylinder-ascii.stl")
-        XCTAssertEqual(element(AccessibilityID.Plate.models).label, "2 models")
         capture("plate-models")
         slice()
         let canvas = element(AccessibilityID.Preview.canvas)
@@ -34,8 +37,7 @@ final class PlateUITests: AppUITestCase {
     func testMovingAModel() {
         openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
         // Selected in the list, moved by a finger: the selected model is in the picture's middle or right of it.
-        element(AccessibilityID.Plate.models).tap()
-        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        selectModel("cube-20mm.stl")
         let x = element(AccessibilityID.Placement.x)
         XCTAssertTrue(x.waitForExistence(timeout: 5))
         capture("plate-selected")
@@ -68,13 +70,12 @@ final class PlateUITests: AppUITestCase {
     func testPlacementIsReadable() throws {
         for textSize in [TextSize.standard, .accessibility] {
             openPlate("cube-20mm.stl", textSize: textSize)
-            element(AccessibilityID.Plate.models).tap()
-            element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+            selectModel("cube-20mm.stl")
             assertVisible(AccessibilityID.Placement.x)
             for tool in ["Move", "Rotate", "Scale"] {
                 app.buttons[tool].tap()
                 capture("placement-\(tool)\(textSize == .standard ? "" : "-large-text")")
-                if textSize == .standard { try auditAccessibility() }
+                if textSize == .standard { try auditAccessibility(unclipped: clippedOnPad) }
             }
         }
     }
@@ -82,33 +83,29 @@ final class PlateUITests: AppUITestCase {
     /// A number belongs to the model it was typed for, also when the next tap is somewhere else.
     func testAnUnfinishedNumberIsNotLostOrMixedUp() {
         openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
-        func select(_ name: String) {
-            element(AccessibilityID.Plate.models).tap()
-            element(AccessibilityID.Models.model(name)).tap()
-        }
         let x = element(AccessibilityID.Placement.x), canvas = element(AccessibilityID.Plate.canvas)
-        select("plate-40x30x4mm.obj")
+        selectModel("plate-40x30x4mm.obj")
         XCTAssertTrue(x.waitForExistence(timeout: 5))
         let other = x.value as? String
-        select("cube-20mm.stl")
+        selectModel("cube-20mm.stl")
         assertValue(x, "128")
         // Typed, and then a tap on Done instead of return.
         x.tap()
         x.typeText("60")
         element(AccessibilityID.Placement.done).tap()
-        select("cube-20mm.stl")
+        selectModel("cube-20mm.stl")
         assertValue(x, "60")
         // Typed, and then another model.
         x.tap()
         x.typeText("70")
-        select("plate-40x30x4mm.obj")
+        selectModel("plate-40x30x4mm.obj")
         assertValue(x, other ?? "")
-        select("cube-20mm.stl")
+        selectModel("cube-20mm.stl")
         assertValue(x, "70")
         // Only touched, and then undone.
         x.tap()
         element(AccessibilityID.Plate.undo).tap()
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        canvas.coordinate(withNormalizedOffset: besideTheModels).tap()
         XCTAssertTrue(element(AccessibilityID.Plate.redo).isEnabled)
     }
 
@@ -129,7 +126,7 @@ final class PlateUITests: AppUITestCase {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15))
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.15)))
         XCTAssertEqual(x.value as? String, moved)
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+        canvas.coordinate(withNormalizedOffset: besideTheModels).tap()
         XCTAssertTrue(x.waitForNonExistence(timeout: 5))
     }
 
@@ -138,8 +135,7 @@ final class PlateUITests: AppUITestCase {
         for realEngine in [false, true] {
             openPlate("cube-20mm.stl,cylinder-ascii.stl", realEngine: realEngine)
             let canvas = element(AccessibilityID.Plate.canvas)
-            element(AccessibilityID.Plate.models).tap()
-            element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+            selectModel("cube-20mm.stl")
             let x = element(AccessibilityID.Placement.x)
             XCTAssertTrue(x.waitForExistence(timeout: 5))
             x.tap()
@@ -151,8 +147,7 @@ final class PlateUITests: AppUITestCase {
             element(AccessibilityID.Plate.undo).tap()
             assertValue(canvas, "cube-20mm.stl, cylinder-ascii.stl")
             // It is back where it was.
-            element(AccessibilityID.Plate.models).tap()
-            element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+            selectModel("cube-20mm.stl")
             assertValue(x, "70")
             element(AccessibilityID.Placement.done).tap()
             element(AccessibilityID.Plate.redo).tap()
@@ -176,7 +171,7 @@ final class PlateUITests: AppUITestCase {
     func testLegend() {
         openPlate("cube-20mm.stl")
         slice()
-        element(AccessibilityID.Preview.legend).tap()
+        openLegend()
         let walls = element(AccessibilityID.Preview.role("outerWall"))
         XCTAssertTrue(walls.waitForExistence(timeout: 5))
         XCTAssertFalse(element(AccessibilityID.Preview.scale).exists)
@@ -193,7 +188,7 @@ final class PlateUITests: AppUITestCase {
         openPlate("cube-20mm.stl", textSize: .accessibility)
         slice()
         capture("preview-slice-large-text")
-        element(AccessibilityID.Preview.legend).tap()
+        openLegend()
         assertVisible(AccessibilityID.Preview.coloring)
         capture("preview-legend-large-text")
     }
@@ -328,7 +323,7 @@ final class PlateUITests: AppUITestCase {
         slice()
         tab("Plate").tap()
         XCTAssertEqual(element(AccessibilityID.Plate.slice).label, "Show Preview")
-        element(AccessibilityID.Plate.models).tap()
+        openModels()
         element(AccessibilityID.Models.model("cube-20mm.stl")).swipeLeft()
         app.buttons["Delete"].tap()
         assertVisible(AccessibilityID.Plate.emptyState)
@@ -339,38 +334,38 @@ final class PlateUITests: AppUITestCase {
 
     func testPresetsAndPlateType() {
         openPlate("cube-20mm.stl", dark: true)
-        element(AccessibilityID.Plate.presets).tap()
+        openPresets()
         element(AccessibilityID.Presets.filament(0)).tap()
         capture("presets-filaments", dark: true)
         element(AccessibilityID.Presets.preset("Bambu PETG HF @BBL X1C")).tap()
         assertVisible(AccessibilityID.Presets.plateType)
         capture("presets", dark: true)
-        element(AccessibilityID.Presets.done).tap()
+        closePresets()
 
         // PETG does not fit the smooth cool plate.
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Plate.sliceFailure)
         capture("plate-slice-failure", dark: true)
 
-        element(AccessibilityID.Plate.presets).tap()
+        openPresets()
         element(AccessibilityID.Presets.plateType).tap()
         app.buttons["Textured PEI Plate"].tap()
-        element(AccessibilityID.Presets.done).tap()
+        closePresets()
         slice()
     }
 
     func testAnotherPrinter() {
         openPlate("cube-20mm.stl")
-        element(AccessibilityID.Plate.presets).tap()
+        openPresets()
         element(AccessibilityID.Presets.printer).tap()
         element(AccessibilityID.Presets.vendors).tap()
         element(AccessibilityID.Presets.install("Prusa")).tap()
         XCTAssertTrue(element(AccessibilityID.Presets.install("Prusa")).waitForNonExistence(timeout: 10))
         capture("presets-manufacturers")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        goBack()
         element(AccessibilityID.Presets.preset("Prusa MK4 0.4 nozzle")).tap()
-        element(AccessibilityID.Presets.done).tap()
-        XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("Prusa MK4"))
+        closePresets()
+        XCTAssertTrue(presetSummary.contains("Prusa MK4"))
     }
 
     func testFirstRun() {
@@ -384,7 +379,7 @@ final class PlateUITests: AppUITestCase {
         capture("first-run-models")
         printer.tap()
         XCTAssertTrue(printer.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("Prusa MK4"))
+        XCTAssertTrue(presetSummary.contains("Prusa MK4"))
     }
 
     /// The presets of Bambu Lab are there from the start, so nothing has to be installed before the models appear.
@@ -402,7 +397,7 @@ final class PlateUITests: AppUITestCase {
             XCTAssertTrue(printer.waitForExistence(timeout: 10), "searches: \(searches)")
             printer.tap()
             XCTAssertTrue(printer.waitForNonExistence(timeout: 10))
-            XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("A1 mini"))
+            XCTAssertTrue(presetSummary.contains("A1 mini"))
         }
     }
 
@@ -416,10 +411,10 @@ final class PlateUITests: AppUITestCase {
 
     func testAccessibilityAudit() throws {
         openPlate("cube-20mm.stl")
-        try auditAccessibility()
+        try auditAccessibility(unclipped: clippedOnPad)
         slice()
         try auditAccessibility()
-        element(AccessibilityID.Preview.legend).tap()
+        openLegend()
         assertVisible(AccessibilityID.Preview.coloring)
         // With large text the picker puts its value below the label, see preview-legend-large-text.
         try auditAccessibility(unclipped: ["Color By"])

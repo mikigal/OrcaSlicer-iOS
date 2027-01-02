@@ -10,7 +10,7 @@ final class PrinterUITests: AppUITestCase {
 
     private func openPreview(_ models: String = "cube-20mm.stl", printers: String = "fast") {
         launch(screen: "plate", "-open", models, "-printers", printers)
-        assertVisible(AccessibilityID.Plate.models)
+        assertModels(models.split(separator: ",").map(String.init))
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
     }
@@ -102,10 +102,10 @@ final class PrinterUITests: AppUITestCase {
     /// The demo printer is an X1 Carbon. A plate for another printer must not be started on it.
     func testAPlateForAnotherPrinterCannotBeStarted() {
         launch(screen: "plate", "-open", "cube-20mm.stl", "-printers", "fast")
-        element(AccessibilityID.Plate.presets).tap()
+        openPresets()
         element(AccessibilityID.Presets.printer).tap()
         element(AccessibilityID.Presets.preset("Bambu Lab A1 mini 0.4 nozzle")).tap()
-        element(AccessibilityID.Presets.done).tap()
+        closePresets()
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
         element(AccessibilityID.Preview.print).tap()
@@ -134,7 +134,7 @@ final class PrinterUITests: AppUITestCase {
         element(AccessibilityID.Printers.printer("Workshop")).tap()
         assertVisible(AccessibilityID.Printers.status)
         try auditAccessibility(unclipped: whole)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        closePage()
         element(AccessibilityID.Printers.add).tap()
         element(AccessibilityID.Printers.link("bambu-lan")).tap()
         assertVisible(AccessibilityID.Printers.address)
