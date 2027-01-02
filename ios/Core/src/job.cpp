@@ -61,6 +61,7 @@ struct sc_job
     void check_plate();
     void process_and_export();
     void prepare_printer_file(sc_result &sliced, GCodeProcessorResult &gcode);
+    void release_print();
     void report(int percent, const std::string &stage);
     void warn(const std::string &text, const std::string &setting = {}, bool blocking = false);
     void throw_if_canceled() const
@@ -237,15 +238,17 @@ void sc_job::process_and_export()
         const double density  = slot < gcode.filament_densities.size() ? gcode.filament_densities[slot] : 0.;
         filaments.push_back({{"slot", slot}, {"length", volume / (M_PI * diameter * diameter / 4.)}, {"weight", volume * density / 1000.}});
     }
-    sliced->set_moves(gcode.moves);
     std::replace(plate_name.begin(), plate_name.end(), '/', '_'); // it can be in the name of the file
     print->set_plate_name(plate_name);
+    const std::string filename = print->print_statistics().finalize_output_path(print->output_filename());
+    prepare_printer_file(*sliced, gcode);
+    release_print(); // the moves exist twice for a moment
+    sliced->set_moves(gcode.moves);
     sliced->summary = {{"time", gcode.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
                        {"layers", sliced->layers.size()},
                        {"filaments", std::move(filaments)},
                        {"warnings", warnings},
-                       {"filename", print->print_statistics().finalize_output_path(print->output_filename())}};
-    prepare_printer_file(*sliced, gcode);
+                       {"filename", filename}};
     result = std::move(sliced);
 }
 
@@ -271,6 +274,17 @@ void sc_job::prepare_printer_file(sc_result &sliced, GCodeProcessorResult &gcode
     }
 }
 
+// Gives the memory back, except for what has become the result.
+void sc_job::release_print()
+{
+    {
+        std::scoped_lock lock(print_mutex);
+        print.reset();
+    }
+    model.clear_objects();
+    printer_file.reset();
+}
+
 void sc_job::run()
 {
     set_current_thread_name("slicing");
@@ -283,13 +297,7 @@ void sc_job::run()
     });
     failure = {status, error.message ? error.message : "", error.setting_key ? error.setting_key : ""};
 
-    // Give the memory back before the app starts to draw the preview.
-    {
-        std::scoped_lock lock(print_mutex);
-        print.reset();
-    }
-    model.clear_objects();
-    printer_file.reset();
+    release_print(); // also after a failure, and before the app starts to draw the preview
 
     if (status == SC_OK)
         report(100, "Done");
