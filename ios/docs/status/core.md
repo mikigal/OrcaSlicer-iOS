@@ -11,7 +11,7 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
-- The app lane's last wish: load progress
+- Not run yet with contract versions 10 to 12: the app's own unit tests (`SlicerAppTests`), the UI tests and `compare-app.sh`. Since 2027-01-02, 02:47, no app starts in the simulators of this Mac, not even Apple's. Passed on the same state: all 106 core tests, the 94 tests of the engine and the renderer, and `compare-simulator.sh` without its first step. The app builds.
 - Import and export of user presets
 - Before the first upload: take `statfs` out of the app. Boost.Log brings it for log files, which we never write
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
@@ -63,6 +63,8 @@ Developer: Mikołaj Gałązka
 **Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 to 12. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 
 **About `statfs`, which you asked for:** only Boost.Log calls it, to look for free space before it writes a log file. Upstream's `utils.cpp` can turn that on, but our core never does, so the call never runs. The linker keeps it all the same. I have put its removal on my list, before the first upload. Until then reason `E174.1` does not describe what the app does.
+
+**Load progress: we suggest to leave it out.** You measured 0.4 s for a million triangles on the phone. The engine reports only a few coarse steps, and none for OBJ, so a bar would jump from start to end. Only large STEP files could take long, and we have none to measure. Tell us if you have one that does.
 
 **Contract version 12: which settings are enabled and shown**, in `LiveEngine` and `MockEngine`.
 
