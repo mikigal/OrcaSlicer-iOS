@@ -87,6 +87,7 @@ add_subdirectory(${REPO_DIR}/src/libslic3r ${CMAKE_BINARY_DIR}/libslic3r)
 target_sources(libslic3r PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/compat/OpenVDBUtils.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/nanosvg.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compat/release_layers.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/reserve_moves.cpp
     ${REPO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp # used by FlushVolCalc.cpp
 )
@@ -126,9 +127,18 @@ correct_engine_source(GCode/RetractWhenCrossingPerimeters.cpp
 # Keeps a pointer into this list, which moves when it grows. Upstream's guess of its length leaves out the brim that belt
 # printers print ahead of an object, so with a long one the engine reads freed memory, and can crash. test-upstream.sh
 # finds it: "Belt brim layers give layer change G-code every layer change placeholder".
+# The second one is for compat/release_layers.cpp. There the engine goes through the layers of all objects at once, before
+# each layer. The one before is left alone too, in case something still looks at it.
 correct_engine_source(GCode.cpp
     "layers_to_print.reserve(object.layers().size() + object.support_layers().size())"
-    "layers_to_print.reserve(object.layers().size() + object.support_layers().size() + object.belt_brim_prologue().size())")
+    "layers_to_print.reserve(object.layers().size() + object.support_layers().size() + object.belt_brim_prologue().size())"
+    "            const LayerTools& layer_tools = tool_ordering.tools_for_layer(layer.first);
+"
+    "            const LayerTools& layer_tools = tool_ordering.tools_for_layer(layer.first);
+            void release_layers(const Print &print, const std::vector<LayerToPrint> &layers);
+            if (precomputed.index > 1)
+                release_layers(print, layers_to_print[precomputed.index - 2].second);
+")
 
 # See compat/reserve_moves.cpp. This is the last thing the engine prepares before it writes the first G-code.
 correct_engine_source(GCode/GCodeProcessor.cpp

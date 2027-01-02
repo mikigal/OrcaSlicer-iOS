@@ -30,6 +30,10 @@ using core::guard;
 using core::require;
 using nlohmann::json;
 
+namespace Slic3r {
+void release_layers_of(const Print *print); // in compat/release_layers.cpp
+}
+
 static const char *const OUT_OF_REACH = "Some of the G-code is outside the area this printer can reach.";
 
 struct sc_job
@@ -226,6 +230,7 @@ void sc_job::process_and_export()
 
     auto                 sliced = std::make_unique<sc_result>(engine.temp_dir / fs::unique_path("slice-%%%%%%%%.gcode"));
     GCodeProcessorResult gcode;
+    release_layers_of(print.get()); // each one as soon as it is in the G-code
     print->export_gcode(sliced->gcode.string(), &gcode, [this](const ThumbnailsParams &params) { return find_pictures(params.sizes); });
     throw_if_canceled();
 
@@ -277,6 +282,7 @@ void sc_job::prepare_printer_file(sc_result &sliced, GCodeProcessorResult &gcode
 // Gives the memory back, except for what has become the result.
 void sc_job::release_print()
 {
+    release_layers_of(nullptr);
     {
         std::scoped_lock lock(print_mutex);
         print.reset();
