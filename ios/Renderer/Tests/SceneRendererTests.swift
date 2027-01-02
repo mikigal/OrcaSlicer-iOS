@@ -251,6 +251,30 @@ struct SceneRendererTests {
         #expect(bounds.min == [0, 0, 0] && bounds.max == [256, 256, 20])
     }
 
+    /// A modifier is most often inside a model.
+    @Test func glassIsSeenInsideAModelAndHidesNothing() async throws {
+        let (plate, mesh, _) = try await cube()
+        var content = SceneContent()
+        content.plate = PlateGeometry(plate: plate, device: device)
+        let geometry = try #require(MeshGeometry(mesh: mesh, device: device))
+        content.meshes = [PlacedMesh(geometry)]
+        content.meshes[0].color = [0, 200, 0, 255]
+        let without = try image(content, cubeCamera)
+        // Half as large around the middle of the cube, so completely inside.
+        var inside = matrix_identity_float4x4
+        for i in 0..<3 { inside[i][i] = 0.5 }
+        inside[3] = [64, 64, 5, 1]
+        var glass = PlacedMesh(geometry, transform: inside)
+        glass.color = [255, 0, 0, 255]
+        glass.isGlass = true
+        // The order does not matter.
+        content.meshes.insert(glass, at: 0)
+        let with = try image(content, cubeCamera)
+        // Blue comes first.
+        #expect(with[128, 128].z > without[128, 128].z + 40 && with[128, 128].y > 60, "red, and the green around it: \(with[128, 128]), \(without[128, 128])")
+        #expect(with.coverage == without.coverage && with[2, 2] == without[2, 2])
+    }
+
     @Test func aModelIsDrawnAndTouchedWhereItWasMoved() async throws {
         let geometry = try #require(MeshGeometry(mesh: try await cube().mesh, device: device))
         var transform = matrix_identity_float4x4

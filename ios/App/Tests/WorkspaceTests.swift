@@ -234,6 +234,20 @@ struct WorkspaceTests {
         #expect(w.models.count == 3)
     }
 
+    @Test func whatIsNotPrintedIsDrawnToo() async throws {
+        let w = try await workspace()
+        await w.open([try model("mock-parts.3mf")])
+        await w.open(try #require(w.offeredPlates.first), plate: .some(1))
+        let others = w.models.flatMap(\.object.parts).filter { $0.type != .part }
+        #expect(!others.isEmpty && w.helpers.count == others.count && w.helpers.allSatisfy { $0.isGlass && $0.color != nil })
+        let before = w.helpers.map(\.bounds.min.x), id = try #require(w.models.first { $0.object.parts.contains { $0.type != .part } }).id
+        var placement = try #require(w.models.first { $0.id == id }).object.placement
+        placement.position.x += 10
+        w.place(id, at: placement)
+        await w.finishPlacing()
+        #expect(zip(before, w.helpers.map(\.bounds.min.x)).contains { abs($1 - $0 - 10) < 0.01 }, "they move along")
+    }
+
     @Test func partsHaveTheirOwnFilamentAndSettings() async throws {
         let suite = "test-\(UUID().uuidString)", store = plateStore(), selection = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite); store.clear() }

@@ -12,6 +12,8 @@ public struct PlacedMesh: Sendable {
     public var color: SIMD4<UInt8>?
     /// Lies exactly on another mesh and has to be seen.
     public var isOnSurface = false
+    /// Like glass, and seen through the models around it: something that is not printed itself. Drawn after the others.
+    public var isGlass = false
 
     public init(_ geometry: MeshGeometry, transform: simd_float4x4 = matrix_identity_float4x4, isSelected: Bool = false) {
         self.geometry = geometry
@@ -63,10 +65,13 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
     private let toolpaths: any MTLRenderPipelineState
     private let flat: any MTLRenderPipelineState
     private let mesh: any MTLRenderPipelineState
+    private let glass: any MTLRenderPipelineState
     /// Writes the numbers of a colour as they are: no light, no smooth edges, no conversion.
     let exact: any MTLRenderPipelineState
     let depthState: any MTLDepthStencilState
     private let onTop: any MTLDepthStencilState
+    /// For glass, which hides nothing behind it.
+    private let onlyNearer: any MTLDepthStencilState
     private let palette: any MTLBuffer
 
     public init(device: any MTLDevice, sampleCount: Int = 1) throws {
@@ -77,11 +82,19 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
             throw EngineError(.internalError, "The app's shaders are missing.")
         }
         let library = try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
-        func pipeline(_ vertex: String, _ fragment: String, _ format: MTLPixelFormat = SceneRenderer.colorFormat, samples: Int = sampleCount) throws -> any MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, _ format: MTLPixelFormat = SceneRenderer.colorFormat, samples: Int = sampleCount, blends: Bool = false) throws -> any MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: vertex)
             d.fragmentFunction = library.makeFunction(name: fragment)
             d.colorAttachments[0].pixelFormat = format
+            if blends {
+                let color = d.colorAttachments[0]!
+                color.isBlendingEnabled = true
+                color.sourceRGBBlendFactor = .sourceAlpha
+                color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                color.sourceAlphaBlendFactor = .one
+                color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
             d.depthAttachmentPixelFormat = Self.depthFormat
             d.rasterSampleCount = samples
             return try device.makeRenderPipelineState(descriptor: d)
@@ -89,17 +102,22 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
         toolpaths = try pipeline("toolpath_vertex", "toolpath_fragment")
         flat = try pipeline("flat_vertex", "flat_fragment")
         mesh = try pipeline("mesh_vertex", "mesh_fragment")
+        glass = try pipeline("mesh_vertex", "mesh_fragment", blends: true)
         exact = try pipeline("mesh_vertex", "flat_fragment", Self.exactFormat, samples: 1)
 
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .greater
         depth.isDepthWriteEnabled = true
+        let nearer = MTLDepthStencilDescriptor()
+        nearer.depthCompareFunction = .greater
         let colors = ToolpathColors.table, always = MTLDepthStencilDescriptor()
         guard let depthState = device.makeDepthStencilState(descriptor: depth), let onTop = device.makeDepthStencilState(descriptor: always),
+              let onlyNearer = device.makeDepthStencilState(descriptor: nearer),
               let palette = device.makeBuffer(bytes: colors, length: colors.count * MemoryLayout<SIMD4<Float16>>.stride, options: .storageModeShared)
         else { throw EngineError(.outOfMemory, "The 3D view cannot be prepared.") }
         self.depthState = depthState
         self.onTop = onTop
+        self.onlyNearer = onlyNearer
         self.palette = palette
     }
 
@@ -138,13 +156,26 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
         }
         if !content.meshes.isEmpty {
             encoder.setRenderPipelineState(mesh)
-            for mesh in content.meshes {
+            for mesh in content.meshes where !mesh.isGlass {
                 // Nearer is more here.
                 encoder.setDepthBias(mesh.isOnSurface ? 64 : 0, slopeScale: mesh.isOnSurface ? 1 : 0, clamp: 0)
                 let own = mesh.color.map { SIMD4(Float16(Self.decode($0.x)), Float16(Self.decode($0.y)), Float16(Self.decode($0.z)), 1) }
                 draw(mesh, own ?? (mesh.isSelected ? [1.0, 0.45, 0.08, 1] : [0.10, 0.62, 0.52, 1]), encoder)
             }
             encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+            let glasses = content.meshes.filter(\.isGlass)
+            if !glasses.isEmpty {
+                encoder.setRenderPipelineState(glass)
+                // First a little through everything, because most of them are inside a model, and then what is really in sight.
+                for (depth, alpha) in [(onTop, Float16(0.2)), (onlyNearer, 0.3)] {
+                    encoder.setDepthStencilState(depth)
+                    for mesh in glasses {
+                        let c = mesh.color ?? [255, 255, 255, 255]
+                        draw(mesh, SIMD4(Float16(Self.decode(c.x)), Float16(Self.decode(c.y)), Float16(Self.decode(c.z)), alpha), encoder)
+                    }
+                }
+                encoder.setDepthStencilState(depthState)
+            }
         }
         if let scene = content.toolpaths, case let layers = (content.layers ?? 0..<scene.layerCount).clamped(to: 0..<scene.layerCount), !layers.isEmpty {
             encoder.setRenderPipelineState(toolpaths)

@@ -535,6 +535,23 @@ final class PlateUITests: AppUITestCase {
         capture("parts-sliced")
     }
 
+    /// The parts of a project that are not printed are drawn like glass. Needs the real core: MockEngine reads no 3MF files.
+    func testModifiersOfAProject() {
+        launch(screen: "plate", realEngine: true, "-open", "modifiers.3mf")
+        let use = app.buttons["Use Settings"].firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 60))
+        use.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 20))
+        assertModels(["model", "painted cube"])
+        sleep(1)
+        capture("modifiers")
+        selectModel("model")
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Settings of the Model"].firstMatch.tap()
+        XCTAssertTrue(element(AccessibilityID.ObjectSettings.part("modifier_part")).waitForExistence(timeout: 10))
+        capture("modifiers-parts")
+    }
+
     /// Painting with a finger, with the real core when it is linked.
     func testPaintingWithTheEngineOfThisBuild() throws {
         launch(screen: "plate", realEngine: true)

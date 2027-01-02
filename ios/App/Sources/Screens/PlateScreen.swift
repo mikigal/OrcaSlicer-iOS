@@ -163,6 +163,7 @@ private struct PlateView: View {
                 return mesh
             }
         }
+        content.meshes += workspace.helpers
         content.meshes += workspace.painting?.surfaces ?? (workspace.paintedSurfaces + (workspace.measuring?.surfaces ?? []))
         return content
     }

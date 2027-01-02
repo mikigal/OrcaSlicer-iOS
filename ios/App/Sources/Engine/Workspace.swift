@@ -52,6 +52,14 @@ final class Workspace {
         var blockingWarnings: [SliceSummary.Warning] { summary.warnings.filter(\.blocking) }
     }
 
+    /// What is drawn on and in a model beside the model itself.
+    struct Paint {
+        var surfaces: [(slot: Int, geometry: MeshGeometry)] = []
+        /// Modifiers and other parts that are not printed.
+        var helpers: [(type: ModelPart.PartType, geometry: MeshGeometry)] = []
+        let matrix: simd_double4x4
+    }
+
     struct Model: Identifiable {
         var object: ModelObject
         /// Stays the same when undo brings a removed model back; the engine then gives it a new ID.
@@ -62,7 +70,7 @@ final class Workspace {
         /// Of its source, when the mesh was read.
         fileprivate let version: Int?
         /// What is painted with each filament, or a part with a filament of its own, and where the object stood then. nil when it has to be read again.
-        fileprivate(set) var paint: (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4)?
+        fileprivate(set) var paint: Paint?
         var id: ObjectID { object.id }
 
         /// Moves the mesh to where the object stands now.
@@ -969,21 +977,44 @@ final class Workspace {
     }
 
     /// Only filaments are shown when nobody paints, as in the desktop app.
-    private func readPaint(_ object: ModelObject) async -> (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4) {
-        var surfaces: [(slot: Int, geometry: MeshGeometry)] = []
+    private func readPaint(_ object: ModelObject) async -> Paint {
+        var paint = Paint(matrix: object.matrix)
+        for part in object.parts where part.type != .part {
+            if let device = Graphics.shared?.device, let mesh = try? await engine.mesh(of: object.id, part: part.id, in: project), let geometry = MeshGeometry(mesh: mesh, device: device) {
+                paint.helpers.append((part.type, geometry))
+            }
+        }
         // What is painted lies on top of the parts, so they come first.
         for part in object.parts where part.type == .part && part.filament.map({ $0 != object.filament }) == true {
             if let device = Graphics.shared?.device, let mesh = try? await engine.mesh(of: object.id, part: part.id, in: project), let geometry = MeshGeometry(mesh: mesh, device: device) {
-                surfaces.append((part.filament!, geometry))
+                paint.surfaces.append((part.filament!, geometry))
             }
         }
         if object.painted.contains(.filaments), let device = Graphics.shared?.device, let id = try? await engine.openPainting(.filaments, of: object.id, in: project) {
             for slot in selection.filaments.indices {
-                if let mesh = try? await engine.paintedMesh(slot + 1, in: id), let geometry = MeshGeometry(mesh: mesh, device: device) { surfaces.append((slot, geometry)) }
+                if let mesh = try? await engine.paintedMesh(slot + 1, in: id), let geometry = MeshGeometry(mesh: mesh, device: device) { paint.surfaces.append((slot, geometry)) }
             }
             await engine.closePainting(id)
         }
-        return (surfaces, object.matrix)
+        return paint
+    }
+
+    /// Modifiers and the like, with the colours of the desktop app.
+    var helpers: [PlacedMesh] {
+        models.flatMap { model in
+            (model.paint?.helpers ?? []).map { type, geometry in
+                var mesh = PlacedMesh(geometry, transform: model.transform(from: model.paint!.matrix))
+                mesh.isGlass = true
+                mesh.color = switch type {
+                case .part, .modifier: [255, 220, 40, 255]
+                case .negative: [60, 60, 60, 255]
+                case .supportBlocker: [255, 50, 50, 255]
+                case .supportEnforcer: [60, 90, 255, 255]
+                case .seam: [200, 60, 220, 255]
+                }
+                return mesh
+            }
+        }
     }
 
     /// The painted surfaces and the parts with another filament, of all models, as they stand now.

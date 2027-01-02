@@ -137,5 +137,5 @@ fragment half4 mesh_fragment(MeshOut in [[stage_in]], constant Uniforms &u [[buf
     float3 n = normalize(cross(dfdx(in.world), dfdy(in.world)));
     if (dot(n, u.cameraPosition.xyz - in.world) < 0) n = -n;
     half light = 0.4h + 0.45h * half(saturate(dot(n, u.lightDirection.xyz))) + 0.15h * half(saturate(n.z));
-    return half4(color.rgb * light, 1);
+    return half4(color.rgb * light, color.a);
 }
