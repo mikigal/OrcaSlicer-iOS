@@ -31,7 +31,7 @@ struct AppShellTests {
         let manifest = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         #expect(manifest["NSPrivacyTracking"] as? Bool == false)
         let types = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
-        #expect(types.count == 4 && types.allSatisfy { ($0["NSPrivacyAccessedAPITypeReasons"] as? [String])?.isEmpty == false })
+        #expect(types.count == 3 && types.allSatisfy { ($0["NSPrivacyAccessedAPITypeReasons"] as? [String])?.isEmpty == false })
     }
 
     @Test func accessibilityIdentifiersAreUnique() {

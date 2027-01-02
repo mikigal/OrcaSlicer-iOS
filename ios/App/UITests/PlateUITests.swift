@@ -436,6 +436,34 @@ final class PlateUITests: AppUITestCase {
         }
     }
 
+    /// Painting with a finger, with the real core when it is linked.
+    func testPaintingWithTheEngineOfThisBuild() throws {
+        launch(screen: "plate", realEngine: true)
+        XCTAssertTrue(element(AccessibilityID.Plate.shapes).waitForExistence(timeout: 60))
+        element(AccessibilityID.Plate.shapes).tap()
+        app.buttons["Sphere"].firstMatch.tap()
+        assertModels(["Sphere.stl"])
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Paint"].firstMatch.tap()
+        app.buttons["Supports"].firstMatch.tap()
+        assertVisible(AccessibilityID.Paint.done)
+        let canvas = element(AccessibilityID.Plate.canvas)
+        func point(_ x: Double, _ y: Double) -> XCUICoordinate { canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        point(0.45, 0.45).press(forDuration: 0.1, thenDragTo: point(0.56, 0.5))
+        element(AccessibilityID.Paint.value).buttons["Block"].tap()
+        point(0.5, 0.58).press(forDuration: 0.1, thenDragTo: point(0.56, 0.55))
+        sleep(1)
+        capture("paint-supports")
+        try auditAccessibility()
+        element(AccessibilityID.Paint.turnOn).tap()
+        XCTAssertTrue(element(AccessibilityID.Paint.turnOn).waitForNonExistence(timeout: 10))
+        element(AccessibilityID.Paint.done).tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
+        element(AccessibilityID.Placement.done).tap()
+        slice(timeout: 120)
+        capture("paint-sliced")
+    }
+
     /// Orienting, arranging and duplicating with the real core when it is linked.
     func testPlateToolsWithTheEngineOfThisBuild() {
         openPlate("plate-40x30x4mm.obj,cube-20mm.stl", realEngine: true)

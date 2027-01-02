@@ -54,8 +54,10 @@ private struct PlateView: View {
             ZStack {
                 canvas.belowBars(isWide)
                 if workspace.models.isEmpty { empty }
-                if workspace.canUndo || workspace.canRedo { undoButtons }
-                if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
+                if workspace.painting == nil {
+                    if workspace.canUndo || workspace.canRedo { undoButtons }
+                    if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
+                }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
                 if isDropTarget { Rectangle().strokeBorder(Color.action, lineWidth: 4).allowsHitTesting(false) }
             }
@@ -68,7 +70,9 @@ private struct PlateView: View {
             } isTargeted: { isDropTarget = $0 }
         } controls: {
             VStack(spacing: 0) {
-                if heightClass == .compact, selected != nil {
+                if let session = workspace.painting {
+                    paintPanel(session)
+                } else if heightClass == .compact, selected != nil {
                     // On an iPhone that is held sideways there is no room for more.
                     ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
                 } else {
@@ -78,7 +82,7 @@ private struct PlateView: View {
             }
         }
         .toolbar {
-            if !workspace.models.isEmpty, !isWide {
+            if !workspace.models.isEmpty, !isWide, workspace.painting == nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("\(workspace.models.count)", systemImage: "cube") { showsModels = true }
                         .labelStyle(.titleAndIcon)
@@ -117,11 +121,26 @@ private struct PlateView: View {
         if let graphics = Graphics.shared {
             SceneCanvas(graphics: graphics, content: content, focus: workspace.focus, label: String(localized: "Plate"),
                         value: workspace.models.isEmpty ? String(localized: "Empty (plate)", defaultValue: "Empty", comment: "Says that no model is on the plate") : workspace.models.map(\.object.name).joined(separator: ", "),
-                        touches: .init(tapped: workspace.touch, began: beginDrag, moved: moveDrag),
+                        touches: touches,
                         framing: navigation.framings[.plate] ?? 0)
                 .accessibilityIdentifier(AccessibilityID.Plate.canvas)
         } else {
             Color(.systemGroupedBackground)
+        }
+    }
+
+    private var touches: SceneCanvas.Touches {
+        guard let session = workspace.painting else { return .init(tapped: workspace.touch, began: beginDrag, moved: moveDrag) }
+        // A finger beside the model turns the view.
+        return .init(tapped: { session.touch($0, isNew: true) }, began: { session.touch($0, isNew: true) }, moved: { session.touch($0, isNew: false) })
+    }
+
+    @ViewBuilder private func paintPanel(_ session: PaintSession) -> some View {
+        let panel = PaintPanel(workspace: workspace, session: session).padding(.horizontal).padding(.vertical, 10)
+        if isWide {
+            ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
+        } else {
+            panel.background(Color(.systemBackground))
         }
     }
 
@@ -130,8 +149,10 @@ private struct PlateView: View {
         content.plate = workspace.plateGeometry
         content.marks = workspace.measured ?? []
         content.meshes = workspace.models.compactMap { model in
-            model.geometry.map { PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected) }
+            // The colour of a selected model would hide what is painted.
+            model.geometry.map { PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected && workspace.painting == nil) }
         }
+        content.meshes += workspace.painting?.surfaces ?? []
         return content
     }
 

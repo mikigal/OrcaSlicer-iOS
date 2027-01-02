@@ -67,14 +67,18 @@ final class Workspace {
     }
 
     /// Where a model came from: our copy of its file, and its place among the objects of that file.
-    private struct Source {
+    private struct Source: Equatable {
         let file: URL
         let index: Int
+        /// What to take from the file besides the shape: it is our own 3MF of a model that was painted or changed.
+        var content: FileContent = []
     }
 
     /// A model in an earlier or later state of the plate.
     private struct Item: Equatable {
         let key: Int
+        /// Changes when the model itself does, for example when it is painted.
+        let source: Source
         var placement: ObjectPlacement
     }
 
@@ -147,7 +151,9 @@ final class Workspace {
     private var changes = 0
     var isOpening: Bool { openings > 0 }
     /// The plate is changing. Placing models and slicing have to wait.
-    var isBusy: Bool { changes > 0 }
+    var isBusy: Bool { changes > 0 || painting != nil }
+    /// Somebody paints on a model. Everything else waits.
+    private(set) var painting: PaintSession?
     /// Nobody has chosen a printer yet.
     private(set) var isFirstRun: Bool
 
@@ -164,6 +170,8 @@ final class Workspace {
     private var history = PlateHistory<[Item]>()
     private var keys: [ObjectID: Int] = [:]
     private var sources: [Int: Source] = [:]
+    /// Our copies and the files of changed models.
+    private var files: Set<URL> = []
     private var nextKey = 0
     /// Grows with every change of the plate, the presets and the settings that the engine has taken.
     private var revision = 0 {
@@ -490,6 +498,7 @@ final class Workspace {
             }
         }.value
         let known = Set(models.map(\.id))
+        files.insert(file)
         do {
             try await engine.addFile(file, to: project)
             revision += 1
@@ -573,7 +582,7 @@ final class Workspace {
             nextKey += 1
             sources[key] = source
             do {
-                try await load(source.file, [key])
+                try await load(source.file, [key: source])
                 revision += 1
                 guard let copy = keys.first(where: { $0.value == key })?.key else { return }
                 try await engine.placeObject(copy, at: model.object.placement, in: project)
@@ -635,7 +644,7 @@ final class Workspace {
         plate.models = models.compactMap { model in
             sources[model.key].map {
                 let file = $0.file.deletingLastPathComponent().lastPathComponent + "/" + $0.file.lastPathComponent
-                return .init(file: file, index: $0.index, placement: model.object.placement)
+                return .init(file: file, index: $0.index, placement: model.object.placement, content: $0.content)
             }
         }
         plate.settings = changedSettings
@@ -679,7 +688,7 @@ final class Workspace {
             plate = try await engine.plate()
             var left: [Int: PlateStore.Model] = [:]
             for model in saved.models {
-                sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index)
+                sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index, content: FileContent(rawValue: model.content ?? 0))
                 left[nextKey] = model
                 nextKey += 1
             }
@@ -689,7 +698,7 @@ final class Workspace {
                 let same = left.filter { $0.value.file == first.value.file }
                 let round = Dictionary(grouping: same, by: \.value.index).compactMap { $0.value.map(\.key).min() }
                 for key in round { left[key] = nil }
-                do { try await load(plateStore.url(of: first.value), round) } catch { for key in round { placements[key] = nil } }
+                do { try await load(plateStore.url(of: first.value), sources.filter { round.contains($0.key) }) } catch { for key in round { placements[key] = nil } }
             }
             for object in try await engine.objects(in: project) {
                 guard let key = keys[object.id], let placement = placements.removeValue(forKey: key) else { continue }
@@ -725,9 +734,62 @@ final class Workspace {
         }
     }
 
+    // MARK: Painting
+
+    /// Starts painting on a model, with what is painted there already.
+    func startPainting(_ kind: PaintKind, on id: ObjectID) async {
+        guard !isBusy, let model = models.first(where: { $0.id == id }), let device = Graphics.shared?.device else { return }
+        do {
+            let colors = filamentColors
+            let session = PaintSession(kind, on: model, engine: engine, id: try await engine.openPainting(kind, of: id, in: project), device: device, filaments: colors)
+            session.failed = { [weak self] in self?.report($0) }
+            selected = id
+            measured = nil
+            painting = session
+            await session.show()
+        } catch {
+            report(error)
+        }
+    }
+
+    /// - Parameter keeps: false leaves the model as it was.
+    func finishPainting(keeps: Bool) async {
+        guard let session = painting else { return }
+        await session.finish()
+        painting = nil
+        await perform { [self] in
+            let before = items
+            var failed: (any Error)?
+            if keeps {
+                do {
+                    if try await engine.applyPainting(session.id) {
+                        revision += 1
+                        try await keep(session.model.id)
+                        history.record(before)
+                        try await reloadModels()
+                    }
+                } catch { failed = error }
+            }
+            await engine.closePainting(session.id)
+            if let failed { throw failed }
+        }
+    }
+
+    /// Painted supports are only printed with this setting.
+    var supportsAreOff: Bool { settings.presets[.process]?.values["enable_support"]?.texts.first == "0" }
+    func turnSupportsOn() async { await settings.change(settings.field("enable_support", in: .process), to: "1") }
+
+    /// sRGB, for each slot.
+    private var filamentColors: [SIMD4<UInt8>] {
+        settings.filaments.enumerated().map { slot, filament in
+            let text = filament.values["default_filament_colour"]?.texts.first ?? ""
+            return SIMD4(hex: text) ?? PaintSession.spare[slot % PaintSession.spare.count]
+        }
+    }
+
     // MARK: Undo
 
-    private var items: [Item] { models.map { Item(key: $0.key, placement: $0.object.placement) } }
+    private var items: [Item] { models.compactMap { model in sources[model.key].map { Item(key: model.key, source: $0, placement: model.object.placement) } } }
 
     var canUndo: Bool { history.canUndo && restorings == 0 && !isOpening }
     var canRedo: Bool { history.canRedo && restorings == 0 && !isOpening }
@@ -741,8 +803,9 @@ final class Workspace {
         await perform { [self] in
             guard let target = step(&history, items) else { return }
             do {
-                for model in models where !target.contains(where: { $0.key == model.key }) { try await engine.removeObject(model.id, from: project) }
-                try await bringBack(target.map(\.key).filter { key in !models.contains { $0.key == key } })
+                let staying = models.filter { model in target.contains { $0.key == model.key && $0.source == sources[model.key] } }
+                for model in models where !staying.contains(where: { $0.key == model.key }) { try await engine.removeObject(model.id, from: project) }
+                try await bringBack(target.filter { item in !staying.contains { $0.key == item.key } })
                 for object in try await engine.objects(in: project) {
                     if let item = target.first(where: { $0.key == keys[object.id] }), item.placement != object.placement {
                         try await engine.placeObject(object.id, at: item.placement, in: project)
@@ -759,20 +822,22 @@ final class Workspace {
     }
 
     /// Loads removed models again from our copies. A file brings all its objects, so the ones not wanted go again.
-    private func bringBack(_ missing: [Int]) async throws {
-        for (file, keys) in Dictionary(grouping: missing.filter { sources[$0] != nil }, by: { sources[$0]!.file }) {
+    private func bringBack(_ missing: [Item]) async throws {
+        for (file, items) in Dictionary(grouping: missing, by: \.source.file) {
             // No step brings back two copies of the same object.
-            try await load(file, keys)
+            for item in items { sources[item.key] = item.source }
+            try await load(file, Dictionary(uniqueKeysWithValues: items.map { ($0.key, $0.source) }))
         }
     }
 
-    /// Adds a file and keeps only the objects with these keys.
-    private func load(_ file: URL, _ wanted: [Int]) async throws {
+    /// Adds a file and keeps only the objects that are wanted, by their keys.
+    private func load(_ file: URL, _ wanted: [Int: Source]) async throws {
         let known = Set(try await engine.objects(in: project).map(\.id))
         try await engine.addFile(file, to: project)
         for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
-            if let key = wanted.first(where: { sources[$0]?.index == index }) {
+            if let (key, source) = wanted.first(where: { $0.value.index == index }) {
                 keys[object.id] = key
+                if !source.content.isEmpty { try await engine.takeOver(source.content, for: object.id, in: project) }
             } else {
                 try await engine.removeObject(object.id, from: project)
             }
@@ -781,11 +846,23 @@ final class Workspace {
 
     /// Deletes the files of models that no step needs any more.
     private func forgetUnused() {
-        let used = Set(models.map(\.key)).union(history.states.joined().map(\.key))
-        let files = Set(sources.values.map(\.file))
+        let items = history.states.joined(), used = Set(models.map(\.key)).union(items.map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
-        for file in files.subtracting(sources.values.map(\.file)) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file))
+        for file in files.subtracting(needed) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        files = needed
+    }
+
+    /// Keeps a model as it is now in a file of ours, after it was painted or changed in another way than placing it. Undo and the
+    /// next launch bring it back from there.
+    private func keep(_ id: ObjectID) async throws {
+        guard let key = keys[id], let index = try await engine.objects(in: project).firstIndex(where: { $0.id == id }) else { return }
+        let folder = (plateStore?.modelsFolder ?? Self.temporaryModels).appending(path: UUID().uuidString), file = folder.appending(path: "changed.3mf")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await engine.exportProject(project, to: file)
+        files.insert(file)
+        sources[key] = Source(file: file, index: index, content: [.settings, .painting, .places])
     }
 
     // MARK: Placement

@@ -121,6 +121,64 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Painting
+
+    private func paint(_ w: Workspace, _ kind: PaintKind, at ray: Ray, keeps: Bool = true) async throws {
+        await w.startPainting(kind, on: try #require(w.selected ?? w.models.first?.id))
+        let session = try #require(w.painting)
+        #expect(w.isBusy, "everything else waits")
+        session.tool = .fill
+        #expect(!session.touch(Ray(origin: [5, 5, 100], direction: [0, 0, -1]), isNew: true), "beside the model the finger turns the view")
+        #expect(session.touch(ray, isNew: true))
+        await session.finish()
+        #expect(!session.surfaces.isEmpty && session.surfaces.allSatisfy { $0.color != nil && $0.isOnSurface })
+        await w.finishPainting(keeps: keeps)
+        #expect(w.painting == nil && !w.isBusy && w.failure == nil)
+    }
+
+    private let fromAbove = Ray(origin: [128, 128, 100], direction: [0, 0, -1])
+
+    @Test func paintIsKeptByUndoCopiesAndTheNextLaunch() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        func painted() -> [Set<PaintKind>] { w.models.map(\.object.painted) }
+
+        try await paint(w, .seam, at: fromAbove, keeps: false)
+        #expect(painted() == [[]])
+        try await paint(w, .seam, at: fromAbove)
+        #expect(painted() == [[.seam]])
+        w.slice()
+        await w.finishSlicing()
+        try await paint(w, .supports, at: fromAbove)
+        #expect(painted() == [[.seam, .supports]] && w.isOutdated)
+
+        await w.undo()
+        #expect(painted() == [[.seam]])
+        await w.undo()
+        #expect(painted() == [[]])
+        for _ in 0..<2 { await w.redo() }
+        #expect(painted() == [[.seam, .supports]])
+
+        await w.duplicate(w.models[0].id)
+        #expect(painted() == [[.seam, .supports], [.seam, .supports]])
+        var p = w.models[0].object.placement
+        p.position = [60, 70, 0]
+        w.place(w.models[0].id, at: p)
+        await w.finishPlacing()
+        await w.remove(w.models[0].id)
+        await w.undo()
+        #expect(painted() == [[.seam, .supports], [.seam, .supports]])
+        #expect(simd_distance(w.models[0].object.placement.position, [60, 70, 0]) < 0.01)
+        let all = state(w)
+
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.models.map(\.object.painted) == [[.seam, .supports], [.seam, .supports]] && state(next) == all)
+        #expect(w.failure == nil && next.failure == nil)
+    }
+
     // MARK: Between launches
 
     private func plateStore() -> PlateStore { PlateStore(folder: .temporaryDirectory.appending(path: "PlateStore-\(UUID().uuidString)")) }

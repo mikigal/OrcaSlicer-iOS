@@ -18,8 +18,11 @@ struct PlateStore {
         var position: SIMD3<Double>
         var rotation: SIMD3<Double>
         var scale: SIMD3<Double>
+        /// A raw value of FileContent: what else comes from the file. Missing in the first versions.
+        var content: UInt32?
 
-        init(file: String, index: Int, placement: ObjectPlacement) {
+        init(file: String, index: Int, placement: ObjectPlacement, content: FileContent = []) {
+            self.content = content.rawValue
             self.file = file
             self.index = index
             (position, rotation, scale) = (placement.position, placement.rotation, placement.scale)

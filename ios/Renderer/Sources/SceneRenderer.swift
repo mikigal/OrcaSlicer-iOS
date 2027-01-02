@@ -10,6 +10,8 @@ public struct PlacedMesh: Sendable {
     public var isSelected: Bool
     /// Red, green, blue and alpha, sRGB. nil is the colour of the app.
     public var color: SIMD4<UInt8>?
+    /// Lies exactly on another mesh and has to be seen.
+    public var isOnSurface = false
 
     public init(_ geometry: MeshGeometry, transform: simd_float4x4 = matrix_identity_float4x4, isSelected: Bool = false) {
         self.geometry = geometry
@@ -135,9 +137,12 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
         if !content.meshes.isEmpty {
             encoder.setRenderPipelineState(mesh)
             for mesh in content.meshes {
+                // Nearer is more here.
+                encoder.setDepthBias(mesh.isOnSurface ? 64 : 0, slopeScale: mesh.isOnSurface ? 1 : 0, clamp: 0)
                 let own = mesh.color.map { SIMD4(Float16(Self.decode($0.x)), Float16(Self.decode($0.y)), Float16(Self.decode($0.z)), 1) }
                 draw(mesh, own ?? (mesh.isSelected ? [1.0, 0.45, 0.08, 1] : [0.10, 0.62, 0.52, 1]), encoder)
             }
+            encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
         }
         if let scene = content.toolpaths, case let layers = (content.layers ?? 0..<scene.layerCount).clamped(to: 0..<scene.layerCount), !layers.isEmpty {
             encoder.setRenderPipelineState(toolpaths)

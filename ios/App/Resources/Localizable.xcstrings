@@ -610,12 +610,32 @@
         }
       }
     },
+    "Ball" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kula"
+          }
+        }
+      }
+    },
     "Bed" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stół"
+          }
+        }
+      }
+    },
+    "Block" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokuj"
           }
         }
       }
@@ -646,6 +666,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Brim"
+          }
+        }
+      }
+    },
+    "Brush" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pędzel"
           }
         }
       }
@@ -736,6 +766,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wybierz"
+          }
+        }
+      }
+    },
+    "Circle" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koło"
           }
         }
       }
@@ -934,6 +974,16 @@
         }
       }
     },
+    "Edge Angle" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kąt krawędzi"
+          }
+        }
+      }
+    },
     "Edit" : {
       "localizations" : {
         "pl" : {
@@ -968,6 +1018,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pusta"
+          }
+        }
+      }
+    },
+    "Erase" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wymaż"
           }
         }
       }
@@ -1046,6 +1106,26 @@
         }
       }
     },
+    "Filament %@" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filament %@"
+          }
+        }
+      }
+    },
+    "Filaments" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filamenty"
+          }
+        }
+      }
+    },
     "File" : {
       "localizations" : {
         "pl" : {
@@ -1062,6 +1142,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plik dla drukarki (3MF)"
+          }
+        }
+      }
+    },
+    "Fill" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wypełnij"
           }
         }
       }
@@ -1108,6 +1198,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Z drukarki lub procesu: %@"
+          }
+        }
+      }
+    },
+    "Fuzzy Skin" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chropowata powierzchnia"
           }
         }
       }
@@ -1783,6 +1883,16 @@
         }
       }
     },
+    "Only on Overhangs" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko na nawisach"
+          }
+        }
+      }
+    },
     "Only Send the File" : {
       "localizations" : {
         "pl" : {
@@ -1929,6 +2039,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nadpisz: %@"
+          }
+        }
+      }
+    },
+    "Paint" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maluj"
           }
         }
       }
@@ -2134,6 +2254,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuń"
+          }
+        }
+      }
+    },
+    "Remove All Paint" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń całe malowanie"
           }
         }
       }
@@ -2444,6 +2574,16 @@
         }
       }
     },
+    "Rough" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chropowato"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "pl" : {
@@ -2656,6 +2796,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skaluj"
+          }
+        }
+      }
+    },
+    "Seam" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szew"
           }
         }
       }
@@ -2888,6 +3038,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Proste"
+          }
+        }
+      }
+    },
+    "Size" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmiar"
           }
         }
       }
@@ -3128,6 +3288,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przejście podpór"
+          }
+        }
+      }
+    },
+    "Supports" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podpory"
+          }
+        }
+      }
+    },
+    "Supports are turned off, so nothing is printed from this." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podpory są wyłączone, więc nic z tego nie zostanie wydrukowane."
           }
         }
       }
@@ -3454,6 +3634,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaufaj tej drukarce"
+          }
+        }
+      }
+    },
+    "Turn On" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz"
           }
         }
       }

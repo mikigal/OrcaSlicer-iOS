@@ -124,6 +124,8 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
         public let normal: SIMD3<Float>
         /// The nearest corner of the triangle that was met.
         public let corner: SIMD3<Float>
+        /// Its number in the mesh.
+        public let triangle: Int
     }
 
     public func surface(_ ray: Ray, _ transform: simd_float4x4) -> Surface? {
@@ -162,7 +164,7 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
         let normal = simd_normalize(simd_cross(corners[1] - corners[0], corners[2] - corners[0]))
         // Not every file has its corners in the right order. What is seen is the outside.
         return Surface(distance: nearest, normal: simd_dot(normal, ray.direction) > 0 ? -normal : normal,
-                       corner: corners.min { simd_distance($0, point) < simd_distance($1, point) }!)
+                       corner: corners.min { simd_distance($0, point) < simd_distance($1, point) }!, triangle: triangle / 3)
     }
 }
 

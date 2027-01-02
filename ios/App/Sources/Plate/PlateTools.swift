@@ -69,6 +69,14 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.orient)
             Button(workspace.models.count > 1 ? "Arrange All Models" : "Arrange Model", systemImage: "square.grid.2x2") { run(.arrange) }
                 .accessibilityIdentifier(AccessibilityID.Plate.arrange)
+            if let model = workspace.models.first(where: { $0.id == workspace.selected }) ?? (workspace.models.count == 1 ? workspace.models[0] : nil) {
+                Menu("Paint", systemImage: "paintbrush") {
+                    ForEach(PaintKind.allCases.filter { $0 != .filaments || workspace.selection.filaments.count > 1 }, id: \.self) { kind in
+                        Button(kind.title) { Task { await workspace.startPainting(kind, on: model.id) } }
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityID.Paint.menu)
+            }
             ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { workspace.measured = [] }
                 .accessibilityIdentifier(AccessibilityID.Plate.measure)

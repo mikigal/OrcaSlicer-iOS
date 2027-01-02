@@ -29,15 +29,6 @@
 				<string>35F9.1</string>
 			</array>
 		</dict>
-		<!-- statfs in the engine's libraries, before files are written. -->
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<string>E174.1</string>
-			</array>
-		</dict>
 		<!-- The selected presets and the app's own choices. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>

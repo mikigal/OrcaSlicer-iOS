@@ -108,6 +108,19 @@ nonisolated enum AccessibilityID {
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 
+    enum Paint {
+        static let menu = "paint.menu"
+        static let cancel = "paint.cancel"
+        static let done = "paint.done"
+        static let value = "paint.value"
+        static let tool = "paint.tool"
+        static let size = "paint.size"
+        static let clear = "paint.clear"
+        static let overhangs = "paint.overhangs"
+        static let turnOn = "paint.turnOn"
+        static func filament(_ value: Int) -> String { "paint.filament.\(value)" }
+    }
+
     enum SavePreset {
         static let name = "savePreset.name"
         static let problem = "savePreset.problem"
