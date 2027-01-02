@@ -49,6 +49,11 @@ struct SettingsTests {
     @Test func everyPageCanBeShown() async throws {
         // On a busy Mac the test can be faster than the app.
         for _ in 0..<1000 where UIApplication.shared.connectedScenes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try showEveryPage()
+    }
+
+    /// Without a pause in which another test could open a window of its own and take the keyboard.
+    private func showEveryPage() throws {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.makeKeyAndVisible()
@@ -59,7 +64,7 @@ struct SettingsTests {
                     SettingsPageScreen(page: page, kind: section.preset, model: model, mode: .constant(.develop))
                 })
                 window.layoutIfNeeded()
-                try await Task.sleep(for: .milliseconds(100))
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
                 let list = try #require(window.firstSubview(UICollectionView.self), "\(page.id)")
                 let content = SettingsPageScreen.content(page, section.preset, model, .develop)
                 #expect(list.numberOfSections == content.groups.count + (content.hidden > 0 ? 1 : 0), "\(page.id)")

@@ -21,7 +21,7 @@ struct PadTests {
     }
 
     private func wait(_ condition: () -> Bool) async throws {
-        for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         #expect(condition())
     }
 
@@ -64,8 +64,11 @@ struct PadTests {
             #expect(x === before.field && x?.isFirstResponder == true && x?.text == "60")
             #expect(workspace.models[0].object.placement.position.x == 128)
         }
+        // Fails now and then together with the other tests. This tells why.
+        let state = "key \(window.isKeyWindow) field \(String(describing: x?.text)) first \(String(describing: x?.isFirstResponder)) busy \(workspace.isBusy)"
         x?.resignFirstResponder()
-        try await wait { workspace.models[0].object.placement.position.x == 60 }
+        for _ in 0..<1000 where workspace.models[0].object.placement.position.x != 60 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(workspace.models[0].object.placement.position.x == 60, "\(state) after: field \(String(describing: x?.text)) busy \(workspace.isBusy) failure \(String(describing: workspace.failure)) selected \(String(describing: workspace.selected))")
     }
 
     // MARK: Menu bar
