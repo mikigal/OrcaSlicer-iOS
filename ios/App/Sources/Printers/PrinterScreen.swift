@@ -15,6 +15,7 @@ struct PrinterScreen: View {
     @State private var camera: (any PrinterCamera)?
     @State private var isLarge = false
     @State private var isAllowing = false
+    @State private var isAllowingControl = false
     @State private var isStopping = false
     @State private var isRemoving = false
     @State private var isEditing = false
@@ -31,7 +32,7 @@ struct PrinterScreen: View {
                     if store.showsPicture { picture }
                     status(printer, state)
                     if !store.showsPicture { picture }
-                    if state.controls.isEmpty { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state) }
+                    if state.controls.isEmpty || !store.canControl(printer) { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state) }
                     if !state.trays.isEmpty { spools(state) }
                 } else if !printer.abilities.contains(.status) {
                     Text("This printer can receive files. What it is doing is shown on its own page.")
@@ -69,6 +70,11 @@ struct PrinterScreen: View {
         Section {
             Toggle("Start Prints from This App", isOn: Binding(get: { store.allowsPrints }, set: { if $0 { isAllowing = true } else { store.allowsPrints = false } }))
                 .accessibilityIdentifier(AccessibilityID.Printers.allowPrints)
+            Toggle("Heat and Move from This App", isOn: Binding(get: { store.allowsControl }, set: { if $0 { isAllowingControl = true } else { store.allowsControl = false } }))
+                .accessibilityIdentifier(AccessibilityID.Printers.allowControl)
+                .confirmationDialog("Only while you stand at the printer: keep your hands out of it, check that nothing is in the way, and be ready to turn it off.", isPresented: $isAllowingControl, titleVisibility: .visible) {
+                    Button("Allow") { store.allowsControl = true }
+                }
         } footer: {
             Text("This is new and has hardly met real printers. Stay at the printer when you try it.").foregroundStyle(Color.subdued)
         }

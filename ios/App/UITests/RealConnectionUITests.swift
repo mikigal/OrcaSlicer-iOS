@@ -56,6 +56,43 @@ final class RealConnectionUITests: AppUITestCase {
         capture("real-sent")
     }
 
+    /// What a person has not allowed is not offered. Then the orders go to the pretended printer, and its answer is on the screen.
+    func testControllingByHand() throws {
+        let printer = try printer()
+        launch(screen: "printers", "-printers", "real", "-printer-files-port", printer.filesPort)
+        add("bambu-lan", [(AccessibilityID.Printers.address, "127.0.0.1:\(printer.port)"), (AccessibilityID.Printers.secret, printer.code), (AccessibilityID.Printers.serial, printer.serial + "\n")])
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 20))
+        app.alerts.buttons["Trust This Printer"].firstMatch.tap()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'printers.printer.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let status = element(AccessibilityID.Printers.status)
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Ready", timeout: 30), status.exists ? status.label : "no state")
+        let light = element(AccessibilityID.Control.light), allow = element(AccessibilityID.Printers.allowControl)
+        XCTAssertFalse(light.exists)
+        for _ in 0..<5 where !allow.exists || !allow.isHittable { app.swipeUp() }
+        allow.switches.firstMatch.tap()
+        app.buttons["Allow"].firstMatch.tap()
+        for _ in 0..<5 where !light.exists || !light.isHittable { app.swipeDown() }
+        capture("real-controls")
+        let before = light.switches.firstMatch.value as? String
+        light.switches.firstMatch.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: light.switches.firstMatch)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 10), .completed)
+        let bed = element(AccessibilityID.Control.heater("bed"))
+        for _ in 0..<5 where !bed.isHittable { app.swipeUp() }
+        bed.tap()
+        capture("real-bed")
+        element(AccessibilityID.Control.target).tap()
+        element(AccessibilityID.Control.target).typeText("35\n")
+        element(AccessibilityID.Control.set).tap()
+        sleep(2)
+        XCTAssertFalse(element(AccessibilityID.Control.problem).exists)
+        element(AccessibilityID.Control.done).tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '/ 35 °C'")).firstMatch.waitForExistence(timeout: 10))
+        capture("real-controls-after")
+    }
+
     /// Both announce themselves on this Mac, as real ones do in a network.
     func testFindingPrinters() throws {
         let printer = try printer()

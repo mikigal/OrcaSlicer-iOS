@@ -61,10 +61,14 @@ extension PrinterState {
     /// A print that is going on, whatever its phase.
     var hasPrint: Bool {
         switch activity {
-        case .preparing, .printing, .paused: true
+        case .preparing: !isChangingFilament
+        case .printing, .paused: true
         default: false
         }
     }
+
+    /// Without a print. The printer may wait for somebody at its screen.
+    var isChangingFilament: Bool { activity == .preparing("Changing filament") && job == nil }
 
     /// "42%, 6 min left"
     var progressText: String? {

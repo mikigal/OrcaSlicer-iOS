@@ -251,6 +251,7 @@ struct PrintSheet: View {
         guard printer.abilities.contains(.status) else { return nil }
         guard let state else { return String(localized: "Waiting for the printer.") }
         guard state.isFree else {
+            if state.isChangingFilament { return "The printer is changing its filament. Wait until this is done, or look at its screen if it needs help.".fromPrinter }
             switch state.activity {
             case .connecting: return String(localized: "Connecting to the printer.")
             case .offline(let reason): return reason.fromPrinter

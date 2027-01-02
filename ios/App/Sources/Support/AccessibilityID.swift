@@ -208,6 +208,7 @@ nonisolated enum AccessibilityID {
         static let add = "printers.add"
         static let sync = "printers.sync"
         static let allowPrints = "printers.allowPrints"
+        static let allowControl = "printers.allowControl"
         static let addFirst = "printers.addFirst"
         static let detail = "printers.detail"
         static let picture = "printers.picture"

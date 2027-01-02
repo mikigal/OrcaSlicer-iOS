@@ -101,6 +101,9 @@ final class PrinterStore {
     /// So a person has to allow it first, at the printer. Only for the client that has met a real printer.
     func canStartPrints(on printer: Printer) -> Bool { isSimulated || allowsPrints && printer.link == .bambuLAN }
     var allowsPrints = false { didSet { defaults?.set(allowsPrints, forKey: Self.allowsKey) } }
+    /// The same for heating and moving by hand. What nobody has allowed is not offered.
+    func canControl(_ printer: Printer) -> Bool { isSimulated || allowsControl && printer.link == .bambuLAN }
+    var allowsControl = false { didSet { defaults?.set(allowsControl, forKey: Self.controlKey) } }
     /// The printer that another screen wants to see.
     var wanted: UUID?
 
@@ -125,6 +128,7 @@ final class PrinterStore {
     private static let changesKey = "networkPrinterChanges"
     private static let syncKey = "syncsPrinters"
     private static let allowsKey = "startsPrints"
+    private static let controlKey = "controlsPrinters"
 
     /// - Parameter defaults: where the list is kept; nil forgets it.
     init(service: any PrinterService, links: [PrinterLink] = PrinterLink.allCases, defaults: UserDefaults?, keychain: Keychain = Keychain(), cloud: (any PrinterCloud)? = nil, isSimulated: Bool) {
@@ -137,6 +141,7 @@ final class PrinterStore {
         self.isSimulated = isSimulated
         showsPicture = defaults?.bool(forKey: Self.pictureKey) ?? false
         allowsPrints = defaults?.bool(forKey: Self.allowsKey) ?? false
+        allowsControl = defaults?.bool(forKey: Self.controlKey) ?? false
         if let data = defaults?.data(forKey: Self.key) { printers = (try? JSONDecoder().decode([Printer].self, from: data)) ?? [] }
         if let data = defaults?.data(forKey: Self.changesKey) { changes = (try? JSONDecoder().decode([UUID: Date].self, from: data)) ?? [:] }
         sync()
@@ -261,7 +266,10 @@ final class PrinterStore {
         }
     }
 
-    func perform(_ command: PrinterCommand, on printer: Printer) async throws(PrinterError) { try await connection(printer).perform(command) }
+    func perform(_ command: PrinterCommand, on printer: Printer) async throws(PrinterError) {
+        guard canControl(printer) else { throw PrinterError(.notAllowed, "This printer cannot do that.") }
+        try await connection(printer).perform(command)
+    }
     func pause(_ printer: Printer) async throws(PrinterError) { try await connection(printer).pause() }
     func resume(_ printer: Printer) async throws(PrinterError) { try await connection(printer).resume() }
     func stop(_ printer: Printer) async throws(PrinterError) { try await connection(printer).stop() }

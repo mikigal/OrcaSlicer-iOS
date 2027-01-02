@@ -91,6 +91,28 @@ struct PrinterStoreTests {
         #expect(real.canStartPrints(on: bambu()) && !real.canStartPrints(on: Printer(name: "Test", link: .moonraker, address: "a")))
     }
 
+    @Test func aChangeOfFilamentIsNoPrint() {
+        var state = PrinterState(.preparing("Changing filament"))
+        #expect(state.isChangingFilament && !state.hasPrint && !state.isFree)
+        state.job = "cube"
+        #expect(!state.isChangingFilament && state.hasPrint)
+        #expect(PrinterState(.preparing("Heating the nozzle")).hasPrint)
+    }
+
+    /// Nobody has moved a real one from this app yet. Starting prints is another permission.
+    @Test func nothingMovesBeforeAPersonAllowsIt() async throws {
+        let real = PrinterStore(service: MockPrinterService(step: .milliseconds(1)), defaults: nil, keychain: keychain, isSimulated: false)
+        let printer = bambu()
+        try real.add(printer, code)
+        defer { real.remove(printer.id) }
+        real.allowsPrints = true
+        #expect(!real.canControl(printer))
+        await #expect(throws: PrinterError.self) { try await real.perform(.light(true), on: printer) }
+        real.allowsControl = true
+        #expect(real.canControl(printer))
+        try await real.perform(.light(true), on: printer)
+    }
+
     /// Sending to an UltiMaker is starting a print.
     @Test func printersThatPrintEveryFileGetNone() async throws {
         let store = PrinterStore(service: MockPrinterService(step: .milliseconds(1)), defaults: nil, keychain: keychain, isSimulated: false)
