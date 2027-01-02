@@ -380,8 +380,9 @@ private extension SurfacePlace {
     func matrix(distance: Double) throws(EngineError) -> simd_double4x4 {
         let numbers = (0..<3).flatMap { [point[$0], normal[$0]] } + [angle, self.distance]
         guard numbers.allSatisfy({ $0.isFinite }), length(normal) > 1e-9 else { throw EngineError(.invalidArgument, "This is not a place on a surface.") }
-        let normal = normalize(normal), (right, up) = Self.axes(normal), turn = angle * .pi / 180, origin = point + normal * distance
-        return simd_double4x4(SIMD4(right * cos(turn) + up * sin(turn), 0), SIMD4(up * cos(turn) - right * sin(turn), 0), SIMD4(normal, 0), SIMD4(origin, 1))
+        // Another name than the property's: Xcode 26 takes the one in the closure above for this one.
+        let out = normalize(normal), (right, up) = Self.axes(out), turn = angle * .pi / 180, origin = point + out * distance
+        return simd_double4x4(SIMD4(right * cos(turn) + up * sin(turn), 0), SIMD4(up * cos(turn) - right * sin(turn), 0), SIMD4(out, 0), SIMD4(origin, 1))
     }
 }
 
