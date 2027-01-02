@@ -123,7 +123,7 @@ struct PrintSheet: View {
 
     @ViewBuilder private var problems: some View {
         if case .failed(let error) = store.sending {
-            Section { Label(error.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityIdentifier(AccessibilityID.Print.failure) }
+            Section { Label(error.message.fromPrinter, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityIdentifier(AccessibilityID.Print.failure) }
         }
         ForEach(warnings, id: \.self) { text in
             Section { Label(text, systemImage: "exclamationmark.triangle").accessibilityIdentifier(AccessibilityID.Print.warning) }

@@ -139,13 +139,14 @@ final class RealConnectionUITests: AppUITestCase {
         send.tap()
     }
 
-    func testAWrongCode() throws {
+    func testAWrongCodeInPolish() throws {
         let printer = try printer()
-        launch(screen: "printers", "-printers", "real", "-printer-files-port", printer.filesPort)
+        launch(screen: "printers", language: .polish, "-printers", "real", "-printer-files-port", printer.filesPort)
         add("bambu-lan", [(AccessibilityID.Printers.address, "127.0.0.1:\(printer.port)"), (AccessibilityID.Printers.secret, "99999999"), (AccessibilityID.Printers.serial, printer.serial + "\n")])
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 20))
-        app.alerts.buttons["Trust This Printer"].firstMatch.tap()
+        app.alerts.buttons["Zaufaj tej drukarce"].firstMatch.tap()
         assertVisible(AccessibilityID.Printers.problem, timeout: 20)
+        XCTAssertEqual(element(AccessibilityID.Printers.problem).label, "Kod dostępu jest zły. Drukarka pokazuje go w ustawieniach sieci.")
         capture("real-wrong-code")
     }
 }

@@ -9,8 +9,12 @@ translations-report.md  coverage: which texts have no translation
 
 The languages are those of ios/App/Resources/Localizable.xcstrings. Their catalogs are in localization/i18n. A file
 ios/scripts/app/supplement/<language>.json, written by hand, adds what a catalog lacks and corrects mistakes.
+
+What the clients for printers say is in supplement/printers.<language>.json, where "%@" is any text. The error codes of Bambu
+Lab's printers have translations in resources/hms.
 """
 import argparse
+import collections
 import json
 import re
 import sys
@@ -142,6 +146,52 @@ def rule_texts():
     return [t for t in texts if t and not re.search(r"%(\d+%|[-+.\d]*l*[a-z])", t)]
 
 
+# --- What printers say ------------------------------------------------------------------------------------------------
+
+PRINTERS = ROOT / "ios/Printers"
+# Not for people: names, and errors that the clients recognise or only pass on.
+NOT_SHOWN = re.compile(r"Any-Latin|Bambu Lab (A1|X1)|Metadata/|PASS |Connection was reset|Could(n't| not) |Error reading file|HTTP (1:|body)|"
+                       r"Http(:| ?::)|Digest |Basic |Timeout was|Wrong password|Unknown error$|SN is different|Elegoo Centauri|Print host$|RepRapFirmware on")
+
+
+def printer_errors(language):
+    """English -> translation of upstream's texts for error codes, like ios/scripts/core/printer_errors.py reads them."""
+    found = collections.defaultdict(collections.Counter)
+    for path in sorted((ROOT / "resources/hms").glob("hms_en_*.json")):
+        other = path.with_name(path.name.replace("_en_", f"_{language}_"))
+        if other.exists():
+            english, translated = ({e["ecode"].upper(): " ".join(e["intro"].split()) for e in json.loads(p.read_text(encoding="utf-8"))["data"]["device_error"][l]}
+                                   for p, l in ((path, "en"), (other, language)))
+            for code, text in english.items():
+                if text and translated.get(code):
+                    found[text][translated[code]] += 1
+    return {text: min(all, key=lambda t: (-all[t], t)) for text, all in found.items()}
+
+
+def printer_sentences():
+    """What the clients can say: whole sentences from Swift, and pieces of them from C++."""
+    whole, pieces = {}, {}
+    for path in sorted(PRINTERS.glob("Bambu/*.swift")) + sorted(PRINTERS.glob("Hosts/Swift/*.swift")):
+        for text in re.findall(r'"((?:[^"\\\n]|\\[^(]|\\\((?:[^()]|\([^()]*\))*\))*)"', path.read_text(encoding="utf-8")):
+            whole[re.sub(r"\\\((?:[^()]|\([^()]*\))*\)", "%@", text).replace('\\"', '"')] = None
+    for path in sorted(PRINTERS.glob("Hosts/src/*.cpp")) + sorted(PRINTERS.glob("Hosts/src/*.mm")):
+        for m in re.finditer(STRING, path.read_text(encoding="utf-8")):
+            pieces[literal(m.group(0))] = None
+    # Only compared with what a printer says.
+    compared = {"no free space", "not enough space", "not enough free space", "storage is full", "disk is full", "card is full", "currently in use",
+                "currently being printed", "the next letter is a small one", "waiting for approval", "ocal network prohibited"}
+    shown = lambda texts, pattern: [t for t in texts if re.match(pattern, t) and not NOT_SHOWN.match(t) and t not in compared]
+    return shown(whole, r"[A-Z][A-Za-z]+ [a-z].*"), shown(pieces, r" ?[A-Za-z][A-Za-z]* [a-z]+ [A-Za-z]")
+
+
+def printer_texts(language):
+    path = SUPPLEMENT / f"printers.{language}.json"
+    table = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    whole, pieces = printer_sentences()
+    missing = [t for t in whole if re.sub(r"%@( %@)+", "%@", t) not in table] + [t for t in pieces if not any(t.strip() in known for known in table)]
+    return {**printer_errors(language), **table}, {"name": "Printers", "needed": len(whole) + len(pieces), "missing": missing, "same": []}
+
+
 def languages():
     catalog = json.loads(APP_TEXTS.read_text(encoding="utf-8"))
     used = {code for entry in catalog["strings"].values() for code in entry.get("localizations", {})}
@@ -176,7 +226,13 @@ def translate(language, groups, contexts):
 def build(layout):
     groups = {"Settings": settings_texts(layout, json.loads(DEFINITIONS.read_text(encoding="utf-8"))), "Messages": engine_messages(), "Rules": rule_texts()}
     contexts = settings_contexts()
-    return {language: translate(language, groups, contexts) for language in languages()}
+    result = {}
+    for language in languages():
+        table, report = translate(language, groups, contexts)
+        texts, group = printer_texts(language)
+        report["groups"].append(group)
+        result[language] = {**texts, **table}, report
+    return result
 
 
 def render(reports):

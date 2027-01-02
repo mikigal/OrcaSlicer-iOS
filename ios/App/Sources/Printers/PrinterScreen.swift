@@ -86,7 +86,7 @@ struct PrinterScreen: View {
     private func perform(_ action: @escaping () async throws(PrinterError) -> Void) {
         isWaiting = true
         Task {
-            do throws(PrinterError) { try await action() } catch { failure = error.message }
+            do throws(PrinterError) { try await action() } catch { failure = error.message.fromPrinter }
             isWaiting = false
         }
     }
@@ -109,7 +109,7 @@ struct PrinterScreen: View {
             ForEach(trays) { tray in
                 HStack {
                     FilamentSwatch(color: tray.color)
-                    Text(tray.label)
+                    Text(tray.label.fromPrinter)
                     Spacer()
                     Text(tray.material ?? String(localized: "Empty")).foregroundStyle(Color.subdued)
                 }

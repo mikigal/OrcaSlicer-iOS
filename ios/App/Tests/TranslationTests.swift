@@ -1,4 +1,5 @@
 import Foundation
+import SlicerPrinters
 import SlicerEngine
 import Testing
 @testable import SlicerApp
@@ -110,6 +111,28 @@ struct EngineTextsTests {
         #expect(polish["Setting Overrides"] == "Nadpisywanie ustawień")
         #expect(polish["Nobody translated this"] == "Nobody translated this")
         #expect(EngineTexts(language: "xx")["Layer height"] == "Layer height")
+    }
+
+    @Test(arguments: [
+        ("Heating the nozzle", "Nagrzewanie dyszy"),
+        ("192.168.1.5 does not accept the API key.", "192.168.1.5 nie przyjmuje klucza API."),
+        ("The certificate of a.local is not known. Compare its fingerprint with the one the printer shows.", "Certyfikat a.local nie jest znany. Porównaj jego odcisk z tym, który pokazuje drukarka."),
+        ("octopi.local refused the request (HTTP 415). It says: Could not upload file, invalid type.", "octopi.local odrzuca polecenie (HTTP 415). Odpowiedź: Could not upload file, invalid type."),
+        ("Nobody answers at a.local. If the printer has no safe connection, use the address without https://.", "Nikt nie odpowiada pod adresem a.local. Jeśli drukarka nie ma bezpiecznego połączenia, użyj adresu bez https://."),
+        ("The address is not valid: it cannot have the character \"?\".", "Adres jest nieprawidłowy: nie może mieć znaku „?”."),
+        ("server has no printer with the name B. It has: A, C.", "server nie ma drukarki o nazwie B. Ma: A, C."),
+        ("Something new.", "Something new."), ("", ""),
+    ]) func whatPrintersSayIsTranslated(english: String, expected: String) {
+        #expect(polish.filled(english) == expected)
+        #expect(EngineTexts(language: "en").filled(english) == english)
+    }
+
+    /// From upstream's own texts for error codes.
+    @Test func errorCodesHaveTranslations() throws {
+        let file = try #require(Bundle(for: BambuPrinterService.self).url(forResource: "Printers", withExtension: nil)?.appending(path: "bambu-errors.json"))
+        struct Texts: Decodable { let texts: [String: String] }
+        let texts = try JSONDecoder().decode(Texts.self, from: Data(contentsOf: file)).texts.values
+        #expect(texts.count > 1000 && texts.count { polish[$0] == $0 } < texts.count / 20)
     }
 
     /// All names of pages and settings: an upgrade may bring new ones.

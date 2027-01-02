@@ -54,11 +54,19 @@ class RealSources(unittest.TestCase):
         self.assertGreater(settings["needed"], 1500)
         self.assertLess(len(settings["missing"]), settings["needed"] * 0.05)
 
+    def test_everything_the_printer_clients_say(self):
+        report = self.result["pl"][1]["groups"][-1]
+        self.assertEqual(report["name"], "Printers")
+        # Add new sentences to supplement/printers.pl.json, or to NOT_SHOWN when no person sees them.
+        self.assertEqual(report["missing"], [])
+        self.assertGreater(report["needed"], 120)
+
     def test_only_what_the_app_can_show(self):
         needed = extract.settings_texts(self.layout, {"definitions": [], "plates": [], "printer": [], "filament": [], "process": []})
         self.assertIn("Setting Overrides", needed)
         for table, _ in self.result.values():
-            self.assertLess(len(table), 2500)
+            # About 1,300 of them are error codes of printers.
+            self.assertLess(len(table), 3500)
             self.assertNotIn("Slice all", table)
 
     def test_contexts_of_settings(self):

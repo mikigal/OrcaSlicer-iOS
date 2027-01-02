@@ -28,19 +28,19 @@ extension PrinterState {
         case .connecting: String(localized: "Connecting")
         case .offline: String(localized: "Offline")
         case .idle: String(localized: "Ready", comment: "A printer that can start a print")
-        case .preparing(let what): what
+        case .preparing(let what): what.fromPrinter
         case .printing: String(localized: "Printing")
         case .paused: String(localized: "Paused")
         case .finished: String(localized: "Finished")
-        case .failed(let why): why
+        case .failed(let why): why.fromPrinter
         }
     }
 
     /// Why it is offline or paused, when the printer says so.
     var reason: String? {
         switch activity {
-        case .offline(let reason): reason
-        case .paused(let reason): reason
+        case .offline(let reason): reason.fromPrinter
+        case .paused(let reason): reason?.fromPrinter
         default: nil
         }
     }

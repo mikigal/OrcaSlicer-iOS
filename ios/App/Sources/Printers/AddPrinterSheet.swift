@@ -90,7 +90,7 @@ private struct PrinterForm: View {
             }
             if let problem {
                 Section {
-                    Label(problem.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    Label(problem.message.fromPrinter, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                         .accessibilityIdentifier(AccessibilityID.Printers.problem)
                     // It may just be switched off.
                     if problem.kind == .unreachable { Button("Save Anyway") { save(draft) }.accessibilityIdentifier(AccessibilityID.Printers.saveAnyway) }
