@@ -126,6 +126,15 @@ if (NOT TARGET dep_ZLIB)
     add_custom_target(dep_ZLIB) # Boost's recipe names it as a dependency
 endif ()
 
+# Keeps private system calls out of Boost. Boost is built and installed again when the file changes.
+ExternalProject_Add_Step(dep_Boost user-config
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/boost_user.hpp
+        <SOURCE_DIR>/libs/config/include/boost/config/user.hpp
+    DEPENDS ${CMAKE_CURRENT_LIST_DIR}/boost_user.hpp
+    DEPENDEES patch
+    DEPENDERS configure
+)
+
 set(_all ${_recipes} GMP MPFR)
 list(TRANSFORM _all PREPEND dep_ OUTPUT_VARIABLE _targets)
 add_custom_target(deps DEPENDS ${_targets})
