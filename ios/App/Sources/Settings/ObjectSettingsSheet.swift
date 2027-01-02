@@ -218,6 +218,7 @@ private struct RangeSettings: View {
     let workspace: Workspace
     let session: Workspace.ObjectSettingsSession
     let range: LayerRange.ID
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var settings: SettingsModel?
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
@@ -266,9 +267,10 @@ private struct RangeSettings: View {
 
     private func height(_ title: LocalizedStringResource, _ value: Double, _ identifier: String, _ change: @escaping (Double) async -> String?) -> some View {
         // Not LabeledContent: for XCUITest and VoiceOver its field would fill the whole row.
-        HStack {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return layout {
             Text(title)
-            Spacer()
+            if !textSize.isAccessibilitySize { Spacer() }
             NumberField(title: String(localized: title), value: value, unit: "mm", digits: 2) { number in Task { problem = await change(number) } }
                 .accessibilityIdentifier(identifier)
         }

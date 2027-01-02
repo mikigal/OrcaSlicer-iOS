@@ -83,6 +83,7 @@ struct PartPanel: View {
     let workspace: Workspace
     let session: Workspace.PartSession
     @State private var tool = Tool.move
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var model: Workspace.Model? { workspace.models.first { $0.id == session.object } }
     private var part: ModelPart? { model?.object.parts.first { $0.id == session.part } }
@@ -119,7 +120,8 @@ struct PartPanel: View {
                 ForEach(Array(["X", "Y", "Z"].enumerated()), id: \.offset) { axis, name in field(name, axis) }
                 Text(tool == .rotate ? "°" : "mm").font(.subheadline).foregroundStyle(Color.subdued).fixedSize().accessibilityHidden(true)
             }
-            if tool == .move { Text("X, Y and Z are the middle of the part. Or drag it with a finger.").font(.footnote).fixedSize(horizontal: false, vertical: true) }
+            // Very large text needs the room for the picture.
+            if tool == .move, !textSize.isAccessibilitySize { Text("X, Y and Z are the middle of the part. Or drag it with a finger.").font(.footnote).fixedSize(horizontal: false, vertical: true) }
         }
         .tint(.actionText)
     }

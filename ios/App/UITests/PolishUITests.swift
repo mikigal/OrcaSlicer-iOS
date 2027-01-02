@@ -251,6 +251,51 @@ final class PolishUITests: AppUITestCase {
         }
     }
 
+    func testPlatesAndHeightRanges() {
+        for size in [TextSize.standard, .accessibility] {
+            let end = size == .standard ? "" : "-large-text"
+            launch(screen: "plate", textSize: size, language: .polish, "-open", "cube-20mm.stl")
+            waitForTheCube()
+            let menu = element(AccessibilityID.Beds.menu)
+            menu.tap()
+            app.buttons["Dodaj płytę"].firstMatch.tap()
+            XCTAssertTrue(menu.wait(for: \.label, toEqual: "Płyta: Płyta 2", timeout: 10))
+            menu.tap()
+            sleep(1)
+            capture("polish-beds-menu" + end)
+            let settings = app.buttons["Ustawienia płyty"].firstMatch
+            for _ in 0..<4 where !settings.exists || !settings.isHittable { app.swipeUp() }
+            settings.tap()
+            XCTAssertTrue(element(AccessibilityID.Beds.setting("print_sequence")).waitForExistence(timeout: 10))
+            capture("polish-beds-settings" + end)
+            element(AccessibilityID.Beds.settingsDone).tap()
+            menu.tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Płyta 1'")).firstMatch.tap()
+            XCTAssertTrue(menu.wait(for: \.label, toEqual: "Płyta: Płyta 1", timeout: 10))
+            element(AccessibilityID.Plate.tools).tap()
+            app.buttons["Dodaj do modelu"].firstMatch.tap()
+            app.buttons["Blokada podpór"].firstMatch.tap()
+            app.buttons["Kula"].firstMatch.tap()
+            XCTAssertTrue(element(AccessibilityID.Parts.done).waitForExistence(timeout: 10))
+            sleep(1)
+            capture("polish-part" + end)
+            element(AccessibilityID.Parts.done).tap()
+            XCTAssertTrue(element(AccessibilityID.Plate.tools).waitForExistence(timeout: 10))
+            element(AccessibilityID.Plate.tools).tap()
+            app.buttons[AccessibilityID.ObjectSettings.open].firstMatch.tap()
+            let add = element(AccessibilityID.ObjectSettings.addRange)
+            XCTAssertTrue(element(AccessibilityID.ObjectSettings.done).waitForExistence(timeout: 10))
+            for _ in 0..<6 where !add.exists || !add.isHittable { app.swipeUp() }
+            add.tap()
+            let range = element(AccessibilityID.ObjectSettings.range(0))
+            XCTAssertTrue(range.waitForExistence(timeout: 10))
+            capture("polish-ranges" + end)
+            range.tap()
+            XCTAssertTrue(element(AccessibilityID.ObjectSettings.to).waitForExistence(timeout: 10))
+            capture("polish-range" + end)
+        }
+    }
+
     func testAbout() {
         launch(screen: "settings", language: .polish)
         assertVisible(AccessibilityID.Settings.list)

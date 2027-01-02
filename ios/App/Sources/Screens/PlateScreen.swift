@@ -58,7 +58,13 @@ private struct PlateView: View {
         CanvasAndControls(isWide: isWide) {
             ZStack {
                 canvas.belowBars(isWide)
-                if workspace.models.isEmpty { empty }
+                if workspace.models.isEmpty {
+                    // Large text needs more room than there is, and must not push the other controls away.
+                    ViewThatFits(in: .vertical) {
+                        empty
+                        ScrollView { empty.padding(.vertical, 60) }
+                    }
+                }
                 if !workspace.hasTool {
                     if workspace.canUndo || workspace.canRedo { undoButtons }
                     if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
