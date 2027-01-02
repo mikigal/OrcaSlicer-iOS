@@ -14,6 +14,9 @@ struct SettingsSearchResults: View {
                 Section {
                     ForEach(group.hits) { hit in
                         SettingRow(definition: hit.definition, kind: group.kind, title: hit.title, isCode: hit.isCode, model: model)
+                        if let rule = model.rule(hit.definition.key, in: group.kind), !rule.isVisible {
+                            Text(rule.reason?.translated ?? String(localized: "This setting has no effect with the current values of other settings.")).font(.footnote).foregroundStyle(Color.subdued)
+                        }
                         if hit.definition.mode > mode {
                             Text("Shown on its page in the mode \(hit.definition.mode.title)").font(.footnote).foregroundStyle(Color.subdued)
                         }

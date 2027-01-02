@@ -103,6 +103,15 @@ nonisolated enum AccessibilityID {
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 
+    enum SavePreset {
+        static let name = "savePreset.name"
+        static let problem = "savePreset.problem"
+        static let save = "savePreset.save"
+        static let cancel = "savePreset.cancel"
+        /// `section` is process, filament or printer.
+        static func open(_ section: String) -> String { "savePreset.open.\(section)" }
+    }
+
     enum Printers {
         static let screen = "printers.screen"
         static let emptyState = "printers.emptyState"
@@ -165,6 +174,8 @@ nonisolated enum AccessibilityID {
         static let list = "settings.list"
         static let mode = "settings.mode"
         static let nothingInMode = "settings.nothingInMode"
+        static let hidden = "settings.hidden"
+        static let reason = "settings.help.reason"
         static let codeEditor = "settings.codeEditor"
         static let keyboardDone = "settings.keyboardDone"
         static let helpDone = "settings.help.done"

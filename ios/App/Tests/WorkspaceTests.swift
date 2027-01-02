@@ -280,6 +280,43 @@ struct WorkspaceTests {
         #expect(next.printers.map(\.id) == [x1c] && store.loadPrinters().map(\.id) == [x1c])
     }
 
+    // MARK: Own presets
+
+    @Test func changedSettingsBecomeAnOwnPreset() async throws {
+        let w = try await workspace(), standard = "0.20mm Standard @BBL X1C"
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "6")
+        #expect(try await w.checkPresetName(standard, for: .process, slot: 0).problem != nil)
+        await #expect(throws: EngineError.self) { try await w.savePreset(.process, slot: 0, as: standard, replacing: false) }
+        #expect(w.failure == nil && !w.isBusy, "the sheet shows the problem itself")
+        try await w.savePreset(.process, slot: 0, as: "Strong", replacing: false)
+        #expect(w.selection.process == "Strong" && w.settings.changeCount == 0)
+        #expect(w.settings.presets[.process]?.values["wall_loops"] == .text("6"))
+        #expect(w.presets[.process]?.first { $0.name == "Strong" }?.system == false)
+        #expect(w.printers.first?.selection.process == "Strong")
+
+        // Into the preset itself.
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        try await w.savePreset(.process, slot: 0, as: "Strong", replacing: false)
+        #expect(w.settings.changeCount == 0)
+        await w.select(.process, standard)
+        #expect(w.settings.presets[.process]?.values["wall_loops"] != .text("7"))
+
+        #expect(try await w.checkPresetName("Strong", for: .process, slot: 0).exists)
+        await w.select(.process, "Strong")
+        await w.deletePreset(.process, "Strong")
+        #expect(w.failure == nil && w.selection.process == standard)
+        #expect(w.presets[.process]?.contains { $0.name == "Strong" } == false)
+    }
+
+    @Test func aDeletedPrinterIsNoLongerMine() async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle"
+        await w.settings.change(.init(kind: .printer, key: "machine_end_gcode", index: 0), to: "M84")
+        try await w.savePreset(.printer, slot: 0, as: "Workshop X1C", replacing: false)
+        #expect(w.selection.printer == "Workshop X1C" && w.printers.map(\.id).contains("Workshop X1C"))
+        await w.deletePreset(.printer, "Workshop X1C")
+        #expect(w.failure == nil && w.selection.printer == x1c && w.printers.map(\.id) == [x1c])
+    }
+
     // MARK: Undo
 
     private func state(_ w: Workspace) -> [String] {

@@ -69,6 +69,67 @@ final class SettingsUITests: AppUITestCase {
         capture("settings-override")
     }
 
+    func testSavingAnOwnPreset() throws {
+        launch(screen: "settings", "-settings-page", "process.strength", "-settings-mode", "simple")
+        let loops = element(AccessibilityID.Settings.control("wall_loops"))
+        XCTAssertTrue(loops.waitForExistence(timeout: 10))
+        loops.tap()
+        loops.typeText("6")
+        tapKeyboardDone()
+        assertValue(loops, "6")
+        closePage()
+        element(AccessibilityID.SavePreset.open("process")).tap()
+        let name = element(AccessibilityID.SavePreset.name)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "0.20mm Standard @BBL X1C - Copy")
+        name.typeText("?")
+        assertVisible(AccessibilityID.SavePreset.problem)
+        XCTAssertFalse(element(AccessibilityID.SavePreset.save).isEnabled)
+        capture("preset-save-problem")
+        name.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(element(AccessibilityID.SavePreset.problem).waitForNonExistence(timeout: 5))
+        capture("preset-save")
+        // A field with one line scrolls when the text is large.
+        try auditAccessibility(unclipped: [""])
+        element(AccessibilityID.SavePreset.save).tap()
+        XCTAssertTrue(element(AccessibilityID.SavePreset.open("process")).waitForNonExistence(timeout: 10))
+
+        tab("Plate").tap()
+        openPresets()
+        element(AccessibilityID.Presets.process).tap()
+        let own = element(AccessibilityID.Presets.preset("0.20mm Standard @BBL X1C - Copy"))
+        XCTAssertTrue(own.waitForExistence(timeout: 5))
+        capture("presets-own")
+        own.press(forDuration: 1)
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Delete Preset"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Delete Preset"].firstMatch.tap()
+        XCTAssertTrue(own.waitForNonExistence(timeout: 5))
+    }
+
+    /// The rules of the desktop app: without supports their settings are grey, and ironing is left out.
+    func testSettingsWithoutEffect() throws {
+        launch(screen: "settings", "-settings-page", "process.support", "-settings-mode", "simple")
+        let type = element(AccessibilityID.Settings.control("support_type"))
+        XCTAssertTrue(type.waitForExistence(timeout: 10))
+        XCTAssertFalse(type.isEnabled)
+        capture("settings-without-effect")
+        try auditAccessibility()
+        element(AccessibilityID.Settings.name("support_type")).tap()
+        assertVisible(AccessibilityID.Settings.reason)
+        capture("settings-reason")
+        element(AccessibilityID.Settings.helpDone).tap()
+        element(AccessibilityID.Settings.control("enable_support")).switches.firstMatch.tap()
+        XCTAssertTrue(type.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+
+        launch(screen: "settings", "-settings-page", "process.quality", "-settings-mode", "advanced")
+        let hidden = element(AccessibilityID.Settings.hidden)
+        for _ in 0..<15 where !hidden.exists || !hidden.isHittable { element(AccessibilityID.Settings.page("process.quality")).swipeUp() }
+        capture("settings-hidden")
+        hidden.tap()
+        XCTAssertTrue(hidden.label.contains("Hide") || !hidden.exists)
+    }
+
     func testAllChangesCanBeReset() {
         openPage("process.quality")
         let precise = element(AccessibilityID.Settings.control("precise_outer_wall"))

@@ -16,6 +16,7 @@ struct SettingsScreen: View {
     private var isWide: Bool { sizeClass == .regular }
     private var detail: Destination? { isWide && !query.isEmpty ? .results : shown }
     @State private var resetting: SettingsSection?
+    @State private var saving: SettingsSection?
     @State private var query = ""
     /// Made once, when the engine is ready.
     @State private var search: SettingsSearch?
@@ -25,7 +26,7 @@ struct SettingsScreen: View {
     var body: some View {
         Group {
             switch (session.state, SettingsLayout.bundled) {
-            case (.ready(let workspace), .success(let layout)): pages(layout, workspace.settings, workspace.engineVersion)
+            case (.ready(let workspace), .success(let layout)): pages(layout, workspace)
             case (.failed(let message), _): NavigationStack { failure(message) }
             case (_, .failure(let error)): NavigationStack { failure(error.localizedDescription) }
             case (.starting, _): NavigationStack { ProgressView("Loading Presets").navigationTitle("Settings") }
@@ -40,10 +41,11 @@ struct SettingsScreen: View {
             .navigationTitle("Settings")
     }
 
-    private func pages(_ layout: SettingsLayout, _ model: SettingsModel, _ engineVersion: String) -> some View {
+    private func pages(_ layout: SettingsLayout, _ workspace: Workspace) -> some View {
+        let model = workspace.settings, engineVersion = workspace.engineVersion
         // One split view for every width: it keeps the open page when the window changes. In a narrow window, and on an
         // iPhone, it shows one column at a time.
-        NavigationSplitView(columnVisibility: .constant(.all)) {
+        return NavigationSplitView(columnVisibility: .constant(.all)) {
             Group {
                 if query.isEmpty || isWide {
                     list(layout, model, engineVersion)
@@ -81,6 +83,9 @@ struct SettingsScreen: View {
             // A new stack for each page: an editor above the old one closes and hands over its text.
             .id(detail)
         }
+        .sheet(item: $saving) { section in
+            SavePresetSheet(workspace: workspace, kind: section.preset, slot: section.preset == .filament ? model.filamentSlot : 0)
+        }
         .navigationSplitViewStyle(.balanced)
         // It keeps clear of the tabs itself. Without this an empty strip stays above the columns.
         .ignoresSafeArea(.container, edges: isWide ? .top : [])
@@ -116,10 +121,13 @@ struct SettingsScreen: View {
             if page != nil || !isWide { shown = page }
         })) {
             Section {
-                Text("Changes are used for slicing. They are lost when you choose another filament or process.")
+                Text("Save changes as a preset, or they are lost when you choose another filament or process.")
                     .font(.footnote)
                 ForEach(layout.presets) { section in
                     if let count = model.presets[section.preset]?.changed.count, count > 0 {
+                        Button(section.saveTitle(changes: count)) { saving = section }
+                            .tint(.actionText)
+                            .accessibilityIdentifier(AccessibilityID.SavePreset.open(section.id))
                         Button(section.resetTitle(changes: count), role: .destructive) { resetting = section }
                             .accessibilityIdentifier(AccessibilityID.Settings.resetAll(section.id))
                     }

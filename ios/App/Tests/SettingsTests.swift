@@ -46,7 +46,9 @@ struct SettingsTests {
     }
 
     /// Lays out every page in a window, in developer mode, and compares the sections on screen with the data.
-    @Test func everyPageCanBeShown() throws {
+    @Test func everyPageCanBeShown() async throws {
+        // On a busy Mac the test can be faster than the app.
+        for _ in 0..<1000 where UIApplication.shared.connectedScenes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.makeKeyAndVisible()
@@ -57,12 +59,42 @@ struct SettingsTests {
                     SettingsPageScreen(page: page, kind: section.preset, model: model, mode: .constant(.develop))
                 })
                 window.layoutIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+                try await Task.sleep(for: .milliseconds(100))
                 let list = try #require(window.firstSubview(UICollectionView.self), "\(page.id)")
-                #expect(list.numberOfSections == page.groups.count, "\(page.id)")
+                let content = SettingsPageScreen.content(page, section.preset, model, .develop)
+                #expect(list.numberOfSections == content.groups.count + (content.hidden > 0 ? 1 : 0), "\(page.id)")
                 #expect(!list.visibleCells.isEmpty, "\(page.id)")
             }
         }
+    }
+
+    // MARK: Rules
+
+    @Test func rulesGreyOutAndHideSettings() async throws {
+        func change(_ key: String, _ value: String) async { await model.change(model.field(key, in: .process), to: value) }
+        await change("enable_support", "0")
+        let type = try #require(model.rule("support_type", in: .process))
+        #expect(!type.isEnabled && type.isVisible && type.reason != nil)
+        await change("enable_support", "1")
+        #expect(model.rule("support_type", in: .process)?.isEnabled != false)
+        // Fewer choices for each kind of support, with their names.
+        await change("support_type", "normal(auto)")
+        let style = try #require(model.definitions["support_style"])
+        let choices = style.choices(model.rule("support_style", in: .process))
+        #expect(choices.map(\.value) == ["default", "grid", "snug"] && choices.allSatisfy { !$0.label.isEmpty })
+        #expect(style.choices(nil).count == style.values.count)
+
+        await change("ironing_type", "no ironing")
+        #expect(model.hidden(in: .process).contains("ironing_flow"))
+        let page = try #require(layout.presets.flatMap(\.pages).first { $0.groups.flatMap(\.lines).flatMap(\.options).contains { $0.key == "ironing_flow" } })
+        func shown() -> (keys: Set<String>, hidden: Int) {
+            let content = SettingsPageScreen.content(page, .process, model, .develop)
+            return (Set(content.groups.flatMap(\.lines).flatMap(\.options).map(\.key)), content.hidden)
+        }
+        let off = shown()
+        #expect(!off.keys.contains("ironing_flow") && off.hidden > 0)
+        await change("ironing_type", "top")
+        #expect(shown().keys.contains("ironing_flow") && shown().hidden < off.hidden)
     }
 
     // MARK: Search

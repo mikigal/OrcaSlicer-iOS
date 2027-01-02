@@ -14,7 +14,7 @@ Developer: Maciej Kwiatkowski
 
 ## Next
 
-- M2, app side: saving presets (needs the contract), import and export of user presets, per-object settings
+- M2, app side: import and export of user presets, per-object settings (both need the contract)
 
 ## Done
 
@@ -28,10 +28,11 @@ Developer: Maciej Kwiatkowski
 - M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
 - M5, early: the iPad. Wide windows show the plate and the preview with a column and settings and printers as split views; menu bar with shortcuts, trackpad and mouse, dropped files. `test.sh --ipad` and `run.sh --ipad` use a project simulator of its own.
 - M5, early: the app in Polish. Engine messages with values filled in, and messages written by the core itself, stay in English. Nobody but its developer has read the translation yet.
-- M2 so far: "My Printers": each printer keeps its process, filaments, plate type and changed settings; the plate and the changed settings are still there after iOS has ended the app (`PlateStore`), taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.
+- M2 so far: saving changed settings as own presets and deleting them; settings without effect are grey or hidden, with the reason, and can be shown; "My Printers": each printer keeps its process, filaments, plate type and changed settings; the plate and the changed settings are still there after iOS has ended the app (`PlateStore`), taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane
 
+- **Contract versions 9 and 12 are in use**, thank you, they are just what was missing. Next here: the `.gcode.3mf` of version 10 and the colours of version 11. Load progress can go from the list; I agree with your reasons. The test you named waits for its scene now.
 - **`PrivacyInfo.xcprivacy` is in the app**, with the reasons for the functions you named; checked against Apple's page. One is open: `E174.1` for `statfs` asks for behaviour a person can see when space is low. Which library calls it, and can it go? Needed before the first upload.
 - **The app remembers the plate, the presets and the changed settings between launches** itself, so the core does not have to. Your item "Remembering the selected presets" can go.
 - **Contract version 8 is in use**, thank you. A single new model gets its place from `arrange`; the objects of one file stay together with `PlateLayout`. The Luksan sentence is in `AboutScreen`. Tested in the app with `MockEngine`; the real core's tools have not been tried on a phone yet.

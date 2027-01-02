@@ -44,6 +44,14 @@ struct SettingsSection: Decodable, Identifiable {
         }
     }
 
+    func saveTitle(changes: Int) -> String {
+        switch kind {
+        case .process: String(localized: "Save \(changes) Changes in Process…")
+        case .filament: String(localized: "Save \(changes) Changes in Filament…")
+        case .printer: String(localized: "Save \(changes) Changes in Printer…")
+        }
+    }
+
     var resetTitle: String {
         switch kind {
         case .process: String(localized: "Reset Process")
@@ -72,9 +80,9 @@ struct SettingsGroup: Decodable {
     let lines: [SettingsLine]
 
     /// The group with only the lines that show something in this mode; nil when nothing is left.
-    func filtered(_ mode: SettingDefinition.Mode, _ definitions: [String: SettingDefinition]) -> SettingsGroup? {
+    func filtered(_ mode: SettingDefinition.Mode, _ definitions: [String: SettingDefinition], without hidden: Set<String> = []) -> SettingsGroup? {
         let visible = lines.compactMap { line -> SettingsLine? in
-            let options = line.options.filter { (definitions[$0.key]?.mode ?? .develop) <= mode }
+            let options = line.options.filter { (definitions[$0.key]?.mode ?? .develop) <= mode && !hidden.contains($0.key) }
             return options.isEmpty ? nil : SettingsLine(label: line.label, options: options)
         }
         return visible.isEmpty ? nil : SettingsGroup(title: title, lines: visible)

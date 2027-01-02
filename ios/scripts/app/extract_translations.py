@@ -122,6 +122,26 @@ def engine_messages():
     return [t for t in texts if t and not re.search(r"%(\d+%|[-+.\d]*l*[a-z])", t)]
 
 
+def rule_texts():
+    """Why a setting is greyed out or hidden, and other names for settings. ios/Core/upstream_rules.cmake takes the rules from the
+    same functions."""
+    gui = ROOT / "src/slic3r/GUI"
+    sources = [(gui / "ConfigManipulation.cpp").read_text(encoding="utf-8")]
+    tab = (gui / "Tab.cpp").read_text(encoding="utf-8")
+    heads = re.findall(r'^ {8}"([^"$]+)"\)?$', (ROOT / "ios/Core/upstream_rules.cmake").read_text(encoding="utf-8"), re.M)
+    for head in heads:
+        start = tab.find(f"\n{head}\n{{\n")
+        if start < 0:
+            raise Damaged(f"Tab.cpp has no function {head}")
+        sources.append(tab[start:tab.index("\n}\n", start)])
+    sources.append((gui / "ParamsPanel.cpp").read_text(encoding="utf-8"))
+    texts = {}
+    for source in sources:
+        for m in re.finditer(rf"\b_(?:u8)?L\(\s*({STRING}(?:\s*{STRING})*)\s*\)", source):
+            texts[literal(m.group(1))] = None
+    return [t for t in texts if t and not re.search(r"%(\d+%|[-+.\d]*l*[a-z])", t)]
+
+
 def languages():
     catalog = json.loads(APP_TEXTS.read_text(encoding="utf-8"))
     used = {code for entry in catalog["strings"].values() for code in entry.get("localizations", {})}
@@ -154,7 +174,7 @@ def translate(language, groups, contexts):
 
 
 def build(layout):
-    groups = {"Settings": settings_texts(layout, json.loads(DEFINITIONS.read_text(encoding="utf-8"))), "Messages": engine_messages()}
+    groups = {"Settings": settings_texts(layout, json.loads(DEFINITIONS.read_text(encoding="utf-8"))), "Messages": engine_messages(), "Rules": rule_texts()}
     contexts = settings_contexts()
     return {language: translate(language, groups, contexts) for language in languages()}
 

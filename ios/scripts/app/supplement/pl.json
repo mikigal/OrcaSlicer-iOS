@@ -16,6 +16,7 @@
     "Map the logical extruder to physical extruder": "Przypisanie ekstruderów logicznych do fizycznych",
     "Map the logical extruder to physical extruder.": "Przypisuje ekstrudery logiczne do fizycznych.",
     "Master extruder id": "Numer głównego ekstrudera",
+    "Support top/bottom Z distance is automatically changed to multiple of layer height.": "Odstęp podpór w osi Z (góra/dół) jest automatycznie dopasowywany do wielokrotności wysokości warstwy.",
     "This setting is only used for initial value of manual calibration of pressure advance. Bowden extruder usually has larger PA value. This setting doesn't influence normal slicing.": "To ustawienie określa tylko wartość początkową ręcznej kalibracji Pressure Advance. Ekstruder Bowden ma zwykle większą wartość PA. To ustawienie nie wpływa na zwykłe cięcie."
   },
   "corrections": {

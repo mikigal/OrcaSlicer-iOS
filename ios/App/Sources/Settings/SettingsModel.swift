@@ -27,6 +27,8 @@ final class SettingsModel {
     private(set) var filaments: [PresetSettings] = []
     private(set) var filamentSlot = 0
     private(set) var refusals: [Field: Refusal] = [:]
+    /// What the current values mean for settings, by key. Only settings that are not as usual have one.
+    private var rules: [PresetKind: [String: [SettingRule]]] = [:]
     /// Shown until the engine has answered, so that switches do not jump back.
     private var pending: [Field: String] = [:]
     /// Called after the engine has taken a change.
@@ -45,6 +47,7 @@ final class SettingsModel {
         }
         for kind in PresetKind.allCases { try await read(kind) }
         refusals = [:]
+        await readRules()
     }
 
     private func read(_ kind: PresetKind) async throws {
@@ -63,6 +66,31 @@ final class SettingsModel {
         guard filaments.indices.contains(slot) else { return }
         filamentSlot = slot
         presets[.filament] = filaments[slot]
+        rules[.filament] = [:]
+        Task { await readRules() }
+    }
+
+    // MARK: Rules
+
+    /// A change can matter for the settings of the other presets too.
+    private func readRules() async {
+        for kind in PresetKind.allCases {
+            let slot = slot(kind)
+            // Without rules every setting can be changed, as the engine allows it anyway.
+            let list = (try? await engine.settingRules(kind, slot: slot)) ?? []
+            if slot == self.slot(kind) { rules[kind] = Dictionary(grouping: list, by: \.key) }
+        }
+    }
+
+    /// For one value of a list, or for the setting as a whole.
+    func rule(_ key: String, in kind: PresetKind, index: Int? = nil) -> SettingRule? {
+        let list = rules[kind]?[key] ?? []
+        return list.first { $0.index != nil && $0.index == index } ?? list.first { $0.index == nil }
+    }
+
+    /// Settings that do not fit the others now.
+    func hidden(in kind: PresetKind) -> Set<String> {
+        Set((rules[kind] ?? [:]).compactMap { key, list in list.contains { $0.index == nil && !$0.isVisible } ? key : nil })
     }
 
     private func slot(_ kind: PresetKind) -> Int { kind == .filament ? filamentSlot : 0 }
@@ -185,6 +213,7 @@ final class SettingsModel {
         await enqueue { [self] in
             try? await engine.resetSetting(definition?.key, in: kind, slot: slot(kind))
             try? await read(kind)
+            await readRules()
             changed(kind)
         }
     }
@@ -194,6 +223,7 @@ final class SettingsModel {
             try await engine.changeSetting(field.key, to: definition.isList ? .list(items) : .text(items.first ?? ""), in: field.kind, slot: slot(field.kind))
             // The engine may write the value differently: "20" becomes "20%".
             try? await read(field.kind)
+            await readRules()
             changed(field.kind)
         } catch {
             let text = items.indices.contains(field.index) ? items[field.index] : ""
@@ -252,6 +282,13 @@ extension SettingDefinition {
     func unit(for value: String) -> String? {
         guard let unit, !unit.isEmpty, !value.hasSuffix("%") else { return nil }
         return unit.translated
+    }
+
+    /// What can be chosen now, with names: a rule can leave fewer of them.
+    func choices(_ rule: SettingRule?) -> [(value: String, label: String)] {
+        guard let values = rule?.values else { return values.map { ($0, label(forValue: $0)) } }
+        let labels = rule?.valueLabels ?? []
+        return values.enumerated().map { ($1, labels.indices.contains($0) ? labels[$0].translated : label(forValue: $1)) }
     }
 
     func label(forValue value: String) -> String {

@@ -129,6 +129,7 @@ private struct PresetPicker: View {
     let slot: Int
     @State private var search = ""
     @State private var confirming: String?
+    @State private var deleting: Preset?
     @Environment(\.dismiss) private var dismiss
 
     private var current: String? {
@@ -144,15 +145,23 @@ private struct PresetPicker: View {
         let presets = (workspace.presets[kind] ?? []).filter { preset in preset.compatible && matches(preset.name) && !mine.contains { $0.id == preset.name } }
         List {
             if kind == .printer {
-                if !mine.isEmpty { Section("My Printers") { myPrinters(mine) } }
-                Section("Other Printers") {
+                if !mine.isEmpty { Section { myPrinters(mine) } header: { title("My Printers") } }
+                Section {
                     rows(presets)
                     NavigationLink("More Manufacturers") { VendorList(workspace: workspace) }
                         .accessibilityIdentifier(AccessibilityID.Presets.vendors)
+                } header: {
+                    title("Other Printers")
                 }
             } else {
-                rows(presets)
+                let own = presets.filter { !$0.system }
+                if !own.isEmpty { Section { rows(own) } header: { title("My Presets") } }
+                Section { rows(presets.filter(\.system)) }
             }
+        }
+        .confirmationDialog(deleting.map(question) ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { preset in
+            Button("Delete Preset", role: .destructive) { Task { await workspace.deletePreset(kind, preset.name) } }
         }
         .searchable(text: $search)
         .navigationTitle(kind == .printer ? "Printer" : kind == .filament ? "Filament" : "Process")
@@ -163,14 +172,30 @@ private struct PresetPicker: View {
         }
     }
 
+    /// The system's color for headers is too pale in a popover.
+    private func title(_ text: LocalizedStringKey) -> some View { Text(text).foregroundStyle(Color.subdued) }
+
     private func matches(_ name: String) -> Bool { search.isEmpty || name.localizedStandardContains(search) }
 
     private func rows(_ presets: [Preset]) -> some View {
         ForEach(presets) { preset in
-            Button { choose(preset.name) } label: { row(preset.name) }
+            Button { choose(preset.name) } label: { row(preset.name, preset.system ? nil : preset.parent) }
                 .accessibilityAddTraits(preset.name == current ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityID.Presets.preset(preset.name))
+                .swipeActions { if !preset.system { deleteButton(preset) } }
+                .contextMenu { if !preset.system { deleteButton(preset) } }
         }
+    }
+
+    private func deleteButton(_ preset: Preset) -> some View {
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = preset }
+    }
+
+    /// Names what goes with a printer.
+    private func question(_ preset: Preset) -> String {
+        let attached = (preset.attached?.filaments ?? []) + (preset.attached?.processes ?? [])
+        return attached.isEmpty ? String(localized: "Delete “\(preset.name)” for good?")
+            : String(localized: "Delete “\(preset.name)” for good, with the presets that were made for it: \(attached.formatted(.list(type: .and)))?")
     }
 
     /// With what comes back when one of them is chosen.
@@ -180,6 +205,7 @@ private struct PresetPicker: View {
                 .accessibilityAddTraits(printer.id == current ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityID.Presets.myPrinter(printer.id))
                 .deleteDisabled(printer.id == current)
+                .contextMenu { if let own = workspace.presets[.printer]?.first(where: { $0.name == printer.id && !$0.system }) { deleteButton(own) } }
         }
         .onDelete { for name in $0.map({ printers[$0].id }) { workspace.forgetPrinter(name) } }
     }

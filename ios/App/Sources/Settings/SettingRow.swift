@@ -9,6 +9,14 @@ struct SettingRow: View {
     let isCode: Bool
     let model: SettingsModel
 
+    init(definition: SettingDefinition, kind: PresetKind, title: String, isCode: Bool, model: SettingsModel) {
+        self.definition = definition
+        self.kind = kind
+        self.title = model.rule(definition.key, in: kind)?.label?.translated ?? title
+        self.isCode = isCode
+        self.model = model
+    }
+
     var body: some View {
         let items = model.items(definition, in: kind)
         if definition.isList && definition.scope == nil {
@@ -58,6 +66,12 @@ private struct SettingName: View {
     let model: SettingsModel
     @State private var showsHelp = false
 
+    /// Why the setting has no effect now, if it has none.
+    private var reason: String? {
+        guard let rule = model.rule(definition.key, in: kind), !rule.isEnabled || !rule.isVisible else { return nil }
+        return rule.reason?.translated ?? String(localized: "This setting has no effect with the current values of other settings.")
+    }
+
     var body: some View {
         let isChanged = model.isChanged(definition, in: kind)
         Button { showsHelp = true } label: {
@@ -65,17 +79,17 @@ private struct SettingName: View {
                 if isChanged {
                     Circle().fill(.orange).frame(width: 8, height: 8).accessibilityHidden(true)
                 }
-                Text(title).multilineTextAlignment(.leading)
+                Text(title).multilineTextAlignment(.leading).foregroundStyle(reason == nil ? Color.primary : Color.subdued)
             }
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityValue(isChanged ? "Changed" : "")
-        .accessibilityHint("Shows what this setting does")
+        .accessibilityHint(reason ?? String(localized: "Shows what this setting does"))
         .accessibilityIdentifier(AccessibilityID.Settings.name(definition.key))
         .sheet(isPresented: $showsHelp) {
-            SettingHelp(definition: definition, kind: kind, title: title, model: model)
+            SettingHelp(definition: definition, kind: kind, title: title, reason: reason, model: model)
         }
     }
 }
@@ -114,6 +128,7 @@ private struct ValueRow<Name: View>: View {
         })
         labeled {
             Toggle("Override \(title)", isOn: isOn).labelsHidden()
+                .disabled(model.rule(field.key, in: field.kind, index: field.index).map { !$0.isEnabled } ?? false)
                 .accessibilityIdentifier(AccessibilityID.Settings.override(field.key))
         }
         if isOn.wrappedValue {
@@ -147,7 +162,7 @@ private struct ValueControl: View {
     let model: SettingsModel
 
     var body: some View {
-        let value = model.value(field) ?? ""
+        let value = model.value(field) ?? "", rule = model.rule(field.key, in: field.kind, index: field.index)
         Group {
             if isCode || definition.isMultiline {
                 NavigationLink {
@@ -159,9 +174,10 @@ private struct ValueControl: View {
                 Toggle(title, isOn: Binding(get: { value == "1" }, set: { change($0 ? "1" : "0") })).labelsHidden()
             } else if definition.type == .enum {
                 Picker(title, selection: Binding(get: { value }, set: { change($0) })) {
-                    ForEach(definition.values, id: \.self) { Text(definition.label(forValue: $0)).tag($0) }
-                    // A value this version does not offer, from an older preset.
-                    if !definition.values.contains(value) { Text(value).tag(value) }
+                    let choices = definition.choices(rule)
+                    ForEach(choices, id: \.value) { Text($0.label).tag($0.value) }
+                    // A value that cannot be chosen now, or that this version does not offer.
+                    if !choices.contains(where: { $0.value == value }) { Text(definition.label(forValue: value)).tag(value) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
@@ -177,6 +193,7 @@ private struct ValueControl: View {
                 }
             }
         }
+        .disabled(rule.map { !$0.isEnabled } ?? false)
         .accessibilityIdentifier(AccessibilityID.Settings.control(field.key, index: field.index))
     }
 
@@ -206,11 +223,13 @@ private struct ValueField: View {
     @State private var selection: TextSelection?
     @State private var id = UUID()
     @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         TextField(title, text: $typed, selection: $selection, prompt: Text("Empty"))
             .focused($isFocused)
             .multilineTextAlignment(.trailing)
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
             .keyboardType(definition.usesNumberPad ? (definition.type == .int ? .numberPad : .decimalPad) : .default)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
@@ -242,12 +261,14 @@ private struct SettingHelp: View {
     let definition: SettingDefinition
     let kind: PresetKind
     let title: String
+    let reason: String?
     let model: SettingsModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
+                if let reason { Label(reason, systemImage: "info.circle").accessibilityIdentifier(AccessibilityID.Settings.reason) }
                 // First, so that it is visible without scrolling on a small iPhone.
                 if model.isChanged(definition, in: kind) {
                     Button("Reset to Preset") {

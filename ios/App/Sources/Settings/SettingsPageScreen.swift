@@ -7,11 +7,22 @@ struct SettingsPageScreen: View {
     let kind: PresetKind
     let model: SettingsModel
     @Binding var mode: SettingDefinition.Mode
+    /// Also the settings that do not fit the others now.
+    @State private var showsAll = false
+
+    /// What the page shows now, and how many settings of this mode it leaves out.
+    static func content(_ page: SettingsPage, _ kind: PresetKind, _ model: SettingsModel, _ mode: SettingDefinition.Mode) -> (groups: [SettingsGroup], hidden: Int) {
+        func count(_ groups: [SettingsGroup]) -> Int { groups.flatMap(\.lines).map(\.options.count).reduce(0, +) }
+        let all = page.groups.compactMap { $0.filtered(mode, model.definitions) }, hidden = model.hidden(in: kind)
+        let groups = page.groups.compactMap { $0.filtered(mode, model.definitions, without: hidden) }
+        return (groups, count(all) - count(groups))
+    }
 
     var body: some View {
-        let groups = page.groups.compactMap { $0.filtered(mode, model.definitions) }
+        let content = Self.content(page, kind, model, mode)
+        let groups = showsAll ? page.groups.compactMap { $0.filtered(mode, model.definitions) } : content.groups
         List {
-            if groups.isEmpty {
+            if groups.isEmpty, content.hidden == 0 {
                 Text("All settings on this page need a higher mode. Change it in the corner.")
                     .accessibilityIdentifier(AccessibilityID.Settings.nothingInMode)
             }
@@ -22,6 +33,13 @@ struct SettingsPageScreen: View {
                     }
                 } header: {
                     if let title = group.title { Text(title.translated).foregroundStyle(Color.subdued) }
+                }
+            }
+            if content.hidden > 0 {
+                Section {
+                    Button(showsAll ? "Hide \(content.hidden) Settings Without Effect" : "Show \(content.hidden) Settings Without Effect") { showsAll.toggle() }
+                        .tint(.actionText)
+                        .accessibilityIdentifier(AccessibilityID.Settings.hidden)
                 }
             }
         }

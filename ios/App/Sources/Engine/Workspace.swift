@@ -380,6 +380,47 @@ final class Workspace {
         await changeSelection { [self] in try await engine.selectPlateType(id) }
     }
 
+    // MARK: Own presets
+
+    func selectedName(_ kind: PresetKind, slot: Int = 0) -> String? {
+        switch kind {
+        case .printer: selection.printer
+        case .process: selection.process
+        case .filament: selection.filaments.indices.contains(slot) ? selection.filaments[slot] : nil
+        }
+    }
+
+    func checkPresetName(_ name: String, for kind: PresetKind, slot: Int) async throws -> PresetNameCheck {
+        try await engine.checkPresetName(name, for: kind, slot: slot)
+    }
+
+    /// Saves a selected preset with its changed settings. The values stay the same, so the slice stays valid too, but the engine
+    /// names the preset in the G-code.
+    func savePreset(_ kind: PresetKind, slot: Int, as name: String, replacing: Bool) async throws {
+        await settings.finishChanges()
+        var failed: (any Error)?
+        await perform { [self] in
+            do { try await engine.savePreset(kind, slot: slot, as: name, replacing: replacing) } catch { return failed = error }
+            revision += 1
+            try await reload()
+        }
+        if let failed { throw failed }
+        rememberPrinter()
+    }
+
+    /// Deletes one of a person's own presets for good, and for a printer those that were made for it.
+    func deletePreset(_ kind: PresetKind, _ name: String) async {
+        await settings.finishChanges()
+        await changeSelection { [self] in
+            try await engine.deletePreset(kind, name: name)
+            if kind == .printer {
+                printers.removeAll { $0.id == name }
+                store?.savePrinters(printers)
+            }
+        }
+        if failure == nil { rememberPrinter() }
+    }
+
     func installVendor(_ id: String) async {
         await changeSelection { [self] in try await engine.installVendor(id: id) }
     }
