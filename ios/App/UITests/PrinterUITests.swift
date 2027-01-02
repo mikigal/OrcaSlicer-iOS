@@ -137,7 +137,7 @@ final class PrinterUITests: AppUITestCase {
         XCTAssertTrue(app.buttons["PLA 220 °C"].waitForExistence(timeout: 5))
         app.buttons["PLA 220 °C"].tap()
         set.tap()
-        XCTAssertTrue(app.staticTexts["Up to 300 °C. Now it has 220 °C."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Now 220 °C, up to 300 °C"].waitForExistence(timeout: 20))
         capture("control-nozzle")
         element(AccessibilityID.Control.done).tap()
         let light = element(AccessibilityID.Control.light)

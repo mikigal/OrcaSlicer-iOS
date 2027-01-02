@@ -10,6 +10,8 @@ final class AppNavigation {
     var tab: AppTab
     /// The file picker of the plate.
     var isImporting = false
+    /// The sheet that sends the sliced plate to a printer.
+    var isPrinting = false
     /// Grows when the 3D view of a tab should show everything again.
     private(set) var framings: [AppTab: Int] = [:]
     /// Open sheets and popovers.

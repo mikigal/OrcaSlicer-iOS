@@ -18,6 +18,7 @@ import SwiftUI
 ///     -printer-files-port N    where that printer takes files
 ///     -printer-video-port N    where its camera is
 ///     -printers fast            the same, and everything it does takes a tenth of the time
+///     -look NAME,NAME           keeps pictures of these screens, see ios/scripts/app/look.sh
 ///     -engine mock              MockEngine, also when the real core is linked
 ///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app
 ///     -benchmark slicing        measures loading and slicing with the engine of this build
@@ -34,6 +35,8 @@ struct LaunchOptions {
     var printerFilesPort: UInt16?
     var printerVideoPort: UInt16?
     var firstRun: Bool?
+    /// Screens for `DeviceLook`.
+    var look: [String] = []
     private var remembersForTests = false
     var models: [URL] = []
     var benchmark: String?
@@ -75,6 +78,7 @@ struct LaunchOptions {
         printerFilesPort = Self.value(of: "-printer-files-port", in: arguments).flatMap(UInt16.init)
         printerVideoPort = Self.value(of: "-printer-video-port", in: arguments).flatMap(UInt16.init)
         usesFastPrinters = printers == "fast"
+        look = (Self.value(of: "-look", in: arguments) ?? "").split(separator: ",").map(String.init)
         usesMockEngine = Self.value(of: "-engine", in: arguments) == "mock"
         benchmark = Self.value(of: "-benchmark", in: arguments)
         switch Self.value(of: "-appearance", in: arguments) {

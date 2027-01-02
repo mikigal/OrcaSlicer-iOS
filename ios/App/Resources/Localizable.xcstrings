@@ -2968,6 +2968,22 @@
         }
       }
     },
+    "Now %lld °C, up to %lld °C" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Now %1$lld °C, up to %2$lld °C"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teraz %1$lld °C, najwyżej %2$lld °C"
+          }
+        }
+      }
+    },
     "Nozzle" : {
       "localizations" : {
         "pl" : {
@@ -5533,22 +5549,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niezapisane zmiany"
-          }
-        }
-      }
-    },
-    "Up to %lld °C. Now it has %lld °C." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Up to %1$lld °C. Now it has %2$lld °C."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Do %1$lld °C. Teraz ma %2$lld °C."
           }
         }
       }

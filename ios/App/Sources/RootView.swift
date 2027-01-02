@@ -42,6 +42,9 @@ struct RootView: View {
             if let workspace = session.workspace { ImportPresetsSheet(workspace: workspace, file: file) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in session.workspace?.dropHiddenSlices() }
+        #if DEBUG
+        .task { if !LaunchOptions.current.look.isEmpty { await DeviceLook.run(LaunchOptions.current.look) } }
+        #endif
         // Printers that were added on another device.
         .onChange(of: phase) { if phase == .active { PrinterStore.shared?.sync() } }
         // "Open with" in Files and other apps.

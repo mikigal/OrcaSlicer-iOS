@@ -266,11 +266,20 @@ final class PrinterStore {
                     }
                 }
                 sending = nil
+                note("done, started: \(options.startsPrinting)")
                 finished()
             } catch {
+                note("\(error.kind): \(error.message)")
                 sending = error.kind == .canceled ? nil : .failed(error)
             }
         }
+    }
+
+    /// For `DeviceLook`: how the last one ended.
+    private func note(_ text: String) {
+        #if DEBUG
+        defaults?.set("\(Date.now.formatted(.iso8601)) \(text)", forKey: "lastSending")
+        #endif
     }
 
     func cancelSending() { transfer?.cancel() }

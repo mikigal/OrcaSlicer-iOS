@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SlicerEngine
 
 /// A printer on its way between the devices of one person.
@@ -22,6 +23,13 @@ struct KeychainCloud: PrinterCloud {
 
     private var query: [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrSynchronizable: true] }
 
+    /// What the Keychain says, for somebody who looks for a fault.
+    var status: String {
+        var result: CFTypeRef?
+        let code = SecItemCopyMatching(query.merging([kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true]) { $1 } as CFDictionary, &result)
+        return "\(SecCopyErrorMessageString(code, nil) as String? ?? "\(code)"), \((result as? [Any])?.count ?? 0) items"
+    }
+
     func all() -> [UUID: SyncedPrinter] {
         var result: CFTypeRef?
         let wanted = query.merging([kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true, kSecReturnData: true]) { $1 }
@@ -40,7 +48,8 @@ struct KeychainCloud: PrinterCloud {
         guard let data = try? JSONEncoder().encode(printer) else { return }
         let one = query.merging([kSecAttrAccount: id.uuidString]) { $1 }
         if SecItemUpdate(one as CFDictionary, [kSecValueData: data] as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(one.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock]) { $1 } as CFDictionary, nil)
+            let code = SecItemAdd(one.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock]) { $1 } as CFDictionary, nil)
+            if code != errSecSuccess { Logger(subsystem: "slicer", category: "printers").error("A printer cannot be shared: \(code)") }
         }
     }
 }

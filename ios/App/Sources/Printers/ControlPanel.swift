@@ -267,9 +267,7 @@ private struct TemperatureFields: View {
             }
             .buttonStyle(.borderless)
         } header: {
-            Text("Temperature").foregroundStyle(Color.subdued)
-        } footer: {
-            Text("Up to \(Int(limit)) °C. Now it has \(Int((current?.current ?? 0).rounded())) °C.").foregroundStyle(Color.subdued)
+            Text("Now \(Int((current?.current ?? 0).rounded())) °C, up to \(Int(limit)) °C").foregroundStyle(Color.subdued)
         }
     }
 }
@@ -422,6 +420,23 @@ struct SpoolsView: View {
     }
 }
 
+/// Filament around the core: round where it meets the flange at the back. The one in front hides the other end.
+private struct Winding: Shape {
+    func path(in box: CGRect) -> Path {
+        let depth = box.height * 0.2
+        var path = Path()
+        path.move(to: CGPoint(x: box.maxX, y: box.minY))
+        path.addLine(to: CGPoint(x: box.minX + depth, y: box.minY))
+        // Half of an ellipse, from above to below.
+        let bend = box.height / 2 * 0.5523, side = depth * 0.5523
+        path.addCurve(to: CGPoint(x: box.minX, y: box.midY), control1: CGPoint(x: box.minX + depth - side, y: box.minY), control2: CGPoint(x: box.minX, y: box.midY - bend))
+        path.addCurve(to: CGPoint(x: box.minX + depth, y: box.maxY), control1: CGPoint(x: box.minX, y: box.midY + bend), control2: CGPoint(x: box.minX + depth - side, y: box.maxY))
+        path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// A spool from the side, in the colour of its filament.
 private struct Spool: View {
     /// "RRGGBB"; nil for an empty place.
@@ -432,8 +447,9 @@ private struct Spool: View {
         ZStack {
             Ellipse().fill(Color(.systemGray3)).frame(width: 26, height: 62).offset(x: -13)
             if let parts {
-                Rectangle().fill(Color(red: Double(parts[0]) / 255, green: Double(parts[1]) / 255, blue: Double(parts[2]) / 255)).frame(width: 26, height: 52)
-                    .overlay { Rectangle().strokeBorder(Color.subdued.opacity(0.4), lineWidth: 0.5) }
+                Winding().fill(Color(red: Double(parts[0]) / 255, green: Double(parts[1]) / 255, blue: Double(parts[2]) / 255))
+                    .overlay { Winding().stroke(Color.subdued.opacity(0.5), lineWidth: 0.5) }
+                    .frame(width: 36, height: 50).offset(x: -5)
             }
             Ellipse().fill(Color(.systemGray2)).frame(width: 26, height: 62).offset(x: 13)
             Ellipse().fill(Color(.systemGray4)).frame(width: 7, height: 17).offset(x: 13)

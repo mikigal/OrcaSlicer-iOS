@@ -48,7 +48,7 @@ private struct PreviewView: View {
     @State private var step: Double?
     @State private var values: ToolpathValues?
     @State private var showsLegend = false
-    @State private var isPrinting = false
+    @Bindable private var navigation = AppNavigation.shared
     private let focus: SceneCanvas.Focus
 
     init(workspace: Workspace, output: Workspace.Output, framing: Int, isWide: Bool, style: Binding<ToolpathStyle>) {
@@ -92,7 +92,7 @@ private struct PreviewView: View {
             }
             if PrinterStore.shared != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Print", systemImage: "printer") { isPrinting = true }
+                    Button("Print", systemImage: "printer") { navigation.isPrinting = true }
                         .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
                         .accessibilityIdentifier(AccessibilityID.Preview.print)
                 }
@@ -104,7 +104,7 @@ private struct PreviewView: View {
                     .accessibilityIdentifier(AccessibilityID.Preview.share)
             }
         }
-        .sheet(isPresented: $isPrinting) {
+        .sheet(isPresented: $navigation.isPrinting) {
             if let store = PrinterStore.shared { PrintSheet(store: store, workspace: workspace, output: output) }
         }
         .sheet(isPresented: $showsLegend) {
@@ -223,7 +223,7 @@ private struct PreviewView: View {
                     .accessibilityIdentifier(AccessibilityID.Preview.filament)
             }
             .font(.subheadline)
-            if let store = PrinterStore.shared, !store.printers.isEmpty { PrinterBar(store: store, workspace: workspace) { isPrinting = true } }
+            if let store = PrinterStore.shared, !store.printers.isEmpty { PrinterBar(store: store, workspace: workspace) { navigation.isPrinting = true } }
         }
         // The 3D view gives way when the text grows.
         .fixedSize(horizontal: false, vertical: true)
