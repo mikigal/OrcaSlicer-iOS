@@ -104,6 +104,14 @@ class AppUITestCase: XCTestCase {
             .map { element($0).label }.joined(separator: " ") + (changes.exists ? " \(changes.label)" : "")
     }
 
+    /// Waits until there are so many models, for copies with the same name.
+    func assertModelCount(_ count: Int, _ name: String, all: Int? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        let reached = isWide
+            ? XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count), object: app.buttons.matching(identifier: AccessibilityID.Models.model(name)))
+            : XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "\(all ?? count) "), object: element(AccessibilityID.Plate.models))
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 20), .completed, "not \(count) models", file: file, line: line)
+    }
+
     /// Waits until the models are on the plate.
     func assertModels(_ names: [String], timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         guard isWide else {
