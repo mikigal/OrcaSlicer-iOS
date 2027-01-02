@@ -116,8 +116,17 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
     /// Where a line of sight meets the transformed model first, as the distance along the ray.
     public func hit(_ ray: Ray, _ transform: simd_float4x4) -> Float? { surface(ray, transform)?.distance }
 
-    /// The same with the direction the surface faces there, of length 1 and towards the viewer.
-    public func surface(_ ray: Ray, _ transform: simd_float4x4) -> (distance: Float, normal: SIMD3<Float>)? {
+    /// A place on a model.
+    public struct Surface: Sendable {
+        /// Along the line of sight.
+        public let distance: Float
+        /// Where the surface faces, of length 1 and towards the viewer.
+        public let normal: SIMD3<Float>
+        /// The nearest corner of the triangle that was met.
+        public let corner: SIMD3<Float>
+    }
+
+    public func surface(_ ray: Ray, _ transform: simd_float4x4) -> Surface? {
         // In the model's own coordinates. The direction keeps its length there, so distances stay comparable.
         let inverse = transform.inverse
         let o = inverse * SIMD4(ray.origin, 1), d = inverse * SIMD4(ray.direction, 0)
@@ -149,9 +158,11 @@ public final class MeshGeometry: @unchecked Sendable { // nothing changes after 
             let p = transform * SIMD4(corner(i), 1)
             return SIMD3(p.x, p.y, p.z)
         }
-        let a = placed(triangle), normal = simd_normalize(simd_cross(placed(triangle + 1) - a, placed(triangle + 2) - a))
+        let corners = (0..<3).map { placed(triangle + $0) }, point = ray.origin + nearest * ray.direction
+        let normal = simd_normalize(simd_cross(corners[1] - corners[0], corners[2] - corners[0]))
         // Not every file has its corners in the right order. What is seen is the outside.
-        return (nearest, simd_dot(normal, ray.direction) > 0 ? -normal : normal)
+        return Surface(distance: nearest, normal: simd_dot(normal, ray.direction) > 0 ? -normal : normal,
+                       corner: corners.min { simd_distance($0, point) < simd_distance($1, point) }!)
     }
 }
 

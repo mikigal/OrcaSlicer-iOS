@@ -341,14 +341,15 @@ struct WorkspaceTests {
         let ray = Ray(origin: [128, 0, 2], direction: [0, 1, 0])
         w.selected = id
         w.picksSide = true
-        w.laySelected(on: Ray(origin: [20, 0, 2], direction: [0, 1, 0]))
+        w.touch(Ray(origin: [20, 0, 2], direction: [0, 1, 0]))
         #expect(w.picksSide, "nothing was there")
-        w.laySelected(on: ray)
+        w.touch(ray)
         await w.finishPlacing()
         #expect(!w.picksSide)
         #expect(abs(w.models[0].object.size[2] - 30) < 0.01 && w.models[0].object.placement.position.z == 0)
         // Its top, which faces the other way.
-        w.laySelected(on: Ray(origin: [128, 128, 200], direction: [0, 0, -1]))
+        w.picksSide = true
+        w.touch(Ray(origin: [128, 128, 200], direction: [0, 0, -1]))
         await w.finishPlacing()
         #expect(abs(w.models[0].object.size[2] - 30) < 0.01)
         await w.undo()
@@ -384,6 +385,26 @@ struct WorkspaceTests {
         await w.remove(w.models[1].id)
         await w.duplicate(w.models[2].id)
         #expect(w.failure == nil && w.models.count == 4)
+    }
+
+    @Test func distancesAreMeasured() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        w.measured = []
+        w.touch(Ray(origin: [10, 10, 100], direction: [0, 0, -1]))
+        #expect(w.measured == [], "nothing was there")
+        // Near a corner it takes the corner, elsewhere the point itself.
+        w.touch(Ray(origin: [119, 119, 100], direction: [0, 0, -1]))
+        w.touch(Ray(origin: [128, 130, 100], direction: [0, 0, -1]))
+        let points = try #require(w.measured)
+        #expect(points.count == 2 && simd_distance(points[0], [118, 118, 20]) < 1e-3 && simd_distance(points[1], [128, 130, 20]) < 1e-3)
+        #expect(w.selected == nil)
+        w.touch(Ray(origin: [128, 130, 100], direction: [0, 0, -1]))
+        #expect(w.measured?.count == 1, "a third point starts again")
+        w.center(w.models[0])
+        await w.run(.arrange)
+        w.picksSide = true
+        #expect(w.measured == nil)
     }
 
     @Test func modelsWithoutRoomAreNamed() async throws {

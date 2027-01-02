@@ -29,6 +29,8 @@ public struct SceneContent {
     /// Leaves out hidden lines of large prints. For pictures that move.
     public var isReduced = false
     public var isDark = false
+    /// Points that are marked and joined by a line, on top of everything.
+    public var marks: [SIMD3<Float>] = []
 
     public init() {}
 
@@ -51,6 +53,7 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
     private let flat: any MTLRenderPipelineState
     private let mesh: any MTLRenderPipelineState
     private let depthState: any MTLDepthStencilState
+    private let onTop: any MTLDepthStencilState
     private let palette: any MTLBuffer
 
     public init(device: any MTLDevice, sampleCount: Int = 1) throws {
@@ -77,11 +80,12 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .greater
         depth.isDepthWriteEnabled = true
-        let colors = ToolpathColors.table
-        guard let depthState = device.makeDepthStencilState(descriptor: depth),
+        let colors = ToolpathColors.table, always = MTLDepthStencilDescriptor()
+        guard let depthState = device.makeDepthStencilState(descriptor: depth), let onTop = device.makeDepthStencilState(descriptor: always),
               let palette = device.makeBuffer(bytes: colors, length: colors.count * MemoryLayout<SIMD4<Float16>>.stride, options: .storageModeShared)
         else { throw EngineError(.outOfMemory, "The 3D view cannot be prepared.") }
         self.depthState = depthState
+        self.onTop = onTop
         self.palette = palette
     }
 
@@ -124,6 +128,13 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
                                               indexBuffer: mesh.geometry.indices, indexBufferOffset: 0)
             }
         }
+        if !content.marks.isEmpty {
+            encoder.setRenderPipelineState(flat)
+            encoder.setDepthStencilState(onTop)
+            // A light edge around dark marks is visible on every colour.
+            for (width, color) in [(Float(1.6), SIMD3<Float>(1, 1, 1)), (1, [0.02, 0.06, 0.25])] { draw(content.marks, width, color, camera, encoder) }
+            encoder.setDepthStencilState(depthState)
+        }
         if let scene = content.toolpaths {
             let layers = (content.layers ?? 0..<scene.layerCount).clamped(to: 0..<scene.layerCount)
             guard !layers.isEmpty else { return }
@@ -139,6 +150,34 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
                 draw(scene.all, layers, encoder)
             }
         }
+    }
+
+    /// Discs, and strips between them, that always face the camera and keep their size in the picture.
+    private func draw(_ marks: [SIMD3<Float>], _ width: Float, _ color: SIMD3<Float>, _ camera: Camera, _ encoder: any MTLRenderCommandEncoder) {
+        var points: [Float] = []
+        func add(_ corners: SIMD3<Float>...) { for p in corners { points += [p.x, p.y, p.z] } }
+        func size(_ p: SIMD3<Float>) -> Float { simd_distance(camera.position, p) * 0.003 * width }
+        for (a, b) in zip(marks, marks.dropFirst()) where a != b {
+            func side(_ p: SIMD3<Float>) -> SIMD3<Float> {
+                let across = simd_cross(b - a, camera.position - p), length = simd_length(across)
+                return length > 0 ? across / length * size(p) : .zero
+            }
+            add(a - side(a), a + side(a), b + side(b), a - side(a), b + side(b), b - side(b))
+        }
+        for p in marks {
+            let toEye = simd_normalize(camera.position - p), up = abs(toEye.z) > 0.99 ? SIMD3<Float>(0, 1, 0) : [0, 0, 1]
+            let x = simd_normalize(simd_cross(up, toEye)), y = simd_cross(toEye, x), radius = size(p) * 2.5
+            func rim(_ i: Int) -> SIMD3<Float> {
+                let angle = Float(i) / 12 * 2 * .pi
+                return p + radius * (cos(angle) * x + sin(angle) * y)
+            }
+            for i in 0..<12 { add(p, rim(i), rim(i + 1)) }
+        }
+        var color = SIMD4<Float16>(Float16(color.x), Float16(color.y), Float16(color.z), 1)
+        guard let buffer = device.makeBuffer(bytes: points, length: points.count * 4, options: .storageModeShared) else { return }
+        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float16>>.stride, index: 1)
+        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: points.count / 3)
     }
 
     private func draw(_ points: any MTLBuffer, _ count: Int, _ type: MTLPrimitiveType, _ color: SIMD3<Float>, _ encoder: any MTLRenderCommandEncoder) {

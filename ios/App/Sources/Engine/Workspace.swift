@@ -91,7 +91,9 @@ final class Workspace {
     /// The model that can be moved.
     var selected: ObjectID? { didSet { picksSide = false } }
     /// The next touch on the selected model chooses the side it lies on.
-    var picksSide = false
+    var picksSide = false { didSet { if picksSide { measured = nil } } }
+    /// Up to two points on models whose distance is wanted. nil when nobody measures.
+    var measured: [SIMD3<Float>]? { didSet { if measured != nil { picksSide = false } } }
     /// What the 3D views show at first. Changes with the models, not while one is moved.
     private(set) var focus = SceneCanvas.Focus(min: .zero, max: .one)
     /// A small picture of the models, for the share sheet.
@@ -132,7 +134,13 @@ final class Workspace {
     private var sources: [Int: Source] = [:]
     private var nextKey = 0
     /// Grows with every change of the plate, the presets and the settings that the engine has taken.
-    private var revision = 0 { didSet { saveSoon() } }
+    private var revision = 0 {
+        didSet {
+            saveSoon()
+            // The points do not move with the models.
+            if measured?.isEmpty == false { measured = [] }
+        }
+    }
     private var lastChange: Task<Void, Never>?
     private var exportFolders: [URL] = []
 
@@ -699,12 +707,23 @@ final class Workspace {
         place(model.id, at: placement)
     }
 
-    /// Lays the selected model on the side a line of sight meets. Nothing happens beside it, so that a person can try again.
-    func laySelected(on ray: Ray) {
+    /// A short touch on the plate: selects a model, or answers what a tool asks for. Beside the models the tools do nothing, so
+    /// that a person can try again.
+    func touch(_ ray: Ray) {
         let hits = models.compactMap { model in model.geometry?.surface(ray, model.transform).map { (model: model, surface: $0) } }
-        guard let hit = hits.min(by: { $0.surface.distance < $1.surface.distance }), hit.model.id == selected else { return }
-        picksSide = false
-        place(hit.model.id, at: hit.model.object.placement.laid(on: SIMD3<Double>(hit.surface.normal)))
+        let hit = hits.min { $0.surface.distance < $1.surface.distance }
+        if let points = measured {
+            guard let hit = hit?.surface else { return }
+            // Corners are what one mostly wants, and hard to touch exactly.
+            let point = ray.origin + hit.distance * ray.direction, isNear = simd_distance(point, hit.corner) < 0.03 * hit.distance
+            measured = (points.count < 2 ? points : []) + [isNear ? hit.corner : point]
+        } else if picksSide {
+            guard let hit, hit.model.id == selected else { return }
+            picksSide = false
+            place(hit.model.id, at: hit.model.object.placement.laid(on: SIMD3<Double>(hit.surface.normal)))
+        } else {
+            selected = hit?.model.id
+        }
     }
 
     /// Moves, rotates or scales a model. Can be called for every step of a gesture: steps the engine has no time for are

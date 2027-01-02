@@ -244,6 +244,25 @@ final class PlateUITests: AppUITestCase {
         capture("plate-again")
     }
 
+    func testMeasuring() throws {
+        openPlate("cube-20mm.stl")
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Measure"].tap()
+        assertVisible(AccessibilityID.Plate.measured)
+        let canvas = element(AccessibilityID.Plate.canvas)
+        // Two places on the cube, which is in the middle.
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap()
+        XCTAssertTrue(app.staticTexts["Tap the second point"].waitForExistence(timeout: 5))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).tap()
+        let result = element(AccessibilityID.Plate.measured)
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'mm'"), object: result)
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 5), .completed, result.label)
+        capture("plate-measured")
+        try auditAccessibility()
+        element(AccessibilityID.Plate.measureDone).tap()
+        XCTAssertTrue(result.waitForNonExistence(timeout: 5))
+    }
+
     func testDuplicating() {
         openPlate("cube-20mm.stl")
         element(AccessibilityID.Plate.models).tap()

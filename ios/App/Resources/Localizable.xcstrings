@@ -1235,6 +1235,16 @@
         }
       }
     },
+    "Measure" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmierz"
+          }
+        }
+      }
+    },
     "Missing since the last time: %@." : {
       "localizations" : {
         "pl" : {
@@ -2465,6 +2475,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przejście podpór"
+          }
+        }
+      }
+    },
+    "Tap the first point" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij pierwszego punktu"
+          }
+        }
+      }
+    },
+    "Tap the second point" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij drugiego punktu"
           }
         }
       }

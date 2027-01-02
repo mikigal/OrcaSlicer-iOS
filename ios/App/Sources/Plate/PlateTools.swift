@@ -1,7 +1,8 @@
+import simd
 import SlicerEngine
 import SwiftUI
 
-/// What the engine can do with the models by itself, in a corner of the plate.
+/// Tools for the models in a corner of the plate, and what they ask for.
 struct PlateTools: View {
     let workspace: Workspace
 
@@ -9,6 +10,7 @@ struct PlateTools: View {
         ZStack {
             menu.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(12)
             if workspace.picksSide { question }
+            if let points = workspace.measured { measuring(points) }
             if let tool = workspace.runningTool {
                 ProgressView(tool == .orient ? "Orienting" : "Arranging").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
@@ -16,12 +18,40 @@ struct PlateTools: View {
     }
 
     private var question: some View {
-        HStack(spacing: 12) {
-            Text("Tap the side to lay on the plate").font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        banner {
+            Text("Tap the side to lay on the plate").font(.subheadline)
+        } button: {
             Button { workspace.picksSide = false } label: { Text("Cancel").fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect) }
-                .font(.subheadline)
-                .tint(.actionText)
                 .accessibilityIdentifier(AccessibilityID.Placement.layOnSideCancel)
+        }
+    }
+
+    private func measuring(_ points: [SIMD3<Float>]) -> some View {
+        banner {
+            VStack(alignment: .leading, spacing: 2) {
+                if points.count == 2 {
+                    let way = simd_abs(points[1] - points[0])
+                    Text(verbatim: "\(Self.number(simd_length(way))) mm").font(.headline)
+                    Text(verbatim: "X \(Self.number(way.x)) · Y \(Self.number(way.y)) · Z \(Self.number(way.z))").font(.footnote).foregroundStyle(Color.subdued)
+                } else {
+                    Text(points.isEmpty ? "Tap the first point" : "Tap the second point").font(.subheadline)
+                }
+            }
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(AccessibilityID.Plate.measured)
+        } button: {
+            Button { workspace.measured = nil } label: { Text("Done").fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect) }
+                .accessibilityIdentifier(AccessibilityID.Plate.measureDone)
+        }
+    }
+
+    private static func number(_ value: Float) -> String { Double(value).formatted(.number.precision(.fractionLength(0...2))) }
+
+    private func banner(_ text: () -> some View, button: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            text().fixedSize(horizontal: false, vertical: true)
+            button().font(.subheadline).tint(.actionText)
         }
         .padding(.horizontal, 16)
         .background(Color(.systemBackground), in: .rect(cornerRadius: 16))
@@ -39,6 +69,8 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.orient)
             Button(workspace.models.count > 1 ? "Arrange All Models" : "Arrange Model", systemImage: "square.grid.2x2") { run(.arrange) }
                 .accessibilityIdentifier(AccessibilityID.Plate.arrange)
+            Button("Measure", systemImage: "ruler") { workspace.measured = [] }
+                .accessibilityIdentifier(AccessibilityID.Plate.measure)
         } label: {
             Image(systemName: "wand.and.sparkles").frame(width: 48, height: 44).contentShape(.rect)
         }

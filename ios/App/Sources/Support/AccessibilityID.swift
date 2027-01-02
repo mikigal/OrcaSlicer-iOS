@@ -27,6 +27,9 @@ nonisolated enum AccessibilityID {
         static let orientSelected = "plate.tools.orientSelected"
         static let orient = "plate.tools.orient"
         static let arrange = "plate.tools.arrange"
+        static let measure = "plate.tools.measure"
+        static let measured = "plate.measured"
+        static let measureDone = "plate.measured.done"
         static let useSettings = "plate.useSettings"
         static let keepSettings = "plate.keepSettings"
     }
