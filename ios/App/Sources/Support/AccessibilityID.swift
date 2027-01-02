@@ -240,6 +240,8 @@ nonisolated enum AccessibilityID {
     enum Control {
         static let light = "control.light"
         static let speed = "control.speed"
+        static let motion = "control.motion"
+        static let done = "control.done"
         static let distance = "control.distance"
         static let home = "control.home"
         static let homeConfirm = "control.home.confirm"
@@ -266,7 +268,9 @@ nonisolated enum AccessibilityID {
         static let failure = "print.failure"
         static let warning = "print.warning"
         static let sent = "print.sent"
+        static let obstacle = "print.obstacle"
         static func tray(_ slot: Int) -> String { "print.tray.\(slot)" }
+        static func choice(_ slot: Int, _ tray: Int) -> String { "print.tray.\(slot).\(tray)" }
     }
 
     enum About {

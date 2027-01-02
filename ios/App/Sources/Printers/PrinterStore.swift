@@ -131,7 +131,8 @@ final class PrinterStore {
     func sync() {
         guard syncs, let cloud else { return }
         var theirs = cloud.all(), hasChanged = false
-        for (id, item) in theirs where item.changed > changes[id] ?? .distantPast {
+        // One from before there were dates counts when this device does not know it.
+        for (id, item) in theirs where changes[id].map({ item.changed > $0 }) ?? !printers.contains { $0.id == id } {
             if let printer = item.printer {
                 guard keychain.save(PrinterSecret(item.secret), for: id) else { continue }
                 if let i = printers.firstIndex(where: { $0.id == id }) { printers[i] = printer } else { printers.append(printer) }

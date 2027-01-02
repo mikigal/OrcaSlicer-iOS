@@ -144,15 +144,46 @@ public struct PrinterState: Sendable, Equatable {
         public let label: String
         /// For example "PLA"; nil when it is empty.
         public let material: String?
+        /// What the spool says it is, for example "Bambu PLA Basic". nil when the printer does not know more than the material.
+        public let product: String?
         /// "RRGGBB".
         public let color: String?
+        /// What is left on the spool, 0 to 1. nil when the printer does not know.
+        public let remaining: Double?
 
-        public init(id: Int, label: String, material: String?, color: String?) {
+        public init(id: Int, label: String, material: String?, product: String? = nil, color: String?, remaining: Double? = nil) {
+            self.product = product
+            self.remaining = remaining
             self.id = id
             self.label = label
             self.material = material
             self.color = color
         }
+    }
+
+    /// A box that holds several spools, or the holder outside of the printer.
+    public struct FilamentUnit: Sendable, Equatable, Identifiable {
+        public let id: Int
+        /// As on the printer, for example "AMS-B".
+        public let label: String
+        /// IDs of `trays`, in their order.
+        public let trays: [Int]
+        /// How damp it is inside, 0 to 1. nil when the printer does not know.
+        public let humidity: Double?
+        /// An index of `nozzles`: where the filament goes. nil when there is only one, or when it can go to any.
+        public let nozzle: Int?
+
+        public init(id: Int, label: String, trays: [Int], humidity: Double? = nil, nozzle: Int? = nil) {
+            (self.id, self.label, self.trays, self.humidity, self.nozzle) = (id, label, trays, humidity, nozzle)
+        }
+    }
+
+    public struct Nozzle: Sendable, Equatable {
+        public var temperature: Temperature
+        /// Its size and kind, for people, for example "0.4 mm, hardened steel".
+        public var kind: String?
+
+        public init(_ temperature: Temperature, kind: String? = nil) { (self.temperature, self.kind) = (temperature, kind) }
     }
 
     public var activity: Activity
@@ -167,8 +198,10 @@ public struct PrinterState: Sendable, Equatable {
     public var bed: Temperature?
     public var chamber: Temperature?
     public var trays: [Tray] = []
-    /// The size and kind of the nozzle, for people, for example "0.4 mm, hardened steel".
-    public var nozzleKind: String?
+    /// How `trays` are grouped. Empty when the printer does not say.
+    public var units: [FilamentUnit] = []
+    /// All nozzles, from the left to the right as a person sees them. `nozzle` is the one in use. Empty when nobody knows more than that.
+    public var nozzles: [Nozzle] = []
     /// 0 to 1, for each fan the printer tells about.
     public var fans: [PrinterFan: Double] = [:]
     public var isLightOn: Bool?
@@ -215,8 +248,8 @@ public struct PrinterControls: Sendable, Equatable {
     public var hasSpeed = false
     /// Moving and homing. False while it prints, because that would ruin the print.
     public var canMove = false
-    /// Pushing and pulling filament. Also false while the nozzle is too cold for that.
-    public var canExtrude = false
+    /// Nozzles whose filament can be pushed and pulled: none while it prints, and none that is too cold for that.
+    public var extruding: Set<Int> = []
 
     public init() {}
     public var isEmpty: Bool { self == PrinterControls() }
@@ -225,8 +258,8 @@ public struct PrinterControls: Sendable, Equatable {
 /// An order for the hands-on controls. Each is checked by the client once more: what `PrinterState.controls` does not allow fails with
 /// `.notAllowed`, and nothing is sent.
 public enum PrinterCommand: Sendable, Equatable {
-    /// Degrees; 0 turns the heater off.
-    case nozzleTemperature(Double)
+    /// Degrees; 0 turns the heater off. The nozzle is an index of `PrinterState.nozzles`.
+    case nozzleTemperature(Double, nozzle: Int)
     case bedTemperature(Double)
     case chamberTemperature(Double)
     /// 0 to 1.
@@ -238,7 +271,7 @@ public enum PrinterCommand: Sendable, Equatable {
     /// Millimetres from where it is now. Up is more Z: the distance between nozzle and plate grows.
     case move(PrinterAxis, Double)
     /// Millimetres of filament; less than 0 pulls it back.
-    case extrude(Double)
+    case extrude(Double, nozzle: Int)
 }
 
 public struct PrinterError: Error, Sendable, Equatable {

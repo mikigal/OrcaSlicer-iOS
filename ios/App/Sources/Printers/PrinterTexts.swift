@@ -81,17 +81,25 @@ enum Format {
     }
 }
 
+enum FilamentText {
+    /// "PLA, Jade White"
+    static func details(_ material: String, _ color: String?, of product: String) -> String {
+        [material, color.map { FilamentColors.bundled.name($0, of: product) }].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
 /// The colour of a filament. Has an outline, because white filament is invisible otherwise.
 struct FilamentSwatch: View {
     /// "RRGGBB"; nil for an empty tray.
     let color: String?
+    var size: CGFloat = 22
 
     var body: some View {
         let parts = color.flatMap(PrinterStore.components)
         RoundedRectangle(cornerRadius: 5)
             .fill(parts.map { Color(red: Double($0[0]) / 255, green: Double($0[1]) / 255, blue: Double($0[2]) / 255) } ?? .clear)
             .strokeBorder(Color.subdued, style: StrokeStyle(lineWidth: 1, dash: parts == nil ? [3] : []))
-            .frame(width: 22, height: 22)
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }

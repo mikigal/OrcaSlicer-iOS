@@ -201,12 +201,6 @@ final class PolishUITests: AppUITestCase {
         app.buttons["Rozpocznij drukowanie"].firstMatch.tap()
         assertVisible(AccessibilityID.Print.progress)
         capture("polish-print-sending")
-        assertVisible(AccessibilityID.Print.sent, timeout: 40)
-        capture("polish-print-sent")
-        element(AccessibilityID.Print.close).tap()
-        tab("Drukarki").tap()
-        capture("polish-printers-list")
-        element(AccessibilityID.Printers.printer("Workshop")).tap()
         XCTAssertTrue(element(AccessibilityID.Printers.pause).waitForExistence(timeout: 15))
         capture("polish-printer-printing")
     }

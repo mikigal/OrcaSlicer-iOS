@@ -101,18 +101,24 @@ struct PrintSheet: View {
             .background(Color(.systemBackground))
     }
 
+    /// What the plate was sliced with, and below it what is in the printer.
     private func mapping(_ trays: [PrinterState.Tray]) -> some View {
         Section {
             ForEach(used, id: \.slot) { filament in
-                Picker(selection: Binding(get: { options.trays.indices.contains(filament.slot) ? options.trays[filament.slot] : nil }, set: { options.trays[filament.slot] = $0 })) {
-                    Text("Choose").tag(Int?.none)
-                    ForEach(trays.filter { $0.material != nil }) { Text("\($0.label): \($0.material ?? "")").tag(Optional($0.id)) }
-                } label: {
-                    HStack {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
                         FilamentSwatch(color: filament.color)
-                        Text(used.count > 1 ? "\(filament.slot + 1): \(filament.material)" : filament.material)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(used.count > 1 ? "\(filament.slot + 1): \(filament.product)" : filament.product).font(.subheadline.weight(.semibold))
+                            Text(FilamentText.details(filament.material, filament.color, of: filament.product)).font(.footnote).foregroundStyle(Color.subdued)
+                        }
                     }
+                    .accessibilityElement(children: .combine)
+                    Text("Print with").font(.footnote).foregroundStyle(Color.subdued)
+                    ForEach(trays) { tray in row(tray, for: filament.slot) }
                 }
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AccessibilityID.Print.tray(filament.slot))
             }
         } header: {
@@ -121,10 +127,33 @@ struct PrintSheet: View {
         .disabled(store.isSending)
     }
 
-    @ViewBuilder private var problems: some View {
-        if case .failed(let error) = store.sending {
-            Section { Label(error.message.fromPrinter, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityIdentifier(AccessibilityID.Print.failure) }
+    private func row(_ tray: PrinterState.Tray, for slot: Int) -> some View {
+        let isChosen = options.trays.indices.contains(slot) && options.trays[slot] == tray.id
+        return Button {
+            if options.trays.indices.contains(slot) { options.trays[slot] = tray.id }
+        } label: {
+            HStack(spacing: 10) {
+                FilamentSwatch(color: tray.color, size: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(tray.label.fromPrinter): \(tray.product ?? tray.material ?? String(localized: "Empty"))").foregroundStyle(Color.primary)
+                    if let material = tray.material { Text(FilamentText.details(material, tray.color, of: tray.product ?? material)).font(.footnote).foregroundStyle(Color.subdued) }
+                }
+                Spacer(minLength: 0)
+                if isChosen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.actionText).accessibilityHidden(true) }
+            }
+            .padding(8)
+            .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+            .overlay { if isChosen { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.actionText, lineWidth: 2) } }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .disabled(tray.material == nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityIdentifier(AccessibilityID.Print.choice(slot, tray.id))
+    }
+
+    @ViewBuilder private var problems: some View {
         ForEach(warnings, id: \.self) { text in
             Section { Label(text, systemImage: "exclamationmark.triangle").accessibilityIdentifier(AccessibilityID.Print.warning) }
         }
@@ -139,6 +168,12 @@ struct PrintSheet: View {
             }
             Text("Keep the app open until the file is sent.").font(.footnote)
         } else if let printer {
+            // Here, because above it can be out of sight.
+            if case .failed(let error) = store.sending {
+                Label(error.message.fromPrinter, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.warningText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityID.Print.failure)
+            }
             if !store.canStartPrints(on: printer) {
                 Text(printer.link == .bambuLAN ? "Start the print at the printer, or allow starting from here on the printer's page." : "Start the print at the printer. From here it comes after tests with real printers.").font(.footnote)
             } else if printer.abilities.contains(.startAfterSending) {
@@ -147,6 +182,7 @@ struct PrintSheet: View {
                     .tint(.action)
                     .disabled(!canStart)
                     .accessibilityIdentifier(AccessibilityID.Print.start)
+                if let obstacle { Text(obstacle).font(.footnote).accessibilityIdentifier(AccessibilityID.Print.obstacle) }
             }
             Button { send(starts: false) } label: { Text(store.canStartPrints(on: printer) ? "Only Send the File" : "Send the File").frame(maxWidth: .infinity, minHeight: 34) }
                 .buttonStyle(.bordered)
@@ -158,11 +194,13 @@ struct PrintSheet: View {
 
     // MARK: Checks
 
-    private var used: [(slot: Int, material: String, color: String?)] {
+    private var used: [(slot: Int, material: String, product: String, color: String?)] {
         output.summary.filaments.map { use in
             let values = workspace.settings.filaments.indices.contains(use.slot) ? workspace.settings.filaments[use.slot].values : [:]
             let color = values["default_filament_colour"]?.texts.first
-            return (use.slot, values["filament_type"]?.texts.first ?? "Filament", color?.isEmpty == false ? color : nil)
+            // Without the printers it is for: "Bambu PLA Basic @BBL X1C".
+            let product = workspace.selectedName(.filament, slot: use.slot).map { $0.split(separator: " @").first.map(String.init) ?? $0 }, material = values["filament_type"]?.texts.first ?? "Filament"
+            return (use.slot, material, product ?? material, color?.isEmpty == false ? color : nil)
         }
     }
 
@@ -202,17 +240,38 @@ struct PrintSheet: View {
     private var canSend: Bool { !workspace.isOutdated && output.blockingWarnings.isEmpty && !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// Starting needs more than sending: a wrong start can damage a printer.
-    private var canStart: Bool {
-        guard canSend, warnings.isEmpty, let printer else { return false }
-        guard printer.abilities.contains(.status) else { return true }
-        guard let state, state.isFree else { return false }
-        return state.trays.isEmpty || used.allSatisfy { options.trays.indices.contains($0.slot) && options.trays[$0.slot] != nil }
+    private var canStart: Bool { canSend && warnings.isEmpty && printer != nil && obstacle == nil }
+
+    /// Why a print cannot start, when no warning says it. A pale button alone explains nothing.
+    private var obstacle: String? {
+        guard let printer else { return nil }
+        if workspace.isOutdated { return String(localized: "The plate has changed. Slice it again.") }
+        if let warning = output.blockingWarnings.first { return warning.text.translated }
+        if !warnings.isEmpty { return warnings[0] }
+        guard printer.abilities.contains(.status) else { return nil }
+        guard let state else { return String(localized: "Waiting for the printer.") }
+        guard state.isFree else {
+            switch state.activity {
+            case .connecting: return String(localized: "Connecting to the printer.")
+            case .offline(let reason): return reason.fromPrinter
+            default: return String(localized: "The printer is busy: \(state.title)")
+            }
+        }
+        let isChosen = state.trays.isEmpty || used.allSatisfy { options.trays.indices.contains($0.slot) && options.trays[$0.slot] != nil }
+        return isChosen ? nil : String(localized: "Choose what to print with for each filament.")
     }
 
     private func send(starts: Bool) {
         guard let printer else { return }
         options.startsPrinting = starts
         let output = output, link = printer.link
-        store.send({ try await output.printerFile(for: link) }, as: name.trimmingCharacters(in: .whitespaces) + (link != .bambuLAN && output.hostsNeed3MF ? ".gcode" : ""), to: printer, options: options) { sent = printer }
+        store.send({ try await output.printerFile(for: link) }, as: name.trimmingCharacters(in: .whitespaces) + (link != .bambuLAN && output.hostsNeed3MF ? ".gcode" : ""), to: printer, options: options) {
+            guard starts else { return sent = printer }
+            // A person wants to see the first layer.
+            store.showsPicture = true
+            store.wanted = printer.id
+            AppNavigation.shared.tab = .printers
+            dismiss()
+        }
     }
 }

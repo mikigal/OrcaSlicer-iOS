@@ -1,11 +1,11 @@
 import SlicerEngine
 import SwiftUI
 
-/// The printer by hand, laid out like in Bambu Lab's own app: what is warm, what blows, the light, and moving. Shows only what the
-/// printer says it can do now.
+/// The printer by hand, laid out like in Bambu Lab's own app: the nozzles on a wide card, and a card for everything else. Shows only
+/// what the printer says it can do now.
 struct ControlPanel: View {
     private enum Editing: Identifiable, Hashable {
-        case nozzle, bed, chamber
+        case nozzles, bed, chamber, motion
         case fan(PrinterFan)
         var id: Self { self }
     }
@@ -14,8 +14,6 @@ struct ControlPanel: View {
     let printer: Printer
     let state: PrinterState
     @State private var editing: Editing?
-    @State private var distance = 10.0
-    @State private var isHoming = false
     @State private var problem: String?
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -23,53 +21,87 @@ struct ControlPanel: View {
 
     var body: some View {
         Section {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) { tiles }
-                .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
-                // Not at the section: a list would attach it to each of its rows.
-                .sheet(item: $editing) { sheet($0) }
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.warningText)
-                    .accessibilityIdentifier(AccessibilityID.Control.problem)
+            VStack(spacing: 10) {
+                if !nozzles.isEmpty { nozzleCard }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) { cards }
             }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            // Not at the section: a list would attach it to each of its rows.
+            .sheet(item: $editing) { sheet($0) }
+            if let problem { ControlProblem(text: problem) }
         } header: {
             Text("Control").foregroundStyle(Color.subdued)
         }
-        if !controls.isEmpty { Section { movement } header: { Text("Move").foregroundStyle(Color.subdued) } footer: { movementNote } }
     }
 
-    // MARK: Tiles
+    private var nozzles: [PrinterState.Nozzle] { state.nozzles.isEmpty ? state.nozzle.map { [.init($0)] } ?? [] : state.nozzles }
 
-    @ViewBuilder private var tiles: some View {
-        heater("Nozzle", "arrow.down.to.line", state.nozzle, controls.nozzle, .nozzle, details: state.nozzleKind)
-        heater("Bed", "square.bottomhalf.filled", state.bed, controls.bed, .bed)
-        heater("Chamber", "cube.transparent", state.chamber, controls.chamber, .chamber)
-        ForEach(PrinterFan.allCases.filter { state.fans[$0] != nil }, id: \.self) { fan in
-            tile(fan.title, "fan", Self.percent(state.fans[fan] ?? 0), isOn: (state.fans[fan] ?? 0) > 0, canChange: controls.fans.contains(fan), AccessibilityID.Control.fan(fan.rawValue)) { editing = .fan(fan) }
+    // MARK: Cards
+
+    private var nozzleCard: some View {
+        Button { editing = .nozzles } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                CardTitle(title: String(localized: "Nozzle and Extruder"), opens: controls.nozzle != nil)
+                HStack {
+                    ForEach(Array(nozzles.enumerated()), id: \.offset) { i, nozzle in
+                        if i > 0 { Spacer() }
+                        VStack(spacing: 2) {
+                            Text("\(Int(nozzle.temperature.current.rounded()))").font(.title.weight(.semibold).monospacedDigit()).foregroundStyle(nozzle.temperature.target > 0 ? Color.changed : Color.primary)
+                            Text("/ \(Int(nozzle.temperature.target.rounded())) °C").font(.footnote.monospacedDigit()).foregroundStyle(Color.subdued)
+                            if let kind = nozzle.kind { Text(kind.fromPrinter).font(.caption).foregroundStyle(Color.subdued) }
+                        }
+                        // One nozzle stands in the middle, two stand where they are in the printer.
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .card()
         }
+        .buttonStyle(.plain)
+        .disabled(controls.nozzle == nil)
+        .accessibilityIdentifier(AccessibilityID.Control.heater("nozzle"))
+    }
+
+    @ViewBuilder private var cards: some View {
+        heater("Bed", state.bed, controls.bed, .bed)
+        heater("Chamber", state.chamber, controls.chamber, .chamber)
+        card(String(localized: "Move"), "XYZ", canChange: controls.canMove, AccessibilityID.Control.motion) { editing = .motion }
         if let isOn = state.isLightOn {
-            tile(String(localized: "Light"), isOn ? "lightbulb.fill" : "lightbulb", isOn ? String(localized: "On") : String(localized: "Off"), isOn: isOn, canChange: controls.hasLight, AccessibilityID.Control.light) { perform(.light(!isOn)) }
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Light").font(.footnote).foregroundStyle(Color.subdued)
+                    Text(isOn ? "On" : "Off").font(.headline)
+                }
+                Spacer(minLength: 0)
+                Toggle("Light", isOn: Binding(get: { isOn }, set: { perform(.light($0)) })).labelsHidden().disabled(!controls.hasLight)
+                    .accessibilityIdentifier(AccessibilityID.Control.light)
+            }
+            .card()
+        }
+        ForEach(PrinterFan.allCases.filter { state.fans[$0] != nil }, id: \.self) { fan in
+            card(fan.title, Self.percent(state.fans[fan] ?? 0), canChange: controls.fans.contains(fan), AccessibilityID.Control.fan(fan.rawValue)) { editing = .fan(fan) }
         }
         if let speed = state.speed {
             Menu {
                 Picker("Speed", selection: Binding(get: { speed }, set: { perform(.speed($0)) })) { ForEach(PrintSpeed.allCases, id: \.self) { Text($0.title).tag($0) } }
             } label: {
-                TileContent(title: String(localized: "Speed"), symbol: "gauge.with.dots.needle.50percent", value: speed.title, details: nil, isOn: false, canChange: controls.hasSpeed)
+                CardContent(title: String(localized: "Speed"), value: speed.title, opens: controls.hasSpeed)
             }
             .disabled(!controls.hasSpeed)
             .accessibilityIdentifier(AccessibilityID.Control.speed)
         }
     }
 
-    @ViewBuilder private func heater(_ title: LocalizedStringResource, _ symbol: String, _ temperature: PrinterState.Temperature?, _ limit: Double?, _ kind: Editing, details: String? = nil) -> some View {
+    @ViewBuilder private func heater(_ title: LocalizedStringResource, _ temperature: PrinterState.Temperature?, _ limit: Double?, _ kind: Editing) -> some View {
         if let temperature {
             let now = Int(temperature.current.rounded())
-            let value = temperature.target > 0 ? "\(now) / \(Int(temperature.target.rounded())) °C" : "\(now) °C"
-            tile(String(localized: title), symbol, value, details: details, isOn: temperature.target > 0, canChange: limit != nil, AccessibilityID.Control.heater("\(kind)")) { editing = kind }
+            card(String(localized: title), limit == nil && temperature.target == 0 ? "\(now) °C" : "\(now) / \(Int(temperature.target.rounded())) °C", canChange: limit != nil, AccessibilityID.Control.heater("\(kind)")) { editing = kind }
         }
     }
 
-    private func tile(_ title: String, _ symbol: String, _ value: String, details: String? = nil, isOn: Bool, canChange: Bool, _ identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { TileContent(title: title, symbol: symbol, value: value, details: details, isOn: isOn, canChange: canChange) }
+    private func card(_ title: String, _ value: String, canChange: Bool, _ identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { CardContent(title: title, value: value, opens: canChange) }
             .buttonStyle(.plain)
             .disabled(!canChange)
             .accessibilityIdentifier(identifier)
@@ -77,114 +109,168 @@ struct ControlPanel: View {
 
     @ViewBuilder private func sheet(_ kind: Editing) -> some View {
         switch kind {
-        case .nozzle: TemperatureSheet(title: String(localized: "Nozzle"), current: state.nozzle, limit: controls.nozzle ?? 0, usual: [("PLA", 220), ("PETG", 245), ("ABS", 260)]) { perform(.nozzleTemperature($0)) }
+        case .nozzles: NozzleSheet(nozzles: nozzles, controls: controls, perform: send)
         case .bed: TemperatureSheet(title: String(localized: "Bed"), current: state.bed, limit: controls.bed ?? 0, usual: [("PLA", 55), ("PETG", 70), ("ABS", 90)]) { perform(.bedTemperature($0)) }
         case .chamber: TemperatureSheet(title: String(localized: "Chamber"), current: state.chamber, limit: controls.chamber ?? 0, usual: []) { perform(.chamberTemperature($0)) }
+        case .motion: MotionSheet(controls: controls, perform: send)
         case .fan(let fan): FanSheet(title: fan.title, value: state.fans[fan] ?? 0) { perform(.fan(fan, $0)) }
         }
     }
 
     private static func percent(_ part: Double) -> String { part > 0 ? part.formatted(.percent.precision(.fractionLength(0))) : String(localized: "Off") }
 
-    // MARK: Moving
+    private func perform(_ command: PrinterCommand) { Task { problem = await send(command) } }
 
-    private var movement: some View {
-        VStack(spacing: 14) {
-            Picker("Distance", selection: $distance) {
-                ForEach([1.0, 10, 50], id: \.self) { Text("\(Int($0)) mm").tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier(AccessibilityID.Control.distance)
-            HStack(spacing: 20) {
-                pad
-                column("Z", "plus", "minus", String(localized: "Nozzle and plate apart"), String(localized: "Nozzle and plate together"), isEnabled: controls.canMove) { perform(.move(.z, $0 * min(distance, 10))) }
-                // As slowly as a person can watch it.
-                column(String(localized: "Filament"), "chevron.up", "chevron.down", String(localized: "Pull the filament back"), String(localized: "Push the filament"), isEnabled: controls.canExtrude) { perform(.extrude(-$0 * 10)) }
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .padding(.vertical, 6)
-        .confirmationDialog("The toolhead and the plate move to their start. Is nothing in their way?", isPresented: $isHoming, titleVisibility: .visible) {
-            Button("Home") { perform(.home) }.accessibilityIdentifier(AccessibilityID.Control.homeConfirm)
-        }
+    /// Returns why the printer did not take it.
+    private func send(_ command: PrinterCommand) async -> String? {
+        do throws(PrinterError) {
+            try await store.perform(command, on: printer)
+            return nil
+        } catch { return error.message.fromPrinter }
     }
+}
 
-    @ViewBuilder private var movementNote: some View {
-        if !controls.canMove {
-            Text("The printer can only be moved while it does not print.").foregroundStyle(Color.subdued)
-        } else if !controls.canExtrude {
-            Text("Filament can only be moved with a warm nozzle.").foregroundStyle(Color.subdued)
-        }
+private extension View {
+    func card() -> some View {
+        frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+            .contentShape(.rect)
     }
+}
 
-    /// X and Y around the button for home.
-    private var pad: some View {
-        ZStack {
-            Circle().fill(Color(.tertiarySystemFill))
-            arrow("chevron.up", "Y +", .y, 1).offset(y: -54)
-            arrow("chevron.down", "Y −", .y, -1).offset(y: 54)
-            arrow("chevron.left", "X −", .x, -1).offset(x: -54)
-            arrow("chevron.right", "X +", .x, 1).offset(x: 54)
-            Button { isHoming = true } label: { Image(systemName: "house.fill").frame(width: 48, height: 48).background(Color(.systemBackground), in: .circle).contentShape(.circle) }
-                .accessibilityLabel("Home")
-                .accessibilityIdentifier(AccessibilityID.Control.home)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(controls.canMove ? Color.actionText : Color.secondary)
-        .frame(width: 160, height: 160)
-        .disabled(!controls.canMove)
-    }
+private struct CardTitle: View {
+    let title: String
+    let opens: Bool
 
-    private func arrow(_ symbol: String, _ label: String, _ axis: PrinterAxis, _ direction: Double) -> some View {
-        Button { perform(.move(axis, direction * distance)) } label: { Image(systemName: symbol).font(.title3.weight(.semibold)).frame(width: 48, height: 48).contentShape(.rect) }
-            .accessibilityLabel(Text(verbatim: label))
-            .accessibilityIdentifier(AccessibilityID.Control.move(label))
-    }
-
-    private func column(_ title: String, _ up: String, _ down: String, _ upLabel: String, _ downLabel: String, isEnabled: Bool, move: @escaping (Double) -> Void) -> some View {
-        VStack(spacing: 6) {
-            Button { move(1) } label: { Image(systemName: up).font(.title3.weight(.semibold)).frame(width: 52, height: 56).contentShape(.rect) }.accessibilityLabel(upLabel)
-            Text(title).font(.footnote).foregroundStyle(Color.subdued).fixedSize()
-            Button { move(-1) } label: { Image(systemName: down).font(.title3.weight(.semibold)).frame(width: 52, height: 56).contentShape(.rect) }.accessibilityLabel(downLabel)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(isEnabled ? Color.actionText : Color.secondary)
-        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 16))
-        .disabled(!isEnabled)
-    }
-
-    private func perform(_ command: PrinterCommand) {
-        Task {
-            problem = nil
-            do throws(PrinterError) { try await store.perform(command, on: printer) } catch { problem = error.message.fromPrinter }
+    var body: some View {
+        HStack {
+            Text(title).font(.footnote).foregroundStyle(Color.subdued)
+            Spacer(minLength: 0)
+            if opens { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Color.subdued).accessibilityHidden(true) }
         }
     }
 }
 
-private struct TileContent: View {
+private struct CardContent: View {
     let title: String
-    let symbol: String
     let value: String
-    let details: String?
-    let isOn: Bool
-    let canChange: Bool
+    let opens: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: symbol).foregroundStyle(isOn ? Color.changed : Color.subdued)
-                Text(title).font(.footnote).foregroundStyle(Color.subdued)
-                Spacer(minLength: 0)
-                if canChange { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Color.subdued).accessibilityHidden(true) }
-            }
+            CardTitle(title: title, opens: opens)
             Text(value).font(.headline.monospacedDigit()).foregroundStyle(Color.primary)
-            if let details { Text(details.fromPrinter).font(.caption).foregroundStyle(Color.subdued) }
         }
-        .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
-        .padding(10)
-        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12))
-        .contentShape(.rect)
+        .card()
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ControlProblem: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.warningText)
+            .accessibilityIdentifier(AccessibilityID.Control.problem)
+    }
+}
+
+/// Each nozzle, its temperature and its filament.
+private struct NozzleSheet: View {
+    let nozzles: [PrinterState.Nozzle]
+    let controls: PrinterControls
+    let perform: (PrinterCommand) async -> String?
+    @State private var chosen = 0
+    @State private var wanted: Double?
+    @State private var problem: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private var limit: Double { controls.nozzle ?? 0 }
+    private var temperature: PrinterState.Temperature { nozzles.indices.contains(chosen) ? nozzles[chosen].temperature : .init(current: 0, target: 0) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if nozzles.count == 2 {
+                    Picker("Nozzle", selection: Binding(get: { chosen }, set: { (chosen, wanted) = ($0, nil) })) {
+                        Text("Left").tag(0)
+                        Text("Right").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                }
+                TemperatureFields(current: temperature, limit: limit, usual: [("PLA", 220), ("PETG", 245), ("ABS", 260)], wanted: $wanted) { send(.nozzleTemperature($0, nozzle: chosen)) }
+                Section {
+                    HStack(spacing: 12) {
+                        Button("Pull Back 10 mm", systemImage: "chevron.up") { send(.extrude(-10, nozzle: chosen)) }
+                        Button("Push 10 mm", systemImage: "chevron.down") { send(.extrude(10, nozzle: chosen)) }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonStyle(.bordered)
+                    .disabled(!controls.extruding.contains(chosen))
+                } header: {
+                    Text("Filament").foregroundStyle(Color.subdued)
+                } footer: {
+                    if !controls.extruding.contains(chosen) { Text("Filament can only be moved with a warm nozzle, and not while it prints.").foregroundStyle(Color.subdued) }
+                }
+                if let problem { ControlProblem(text: problem) }
+            }
+            .tint(.actionText)
+            .navigationTitle("Nozzle and Extruder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { AppNavigation.shared.finishTyping { dismiss() } }.accessibilityIdentifier(AccessibilityID.Control.done) } }
+        }
+        .presentationDetents([.medium, .large])
+        .blocksMenuBar()
+    }
+
+    private func send(_ command: PrinterCommand) { Task { problem = await perform(command) } }
+}
+
+/// A target, the usual ones, and off.
+private struct TemperatureFields: View {
+    let current: PrinterState.Temperature?
+    let limit: Double
+    let usual: [(material: String, degrees: Double)]
+    @Binding var wanted: Double?
+    let set: (Double) -> Void
+
+    private var value: Double { wanted ?? current?.target ?? 0 }
+
+    var body: some View {
+        Section {
+            HStack {
+                Text("Target")
+                Spacer()
+                NumberField(title: String(localized: "Target"), value: value, unit: "°C", digits: 0) { wanted = min(max($0, 0), limit) }
+                    .accessibilityIdentifier(AccessibilityID.Control.target)
+            }
+            Slider(value: Binding(get: { value }, set: { wanted = $0.rounded() }), in: 0...max(limit, 1)) { Text("Target") }
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(usual.filter { $0.degrees <= limit }, id: \.material) { entry in
+                        Button("\(entry.material) \(Int(entry.degrees)) °C") { wanted = entry.degrees }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            HStack {
+                Button("Turn Off", role: .destructive) {
+                    wanted = nil
+                    set(0)
+                }
+                .foregroundStyle(Color.warningText)
+                .accessibilityIdentifier(AccessibilityID.Control.off)
+                Spacer()
+                Button("Set") { AppNavigation.shared.finishTyping { set(value) } }.buttonStyle(.borderedProminent).tint(.action).accessibilityIdentifier(AccessibilityID.Control.set)
+            }
+            .buttonStyle(.borderless)
+        } header: {
+            Text("Temperature").foregroundStyle(Color.subdued)
+        } footer: {
+            Text("Up to \(Int(limit)) °C. Now it has \(Int((current?.current ?? 0).rounded())) °C.").foregroundStyle(Color.subdued)
+        }
     }
 }
 
@@ -197,44 +283,164 @@ private struct TemperatureSheet: View {
     @State private var wanted: Double?
     @Environment(\.dismiss) private var dismiss
 
-    private var value: Double { wanted ?? current?.target ?? 0 }
-
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack {
-                        Text("Target")
-                        Spacer()
-                        NumberField(title: String(localized: "Target"), value: value, unit: "°C", digits: 0) { wanted = min(max($0, 0), limit) }
-                            .accessibilityIdentifier(AccessibilityID.Control.target)
-                    }
-                    Slider(value: Binding(get: { value }, set: { wanted = $0.rounded() }), in: 0...max(limit, 1)) { Text("Target") }
-                } footer: {
-                    Text("Up to \(Int(limit)) °C. Now it has \(Int((current?.current ?? 0).rounded())) °C.").foregroundStyle(Color.subdued)
-                }
-                Section {
-                    ForEach(usual, id: \.material) { entry in
-                        Button("\(entry.material), \(Int(entry.degrees)) °C") { wanted = min(entry.degrees, limit) }
-                    }
-                    Button("Off", role: .destructive) { send(0) }.foregroundStyle(Color.warningText).accessibilityIdentifier(AccessibilityID.Control.off)
+                TemperatureFields(current: current, limit: limit, usual: usual, wanted: $wanted) { degrees in
+                    set(degrees)
+                    dismiss()
                 }
             }
             .tint(.actionText)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Set") { AppNavigation.shared.finishTyping { send(value) } }.accessibilityIdentifier(AccessibilityID.Control.set) }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .blocksMenuBar()
+    }
+}
+
+/// The toolhead and the plate by hand.
+private struct MotionSheet: View {
+    let controls: PrinterControls
+    let perform: (PrinterCommand) async -> String?
+    @State private var distance = 10.0
+    @State private var isHoming = false
+    @State private var problem: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                Picker("Distance", selection: $distance) {
+                    ForEach([1.0, 10, 50], id: \.self) { Text("\(Int($0)) mm").tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier(AccessibilityID.Control.distance)
+                HStack(spacing: 40) {
+                    pad
+                    column
+                }
+                if let problem { ControlProblem(text: problem) }
+                if !controls.canMove { Text("The printer can only be moved while it does not print.").font(.footnote).foregroundStyle(Color.subdued) }
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Move")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier(AccessibilityID.Control.done) } }
+            .confirmationDialog("The toolhead and the plate move to their start. Is nothing in their way?", isPresented: $isHoming, titleVisibility: .visible) {
+                Button("Home") { send(.home) }.accessibilityIdentifier(AccessibilityID.Control.homeConfirm)
             }
         }
         .presentationDetents([.medium, .large])
         .blocksMenuBar()
     }
 
-    private func send(_ degrees: Double) {
-        set(degrees)
-        dismiss()
+    /// X and Y around the button for home.
+    private var pad: some View {
+        ZStack {
+            Circle().fill(Color(.tertiarySystemFill))
+            arrow("chevron.up", "Y +", .y, 1).offset(y: -66)
+            arrow("chevron.down", "Y −", .y, -1).offset(y: 66)
+            arrow("chevron.left", "X −", .x, -1).offset(x: -66)
+            arrow("chevron.right", "X +", .x, 1).offset(x: 66)
+            Button { isHoming = true } label: { Image(systemName: "house.fill").font(.title3).frame(width: 58, height: 58).background(Color(.systemBackground), in: .circle).contentShape(.circle) }
+                .accessibilityLabel("Home")
+                .accessibilityIdentifier(AccessibilityID.Control.home)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(controls.canMove ? Color.actionText : Color.secondary)
+        .frame(width: 196, height: 196)
+        .disabled(!controls.canMove)
+    }
+
+    /// Never far at once: plate and nozzle can meet.
+    private var column: some View {
+        VStack(spacing: 10) {
+            Button { send(.move(.z, min(distance, 10))) } label: { Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 60, height: 64).contentShape(.rect) }.accessibilityLabel("Nozzle and plate apart")
+            Text(verbatim: "Z").font(.footnote).foregroundStyle(Color.subdued)
+            Button { send(.move(.z, -min(distance, 10))) } label: { Image(systemName: "minus").font(.title3.weight(.semibold)).frame(width: 60, height: 64).contentShape(.rect) }.accessibilityLabel("Nozzle and plate together")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(controls.canMove ? Color.actionText : Color.secondary)
+        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 20))
+        .disabled(!controls.canMove)
+    }
+
+    private func arrow(_ symbol: String, _ label: String, _ axis: PrinterAxis, _ direction: Double) -> some View {
+        Button { send(.move(axis, direction * distance)) } label: { Image(systemName: symbol).font(.title2.weight(.semibold)).frame(width: 56, height: 56).contentShape(.rect) }
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityIdentifier(AccessibilityID.Control.move(label))
+    }
+
+    private func send(_ command: PrinterCommand) { Task { problem = await perform(command) } }
+}
+
+/// The spools in the printer, each box with how damp it is.
+struct SpoolsView: View {
+    let state: PrinterState
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var units: [PrinterState.FilamentUnit] { state.units.isEmpty ? [.init(id: 0, label: "", trays: state.trays.map(\.id))] : state.units }
+
+    var body: some View {
+        ForEach(units) { unit in
+            VStack(alignment: .leading, spacing: 12) {
+                if !unit.label.isEmpty {
+                    HStack {
+                        Text(unit.label.fromPrinter).font(.subheadline.weight(.semibold))
+                        if let nozzle = unit.nozzle, state.nozzles.count == 2 { Text(nozzle == 0 ? "Left" : "Right").font(.footnote).foregroundStyle(Color.subdued) }
+                        Spacer()
+                        if let humidity = unit.humidity {
+                            Label(humidity.formatted(.percent.precision(.fractionLength(0))), systemImage: "humidity").font(.footnote.monospacedDigit()).foregroundStyle(Color.subdued)
+                        }
+                    }
+                }
+                let trays = unit.trays.compactMap { id in state.trays.first { $0.id == id } }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: textSize.isAccessibilitySize ? 2 : max(4, min(trays.count, 4))), spacing: 14) {
+                    ForEach(trays) { tray in spool(tray) }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func spool(_ tray: PrinterState.Tray) -> some View {
+        VStack(spacing: 4) {
+            Spool(color: tray.color)
+            Text(tray.label.fromPrinter).font(.footnote.weight(.semibold))
+            Text(tray.product?.replacing("Bambu ", with: "") ?? tray.material ?? String(localized: "Empty")).font(.caption)
+            if let material = tray.material, let color = tray.color { Text(FilamentColors.bundled.name(color, of: tray.product ?? material)).font(.caption).foregroundStyle(Color.subdued) }
+            if let remaining = tray.remaining { ProgressView(value: remaining).tint(Color.actionText).frame(width: 44).accessibilityLabel("Left on the spool") }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A spool from the side, in the colour of its filament.
+private struct Spool: View {
+    /// "RRGGBB"; nil for an empty place.
+    let color: String?
+
+    var body: some View {
+        let parts = color.flatMap(PrinterStore.components)
+        ZStack {
+            Ellipse().fill(Color(.systemGray3)).frame(width: 26, height: 62).offset(x: -13)
+            if let parts {
+                Rectangle().fill(Color(red: Double(parts[0]) / 255, green: Double(parts[1]) / 255, blue: Double(parts[2]) / 255)).frame(width: 26, height: 52)
+                    .overlay { Rectangle().strokeBorder(Color.subdued.opacity(0.4), lineWidth: 0.5) }
+            }
+            Ellipse().fill(Color(.systemGray2)).frame(width: 26, height: 62).offset(x: 13)
+            Ellipse().fill(Color(.systemGray4)).frame(width: 7, height: 17).offset(x: 13)
+        }
+        .frame(width: 54, height: 64)
+        .opacity(parts == nil ? 0.45 : 1)
+        .accessibilityHidden(true)
     }
 }
 

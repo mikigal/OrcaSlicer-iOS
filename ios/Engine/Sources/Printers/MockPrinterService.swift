@@ -48,11 +48,12 @@ actor MockPrinter {
         state.bed = .init(current: 24, target: 0)
         if hasTrays {
             state.chamber = .init(current: 27, target: 0)
-            state.nozzleKind = "0.4 mm, hardened steel"
+            state.nozzles = [.init(.init(current: 26, target: 0), kind: "0.4 mm, hardened steel")]
+            state.units = [.init(id: 0, label: "AMS-A", trays: [0, 1, 2, 3], humidity: 0.3)]
             state.fans = [.part: 0, .auxiliary: 0, .chamber: 0.3]
             state.isLightOn = true
             state.speed = .standard
-            state.trays = [.init(id: 0, label: "A1", material: "PLA", color: "1E90FF"), .init(id: 1, label: "A2", material: "PLA", color: "FFFFFF"),
+            state.trays = [.init(id: 0, label: "A1", material: "PLA", product: "Bambu PLA Basic", color: "0A2989", remaining: 0.6), .init(id: 1, label: "A2", material: "PLA", product: "Bambu PLA Matte", color: "FFFFFF"),
                            .init(id: 2, label: "A3", material: "PETG", color: "222222"), .init(id: 3, label: "A4", material: nil, color: nil)]
         }
     }
@@ -71,6 +72,7 @@ actor MockPrinter {
 
     private func change(_ change: (inout PrinterState) -> Void) {
         change(&state)
+        if !state.nozzles.isEmpty, let nozzle = state.nozzle { state.nozzles[0].temperature = nozzle }
         if state.isLightOn != nil { state.controls = controls }
         for listener in listeners.values { listener.yield(state) }
     }
@@ -113,7 +115,7 @@ actor MockPrinter {
         controls.hasLight = true
         controls.hasSpeed = !state.isFree
         controls.canMove = state.isFree
-        controls.canExtrude = state.isFree && (state.nozzle?.current ?? 0) >= 170
+        controls.extruding = state.isFree && (state.nozzle?.current ?? 0) >= 170 ? [0] : []
         return controls
     }
 
@@ -121,8 +123,8 @@ actor MockPrinter {
     func perform(_ command: PrinterCommand) -> Bool {
         let controls = controls
         switch command {
-        case .nozzleTemperature(let degrees):
-            guard degrees >= 0, degrees <= controls.nozzle ?? 0 else { return false }
+        case .nozzleTemperature(let degrees, let nozzle):
+            guard nozzle == 0, degrees >= 0, degrees <= controls.nozzle ?? 0 else { return false }
             change { $0.nozzle = .init(current: $0.nozzle?.current ?? 0, target: degrees) }
         case .bedTemperature(let degrees):
             guard degrees >= 0, degrees <= controls.bed ?? 0 else { return false }
@@ -146,7 +148,7 @@ actor MockPrinter {
             case .y: position!.y += distance
             case .z: position!.z += distance
             }
-        case .extrude: return controls.canExtrude
+        case .extrude(_, let nozzle): return controls.extruding.contains(nozzle)
         }
         heat()
         return true

@@ -169,6 +169,18 @@ struct PrinterStoreTests {
         // It stays away after a launch.
         #expect(try device(0).printers.isEmpty && device(1).printers.isEmpty)
 
+        // One that was added before printers were shared has no date.
+        let old = bambu("192.168.0.99")
+        try #require(UserDefaults(suiteName: suites[0])).set(JSONEncoder().encode([old]), forKey: "networkPrinters")
+        #expect(keychains[0].save(code, for: old.id))
+        let updated = try device(0)
+        pad.sync()
+        #expect(pad.printers == [old] && pad.savedSecret(old.id) == code)
+        updated.remove(old.id)
+        pad.sync()
+        #expect(pad.printers.isEmpty)
+        phone.sync()
+
         // The same one on both before they know of each other.
         pad.syncs = false
         try phone.add(bambu(), code)
@@ -208,14 +220,14 @@ struct PrinterStoreTests {
             }
             return false
         }
-        #expect(try await wait { $0.controls.canMove && !$0.controls.canExtrude && !$0.controls.hasSpeed })
-        try await store.perform(.nozzleTemperature(220), on: printer)
-        #expect(try await wait { $0.nozzle?.current == 220 && $0.controls.canExtrude })
-        try await store.perform(.extrude(10), on: printer)
+        #expect(try await wait { $0.controls.canMove && $0.controls.extruding.isEmpty && !$0.controls.hasSpeed })
+        try await store.perform(.nozzleTemperature(220, nozzle: 0), on: printer)
+        #expect(try await wait { $0.nozzles.first?.temperature.current == 220 && $0.controls.extruding == [0] })
+        try await store.perform(.extrude(10, nozzle: 0), on: printer)
         try await store.perform(.fan(.part, 0.5), on: printer)
         try await store.perform(.light(false), on: printer)
         #expect(try await wait { $0.fans[.part] == 0.5 && $0.isLightOn == false })
-        await #expect(throws: PrinterError.self) { try await store.perform(.nozzleTemperature(400), on: printer) }
+        await #expect(throws: PrinterError.self) { try await store.perform(.nozzleTemperature(400, nozzle: 0), on: printer) }
         await #expect(throws: PrinterError.self) { try await store.perform(.speed(.sport), on: printer) }
 
         // Nothing moves while it prints.
@@ -226,6 +238,13 @@ struct PrinterStoreTests {
         #expect(try await wait { !$0.controls.canMove && $0.controls.hasSpeed })
         await #expect(throws: PrinterError.self) { try await store.perform(.home, on: printer) }
         try await store.stop(printer)
+    }
+
+    @Test(arguments: [
+        ("FFFFFF", "Bambu PLA Basic @BBL X1C", "Jade White"), ("#FFFFFFFF", "Bambu PLA Matte", "Ivory White"), ("FFFFFF", "PLA", "White"), ("FF6A13", "Bambu PLA Basic", "Orange"),
+        ("1E90FF", "PLA", "Blue"), ("222222", "PETG", "Black"), ("808080", "PLA", "Gray"), ("FF0000", "Generic ABS", "Red"), ("", "PLA", ""),
+    ]) func colorsHaveNames(color: String, filament: String, name: String) {
+        #expect(FilamentColors.bundled.name(color, of: filament) == name)
     }
 
     @Test func someModelsCanDoLess() {

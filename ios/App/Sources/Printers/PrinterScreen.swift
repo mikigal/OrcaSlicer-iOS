@@ -27,11 +27,12 @@ struct PrinterScreen: View {
             List {
                 if store.isSimulated { SimulatedNote() }
                 if let state = store.states[id] {
-                    // How to stop a print comes before everything else.
+                    // The picture comes first, as in Bambu Lab's own app, and is never so high that it hides how to stop a print.
+                    if store.showsPicture { picture }
                     status(printer, state)
-                    picture
+                    if !store.showsPicture { picture }
                     if state.controls.isEmpty { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state) }
-                    if !state.trays.isEmpty { trays(state.trays) }
+                    if !state.trays.isEmpty { spools(state) }
                 } else if !printer.abilities.contains(.status) {
                     Text("This printer can receive files. What it is doing is shown on its own page.")
                 }
@@ -82,7 +83,7 @@ struct PrinterScreen: View {
                 if store.showsPicture {
                     CameraView(camera: camera, hide: { store.showsPicture = false }, enlarge: { isLarge = true })
                         .id(ObjectIdentifier(camera))
-                        .frame(maxWidth: .infinity, maxHeight: 360)
+                        .frame(maxWidth: .infinity, maxHeight: 320)
                         .background(.black)
                         .listRowInsets(EdgeInsets())
                 } else {
@@ -151,20 +152,8 @@ struct PrinterScreen: View {
         }
     }
 
-    private func trays(_ trays: [PrinterState.Tray]) -> some View {
-        Section {
-            ForEach(trays) { tray in
-                HStack {
-                    FilamentSwatch(color: tray.color)
-                    Text(tray.label.fromPrinter)
-                    Spacer()
-                    Text(tray.material ?? String(localized: "Empty")).foregroundStyle(Color.subdued)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        } header: {
-            Text("Filament").foregroundStyle(Color.subdued)
-        }
+    private func spools(_ state: PrinterState) -> some View {
+        Section { SpoolsView(state: state) } header: { Text("Filament").foregroundStyle(Color.subdued) }
     }
 
     private func details(_ printer: Printer) -> some View {

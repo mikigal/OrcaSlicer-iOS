@@ -110,6 +110,9 @@
         }
       }
     },
+    "/ %lld °C" : {
+      "shouldTranslate" : false
+    },
     "%@" : {
       "shouldTranslate" : false
     },
@@ -125,6 +128,17 @@
       }
     },
     "%@ (%lld)" : {
+      "shouldTranslate" : false
+    },
+    "%@ %lld °C" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$lld °C"
+          }
+        }
+      },
       "shouldTranslate" : false
     },
     "%@ → %@" : {
@@ -238,17 +252,6 @@
           }
         }
       }
-    },
-    "%@, %lld °C" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, %2$lld °C"
-          }
-        }
-      },
-      "shouldTranslate" : false
     },
     "%@: %@" : {
       "localizations" : {
@@ -1024,12 +1027,42 @@
         }
       }
     },
+    "Beige" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beżowy"
+          }
+        }
+      }
+    },
+    "Black" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czarny"
+          }
+        }
+      }
+    },
     "Block" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blokuj"
+          }
+        }
+      }
+    },
+    "Blue" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niebieski"
           }
         }
       }
@@ -1070,6 +1103,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Brim"
+          }
+        }
+      }
+    },
+    "Brown" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brązowy"
           }
         }
       }
@@ -1164,12 +1207,12 @@
         }
       }
     },
-    "Choose" : {
+    "Choose what to print with for each filament." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wybierz"
+            "value" : "Wybierz, czym drukować każdy filament."
           }
         }
       }
@@ -1260,6 +1303,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Łączenie"
+          }
+        }
+      }
+    },
+    "Connecting to the printer." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łączenie z drukarką."
           }
         }
       }
@@ -1748,12 +1801,12 @@
         }
       }
     },
-    "Filament can only be moved with a warm nozzle." : {
+    "Filament can only be moved with a warm nozzle, and not while it prints." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filament można przesuwać tylko przy ciepłej dyszy."
+            "value" : "Filament można przesuwać tylko przy ciepłej dyszy i nie w trakcie druku."
           }
         }
       }
@@ -1940,6 +1993,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wrócić do wartości z presetów?"
+          }
+        }
+      }
+    },
+    "Gray" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szary"
+          }
+        }
+      }
+    },
+    "Green" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zielony"
           }
         }
       }
@@ -2346,6 +2419,26 @@
         }
       }
     },
+    "Left" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lewa"
+          }
+        }
+      }
+    },
+    "Left on the spool" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zostało na szpuli"
+          }
+        }
+      }
+    },
     "Legend" : {
       "localizations" : {
         "pl" : {
@@ -2412,6 +2505,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Światło"
+          }
+        }
+      }
+    },
+    "Light Gray" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jasnoszary"
           }
         }
       }
@@ -2875,6 +2978,16 @@
         }
       }
     },
+    "Nozzle and Extruder" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dysza i ekstruder"
+          }
+        }
+      }
+    },
     "Nozzle and plate apart" : {
       "localizations" : {
         "pl" : {
@@ -3021,6 +3134,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otwiera ustawienia"
+          }
+        }
+      }
+    },
+    "Orange" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pomarańczowy"
           }
         }
       }
@@ -3235,6 +3358,16 @@
         }
       }
     },
+    "Pink" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Różowy"
+          }
+        }
+      }
+    },
     "Plate" : {
       "localizations" : {
         "pl" : {
@@ -3385,6 +3518,16 @@
         }
       }
     },
+    "Print with" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drukuj z"
+          }
+        }
+      }
+    },
     "Printed Part" : {
       "localizations" : {
         "pl" : {
@@ -3435,22 +3578,32 @@
         }
       }
     },
-    "Pull the filament back" : {
+    "Pull Back 10 mm" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cofnij filament"
+            "value" : "Cofnij 10 mm"
           }
         }
       }
     },
-    "Push the filament" : {
+    "Purple" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wysuń filament"
+            "value" : "Fioletowy"
+          }
+        }
+      }
+    },
+    "Push 10 mm" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysuń 10 mm"
           }
         }
       }
@@ -3486,6 +3639,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywanie timelapse"
+          }
+        }
+      }
+    },
+    "Red" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czerwony"
           }
         }
       }
@@ -3820,6 +3983,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij: %@"
+          }
+        }
+      }
+    },
+    "Right" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prawa"
           }
         }
       }
@@ -4958,6 +5131,16 @@
         }
       }
     },
+    "The plate has changed. Slice it again." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płyta się zmieniła. Potnij ją jeszcze raz."
+          }
+        }
+      }
+    },
     "The Plate Is Empty" : {
       "localizations" : {
         "pl" : {
@@ -4994,6 +5177,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Drukarka nie wykonała polecenia"
+          }
+        }
+      }
+    },
+    "The printer is busy: %@" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drukarka jest zajęta: %@"
           }
         }
       }
@@ -5274,12 +5467,32 @@
         }
       }
     },
+    "Turn Off" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyłącz"
+          }
+        }
+      }
+    },
     "Turn On" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Włącz"
+          }
+        }
+      }
+    },
+    "Turquoise" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turkusowy"
           }
         }
       }
@@ -5410,6 +5623,16 @@
         }
       }
     },
+    "Waiting for the printer." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czekam na drukarkę."
+          }
+        }
+      }
+    },
     "Watch the first layer. You can stop the print in the Printers tab." : {
       "localizations" : {
         "pl" : {
@@ -5470,6 +5693,16 @@
         }
       }
     },
+    "White" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biały"
+          }
+        }
+      }
+    },
     "With their access codes, over your iCloud Keychain. A new one needs a moment to appear." : {
       "localizations" : {
         "pl" : {
@@ -5496,6 +5729,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "X, Y i Z to środek części. Można ją też przeciągnąć palcem."
+          }
+        }
+      }
+    },
+    "Yellow" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Żółty"
           }
         }
       }
