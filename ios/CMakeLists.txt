@@ -38,6 +38,7 @@ add_compile_definitions(NDEBUG BOOST_NO_CXX98_FUNCTION_BASE _HAS_AUTO_PTR_ETC=0)
 add_compile_options(-w)
 
 include_directories(BEFORE SYSTEM ${CMAKE_CURRENT_LIST_DIR}/compat/common)
+include_directories(BEFORE SYSTEM ${CMAKE_CURRENT_LIST_DIR}/compat/allocator)
 if (NOT SLICER_PLATFORM STREQUAL "macosx")
     include_directories(BEFORE SYSTEM ${CMAKE_CURRENT_LIST_DIR}/compat/ios)
 endif ()
