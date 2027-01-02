@@ -231,6 +231,32 @@ struct WorkspaceTests {
 
     private let fromAbove = Ray(origin: [128, 128, 100], direction: [0, 0, -1])
 
+    /// Several colours are seen all the time, and move with the model.
+    @Test func paintedFilamentsAreShown() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        await w.addFilament()
+        #expect(w.paintedSurfaces.isEmpty)
+        try await paint(w, .filaments, at: fromAbove)
+        var surface = try #require(w.paintedSurfaces.first)
+        #expect(w.paintedSurfaces.count == 1 && surface.isOnSurface && surface.color != w.color(of: w.models[0]))
+        #expect(abs(surface.bounds.min.z - 20) < 0.01)
+        var p = w.models[0].object.placement
+        p.position.x = 60
+        w.place(w.models[0].id, at: p)
+        await w.finishPlacing()
+        surface = try #require(w.paintedSurfaces.first)
+        #expect(abs(surface.bounds.min.x - 50) < 0.01 && abs(surface.bounds.max.x - 70) < 0.01)
+        await w.undo()
+        await w.undo()
+        #expect(w.paintedSurfaces.isEmpty)
+        await w.redo()
+        #expect(w.paintedSurfaces.count == 1)
+        // A slot that is gone takes its paint along.
+        await w.removeFilament(slot: 1)
+        #expect(w.paintedSurfaces.isEmpty && w.failure == nil)
+    }
+
     @Test func paintIsKeptByUndoCopiesAndTheNextLaunch() async throws {
         let store = plateStore()
         defer { store.clear() }

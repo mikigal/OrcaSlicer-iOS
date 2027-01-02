@@ -52,11 +52,15 @@ final class Workspace {
         let geometry: MeshGeometry?
         /// Where the object stood when its mesh was read.
         let meshMatrix: simd_double4x4
+        /// What is painted with each filament, and where the object stood then. nil when it has to be read again.
+        fileprivate(set) var paint: (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4)?
         var id: ObjectID { object.id }
 
         /// Moves the mesh to where the object stands now.
-        var transform: simd_float4x4 {
-            let m = object.matrix * meshMatrix.inverse
+        var transform: simd_float4x4 { transform(from: meshMatrix) }
+
+        func transform(from matrix: simd_double4x4) -> simd_float4x4 {
+            let m = object.matrix * matrix.inverse
             return simd_float4x4(columns: (SIMD4<Float>(m[0]), SIMD4<Float>(m[1]), SIMD4<Float>(m[2]), SIMD4<Float>(m[3])))
         }
 
@@ -659,6 +663,7 @@ final class Workspace {
             guard let key = keys[object.id], wanted.contains(key), !object.fileContent.intersection(content).isEmpty else { continue }
             warnings += try await engine.takeOver(object.fileContent.intersection(content), for: object.id, in: project).map(\.text.translated)
             sources[key]?.content = content
+            if let i = models.firstIndex(where: { $0.id == object.id }) { models[i].paint = nil }
             revision += 1
         }
         if !warnings.isEmpty { tell(Notice(title: Self.projectTitle, text: Array(NSOrderedSet(array: warnings)).compactMap { $0 as? String }.joined(separator: "\n\n"))) }
@@ -731,6 +736,7 @@ final class Workspace {
                 list.append(Model(object: object, key: key, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }, meshMatrix: object.matrix))
             }
         }
+        for i in list.indices where list[i].paint == nil { list[i].paint = await readPaint(list[i].object) }
         // Models that undo brought back are last in the engine. Here they get their old place.
         models = list.sorted { $0.key < $1.key }
         forgetUnused()
@@ -838,6 +844,31 @@ final class Workspace {
             do { try await engine.changeSetting(key, to: value, in: kind, slot: entry.slot) } catch { lost.append(settings.definitions[key]?.title ?? key) }
         }
         return lost
+    }
+
+    /// Only filaments are shown when nobody paints, as in the desktop app.
+    private func readPaint(_ object: ModelObject) async -> (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4) {
+        var surfaces: [(slot: Int, geometry: MeshGeometry)] = []
+        if object.painted.contains(.filaments), let device = Graphics.shared?.device, let id = try? await engine.openPainting(.filaments, of: object.id, in: project) {
+            for slot in selection.filaments.indices {
+                if let mesh = try? await engine.paintedMesh(slot + 1, in: id), let geometry = MeshGeometry(mesh: mesh, device: device) { surfaces.append((slot, geometry)) }
+            }
+            await engine.closePainting(id)
+        }
+        return (surfaces, object.matrix)
+    }
+
+    /// The painted surfaces of all models, as they stand now.
+    var paintedSurfaces: [PlacedMesh] {
+        let colors = filamentColors
+        return models.flatMap { model in
+            (model.paint?.surfaces ?? []).filter { colors.indices.contains($0.slot) }.map { slot, geometry in
+                var mesh = PlacedMesh(geometry, transform: model.transform(from: model.paint!.matrix))
+                mesh.color = colors[slot]
+                mesh.isOnSurface = true
+                return mesh
+            }
+        }
     }
 
     private func updateFocus() {
@@ -957,6 +988,7 @@ final class Workspace {
                         revision += 1
                         try await keep(session.model.id)
                         history.record(before)
+                        if let i = models.firstIndex(where: { $0.id == session.model.id }) { models[i].paint = nil }
                         try await reloadModels()
                     }
                 } catch { failed = error }
