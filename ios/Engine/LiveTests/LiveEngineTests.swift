@@ -88,6 +88,10 @@ import Testing
         try await checkSlicedExportRules(engine())
     }
 
+    @Test func valuesOfThePreviewFollowTheContract() async throws {
+        try await checkPreviewValueRules(engine())
+    }
+
     @Test func takingOverFileSettingsFollowsTheContract() async throws {
         try await checkFileSettingsRules(engine())
     }

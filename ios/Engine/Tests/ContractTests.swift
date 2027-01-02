@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 10)
+        #expect(SC_CONTRACT_VERSION == 11)
     }
 
     @Test func statusesMapBothWays() {
@@ -36,6 +36,7 @@ struct ContractTests {
         }
         for move in PreviewMoveType.allCases { #expect(UInt32(move.rawValue) == UInt32(move.cValue.rawValue)) }
         for role in PreviewRole.allCases { #expect(UInt32(role.rawValue) == UInt32(role.cValue.rawValue)) }
+        for value in PreviewValue.allCases { #expect(value.rawValue == value.cValue.rawValue) }
     }
 
     @Test func previewStructsHaveTheDocumentedLayout() {

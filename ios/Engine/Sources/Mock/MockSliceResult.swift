@@ -20,6 +20,32 @@ final class MockSliceResult: SliceResult {
         PreviewData(moves: moves.buffer, layers: layers.buffer, owner: self)
     }
 
+    /// Made up, but of the right size, and different from move to move where the real ones are.
+    func writePreviewValues(_ value: PreviewValue, to values: UnsafeMutableBufferPointer<Float>) throws(EngineError) {
+        let moves = moves.buffer
+        guard values.count == moves.count else {
+            throw EngineError(.invalidArgument, "The preview has \(moves.count) moves, not \(values.count).")
+        }
+        var from = SIMD2<Float>(0, 0)
+        for (i, move) in moves.enumerated() {
+            let to = SIMD2(move.x, move.y), firstLayer = move.layer == 0
+            let length = ((to - from) * (to - from)).sum().squareRoot()
+            from = to
+            let speed = min(move.feedrate, (2 * 5000 * length).squareRoot()) // from a standstill
+            let area = move.height * (move.width - move.height * (1 - .pi / 4))
+            values[i] = switch value {
+            case .actualSpeed: speed
+            case .flow: area * move.feedrate
+            case .actualFlow: area * speed
+            case .fanSpeed: firstLayer ? 0 : 80
+            case .temperature: firstLayer ? 225 : 220
+            case .pressureAdvance: 0.02
+            case .acceleration: firstLayer ? 500 : 5000
+            case .jerk: 9
+            }
+        }
+    }
+
     func exportGCode(to url: URL) throws(EngineError) {
         try write(gcode, to: url)
     }

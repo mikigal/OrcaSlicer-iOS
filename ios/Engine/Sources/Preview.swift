@@ -83,3 +83,36 @@ public enum PreviewRole: UInt8, Sendable, CaseIterable {
         }
     }
 }
+
+/// `sc_preview_value`: what is known about each move besides the numbers in `PreviewData.moves`.
+public enum PreviewValue: UInt32, Sendable, CaseIterable {
+    /// mm/s at the end of the move, as far as the printer can speed up by then.
+    case actualSpeed
+    /// mm³/s at the speed the G-code asks for; 0 when nothing is extruded.
+    case flow
+    /// mm³/s at the actual speed.
+    case actualFlow
+    /// Percent, of the fan that cools the part.
+    case fanSpeed
+    /// Of the nozzle, in degrees Celsius.
+    case temperature
+    /// 0 when the G-code does not set it.
+    case pressureAdvance
+    /// mm/s²
+    case acceleration
+    /// mm/s
+    case jerk
+
+    public var cValue: sc_preview_value {
+        switch self {
+        case .actualSpeed: SC_VALUE_ACTUAL_SPEED
+        case .flow: SC_VALUE_FLOW
+        case .actualFlow: SC_VALUE_ACTUAL_FLOW
+        case .fanSpeed: SC_VALUE_FAN_SPEED
+        case .temperature: SC_VALUE_TEMPERATURE
+        case .pressureAdvance: SC_VALUE_PRESSURE_ADVANCE
+        case .acceleration: SC_VALUE_ACCELERATION
+        case .jerk: SC_VALUE_JERK
+        }
+    }
+}

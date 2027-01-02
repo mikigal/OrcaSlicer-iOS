@@ -66,6 +66,7 @@ void sc_result::set_moves(const std::vector<GCodeProcessorResult::MoveVertex> &s
     moves.reset();
     if (source.empty())
         return;
+    actual_speed.reserve(source.size());
 
     const size_t page   = size_t(::getpagesize());
     const size_t bytes  = (source.size() * sizeof(sc_preview_move) + page - 1) / page * page;
@@ -98,12 +99,30 @@ void sc_result::set_moves(const std::vector<GCodeProcessorResult::MoveVertex> &s
         to.filament = from.extruder_id;
         to.reserved = 0;
 
+        actual_speed.push_back(from.actual_feedrate);
+        if (draws)
+            mm3_per_mm.set(move_count, from.mm3_per_mm);
+        fan_speed.set(move_count, from.fan_speed);
+        temperature.set(move_count, from.temperature);
+        pressure_advance.set(move_count, from.pressure_advance);
+        acceleration.set(move_count, from.acceleration);
+        jerk.set(move_count, from.jerk);
+
         if (draws)
             layer.z = std::max(layer.z, to.z);
         layer.time += from.time[size_t(PrintEstimatedStatistics::ETimeMode::Normal)];
         ++layer.move_count;
         ++move_count;
     }
+    for (ValueTrack *track : {&mm3_per_mm, &fan_speed, &temperature, &pressure_advance, &acceleration, &jerk})
+        track->finish();
+}
+
+void ValueTrack::write(float *values, size_t count) const
+{
+    std::fill(values, values + (m_changes.empty() ? count : m_changes.front().first), 0.f);
+    for (size_t i = 0; i < m_changes.size(); ++i)
+        std::fill(values + m_changes[i].first, values + (i + 1 < m_changes.size() ? m_changes[i + 1].first : count), m_changes[i].second);
 }
 
 void sc_result_destroy(sc_result *result)
@@ -141,5 +160,31 @@ sc_status sc_result_preview(const sc_result *result, sc_preview *preview, sc_err
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, result, preview);
         *preview = {result->moves.get(), result->layers.data(), result->move_count, result->layers.size()};
+    });
+}
+
+sc_status sc_result_preview_values(const sc_result *result, sc_preview_value value, float *values, size_t count, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, result, values);
+        if (count != result->move_count)
+            throw core::Error(SC_INVALID_ARGUMENT, "The preview has " + std::to_string(result->move_count) + " moves, not " + std::to_string(count) + ".");
+        // The track has values for lines only, so leave out what is between them.
+        const auto write_flow = [&](const auto &speed) {
+            result->mm3_per_mm.write(values, count);
+            for (size_t i = 0; i < count; ++i)
+                values[i] *= result->moves[i].width > 0.f ? speed(i) : 0.f;
+        };
+        switch (value) {
+        case SC_VALUE_ACTUAL_SPEED: std::copy(result->actual_speed.begin(), result->actual_speed.end(), values); return;
+        case SC_VALUE_FLOW: write_flow([&](size_t i) { return result->moves[i].feedrate; }); return;
+        case SC_VALUE_ACTUAL_FLOW: write_flow([&](size_t i) { return result->actual_speed[i]; }); return;
+        case SC_VALUE_FAN_SPEED: result->fan_speed.write(values, count); return;
+        case SC_VALUE_TEMPERATURE: result->temperature.write(values, count); return;
+        case SC_VALUE_PRESSURE_ADVANCE: result->pressure_advance.write(values, count); return;
+        case SC_VALUE_ACCELERATION: result->acceleration.write(values, count); return;
+        case SC_VALUE_JERK: result->jerk.write(values, count); return;
+        }
+        throw core::Error(SC_INVALID_ARGUMENT, "There is no value " + std::to_string(int(value)) + " for the preview.");
     });
 }

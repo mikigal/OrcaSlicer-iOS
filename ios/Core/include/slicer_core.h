@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 10
+#define SC_CONTRACT_VERSION 11
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -464,6 +464,23 @@ typedef struct sc_preview {
 } sc_preview;
 
 sc_status sc_result_preview(const sc_result *result, sc_preview *preview, sc_error *error);
+
+// What else is known about each move, to colour the preview by it. Speed, width, height and filament are in sc_preview_move, and
+// the time of a layer in sc_preview_layer.
+typedef enum sc_preview_value {
+    SC_VALUE_ACTUAL_SPEED     = 0, // mm/s at the end of the move, as far as the printer can speed up by then
+    SC_VALUE_FLOW             = 1, // mm3/s at the speed the G-code asks for; 0 when nothing is extruded
+    SC_VALUE_ACTUAL_FLOW      = 2, // mm3/s at the actual speed
+    SC_VALUE_FAN_SPEED        = 3, // percent, of the fan that cools the part
+    SC_VALUE_TEMPERATURE      = 4, // of the nozzle, in degrees Celsius
+    SC_VALUE_PRESSURE_ADVANCE = 5, // 0 when the G-code does not set it
+    SC_VALUE_ACCELERATION     = 6, // mm/s2
+    SC_VALUE_JERK             = 7, // mm/s
+} sc_preview_value;
+
+// Writes one number for each move of the preview, in the same order. `values` has room for `count` numbers, which must be the
+// "move_count" of the preview. It can be memory of the GPU.
+sc_status sc_result_preview_values(const sc_result *result, sc_preview_value value, float *values, size_t count, sc_error *error);
 
 #ifdef __cplusplus
 }

@@ -30,6 +30,10 @@ final class LiveSliceResult: SliceResult, @unchecked Sendable {
                            owner: self)
     }
 
+    func writePreviewValues(_ value: PreviewValue, to values: UnsafeMutableBufferPointer<Float>) throws(EngineError) {
+        try check { sc_result_preview_values(pointer, value.cValue, values.baseAddress, values.count, $0) }
+    }
+
     func exportGCode(to url: URL) throws(EngineError) {
         try check { sc_result_export_gcode(pointer, url.path(percentEncoded: false), $0) }
     }

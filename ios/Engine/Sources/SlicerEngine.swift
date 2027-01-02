@@ -205,6 +205,9 @@ extension SlicerEngine {
 public protocol SliceResult: AnyObject, Sendable {
     var summary: SliceSummary { get }
     func preview() throws(EngineError) -> PreviewData
+    /// Writes one number for each move of the preview, in the same order. `values` must have room for exactly that many. It can be
+    /// the memory of a Metal buffer. The time of a layer is in `PreviewData.layers`.
+    func writePreviewValues(_ value: PreviewValue, to values: UnsafeMutableBufferPointer<Float>) throws(EngineError)
     /// Writes the G-code, replacing an existing file only when the new one is complete.
     func exportGCode(to url: URL) throws(EngineError)
     /// Writes the sliced plate as a 3MF, like "Export plate sliced file" in the desktop app: the same G-code with the settings,
@@ -216,4 +219,17 @@ public protocol SliceResult: AnyObject, Sendable {
     /// printer can reach, or a filament of the first layer does not hold on this type of plate. As in the desktop app, it does
     /// not fail when toolpaths run into each other, although that warning is blocking: ask before you write or send such a file.
     func export3MF(to url: URL) throws(EngineError)
+}
+
+extension SliceResult {
+    /// One number for each move of the preview, in the same order.
+    public func previewValues(_ value: PreviewValue) throws(EngineError) -> [Float] {
+        var values = [Float](repeating: 0, count: try preview().moves.count)
+        var failure: EngineError?
+        values.withUnsafeMutableBufferPointer { buffer in
+            do throws(EngineError) { try writePreviewValues(value, to: buffer) } catch { failure = error }
+        }
+        if let failure { throw failure }
+        return values
+    }
 }

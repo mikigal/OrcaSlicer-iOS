@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <sys/mman.h>
@@ -16,6 +17,22 @@ struct Unmap
 {
     size_t bytes = 0;
     void   operator()(void *memory) const { ::munmap(memory, bytes); }
+};
+
+// A number for each move that stays the same for many moves: only the moves where it changes are stored.
+class ValueTrack
+{
+public:
+    void set(size_t move, float value)
+    {
+        if (m_changes.empty() || m_changes.back().second != value)
+            m_changes.emplace_back(uint32_t(move), value);
+    }
+    void finish() { m_changes.shrink_to_fit(); }
+    void write(float *values, size_t count) const;
+
+private:
+    std::vector<std::pair<uint32_t, float>> m_changes;
 };
 
 struct sc_result
@@ -38,4 +55,8 @@ struct sc_result
     std::unique_ptr<sc_preview_move[], Unmap> moves;
     size_t                                    move_count = 0;
     std::vector<sc_preview_layer> layers;
+
+    // For sc_result_preview_values(). The actual speed is different for almost every move.
+    std::vector<float> actual_speed;
+    ValueTrack         mm3_per_mm, fan_speed, temperature, pressure_advance, acceleration, jerk;
 };

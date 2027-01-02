@@ -330,6 +330,67 @@ TEST_CASE("The prime tower moves to a free place, for slicing, saving and arrang
     CHECK(again.summary()["warnings"].empty());
 }
 
+TEST_CASE("Values for the colours of the preview", "[slicing][preview]")
+{
+    Engine engine; // its presets have two values, for two kinds of nozzle
+    REQUIRE(engine.set(SC_PRESET_PROCESS, "outer_wall_acceleration", {"4321", "4321"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_PROCESS, "default_jerk", {"9", "9"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_PROCESS, "outer_wall_jerk", {"7", "7"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "nozzle_temperature_initial_layer", {"231", "231"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "nozzle_temperature", {"217", "217"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "enable_pressure_advance", {"1", "1"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "pressure_advance", {"0.033", "0.033"}) == SC_OK);
+    Project project(engine, {model("20mm_cube.obj")});
+    Slice   slice(project);
+    REQUIRE(slice.wait() == SC_OK);
+    const sc_preview preview = slice.preview();
+    const auto       read    = [&](sc_preview_value value) {
+        std::vector<float> values(preview.move_count, -1.f);
+        REQUIRE(sc_result_preview_values(slice.result, value, values.data(), values.size(), engine.error.out()) == SC_OK);
+        return values;
+    };
+    const std::vector<float> speed = read(SC_VALUE_ACTUAL_SPEED), flow = read(SC_VALUE_FLOW), actual_flow = read(SC_VALUE_ACTUAL_FLOW),
+                             fan = read(SC_VALUE_FAN_SPEED), temperature = read(SC_VALUE_TEMPERATURE),
+                             advance = read(SC_VALUE_PRESSURE_ADVANCE), acceleration = read(SC_VALUE_ACCELERATION), jerk = read(SC_VALUE_JERK);
+
+    size_t lines = 0, slower = 0;
+    bool   fan_runs = false;
+    for (size_t i = 0; i < preview.move_count; ++i) {
+        const sc_preview_move &move = preview.moves[i];
+        CAPTURE(i);
+        if (move.move != SC_MOVE_EXTRUDE || move.role == SC_ROLE_CUSTOM) {
+            if (move.move != SC_MOVE_EXTRUDE)
+                REQUIRE((flow[i] == 0.f && actual_flow[i] == 0.f));
+            continue;
+        }
+        ++lines;
+        REQUIRE(speed[i] <= move.feedrate + 0.01f);
+        slower += speed[i] < move.feedrate - 1.f;
+        // The line has round sides.
+        const double area = move.height * (move.width - move.height * (1. - M_PI / 4.));
+        REQUIRE(flow[i] == Approx(area * move.feedrate).epsilon(0.03));
+        REQUIRE(actual_flow[i] == Approx(area * speed[i]).epsilon(0.03).margin(0.01));
+        REQUIRE(temperature[i] == Approx(move.layer == 0 ? 231. : 217.)); // the engine interpolates it
+        REQUIRE(advance[i] == Approx(0.033));
+        if (move.layer == 0)
+            REQUIRE(fan[i] == 0.f);
+        fan_runs |= fan[i] > 50.f;
+        if (move.layer > 0 && move.role == SC_ROLE_OUTER_WALL) {
+            REQUIRE(acceleration[i] == 4321.f);
+            REQUIRE(jerk[i] == 7.f);
+        }
+    }
+    CHECK(lines > 1000);
+    CHECK(slower > 0);
+    CHECK(fan_runs);
+
+    float one = 0;
+    CHECK(sc_result_preview_values(slice.result, SC_VALUE_FLOW, &one, 1, engine.error.out()) == SC_INVALID_ARGUMENT);
+    CHECK(sc_result_preview_values(slice.result, sc_preview_value(8), std::vector<float>(preview.move_count).data(), preview.move_count,
+                                   engine.error.out()) == SC_INVALID_ARGUMENT);
+    CHECK(sc_result_preview_values(slice.result, SC_VALUE_FLOW, nullptr, preview.move_count, engine.error.out()) == SC_INVALID_ARGUMENT);
+}
+
 TEST_CASE("Canceling", "[slicing]")
 {
     Engine  engine;

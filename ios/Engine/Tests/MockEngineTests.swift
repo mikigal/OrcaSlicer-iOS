@@ -143,6 +143,10 @@ struct MockEngineTests {
         try await checkSlicedExportRules(MockEngine(behavior: .instant))
     }
 
+    @Test func valuesOfThePreviewFollowTheContract() async throws {
+        try await checkPreviewValueRules(MockEngine(behavior: .instant))
+    }
+
     @Test func takingOverFileSettingsFollowsTheContract() async throws {
         try await checkFileSettingsRules(MockEngine(behavior: .instant))
     }
