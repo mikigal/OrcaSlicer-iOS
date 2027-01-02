@@ -7,14 +7,17 @@ Developer: Mikołaj Gałązka
 ## In progress
 
 - Contract version 19: height ranges and modifiers
+- Contract version 20: several plates, settings of a plate, and comparing presets. Each plate is a `ProjectID` of its own.
+- The camera of Bambu Lab's printers
 
 ## Next
 
-- Not run yet with contract versions 13 to 18: UI tests, `compare-simulator.sh` and `compare-app.sh`
+- Text and SVG (M4), calibration prints and finding printers (M5)
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
 
 ## Done
 
+- With contract version 18 and the print hosts, on 2027-01-02: all 222 core tests, 217 unit tests and all 70 UI tests for the iPhone in the simulator pass. `compare-simulator.sh`, `compare-app.sh` and every case of `compare-desktop.sh` are identical. The app links for a device, unsigned.
 - **Print hosts (M3)**: OctoPrint, AstroBox, PrusaLink, Moonraker, Duet, Creality, Elegoo, Flashforge, UltiMaker, Repetier, MKS, ESP3D and FlashAir take files through upstream's own classes, behind `ios/Printers/Hosts/include/printer_hosts.h`. Moonraker also has state, pause, resume and stop. HTTP goes through iOS's own network code instead of curl, with certificates a person confirms. 41 test cases in C++ and 7 in Swift against our own mock servers (`ios/scripts/core/test-hosts.sh`). **No real printer and no iPhone yet.** In the app's build, but no screen uses them yet. Left out: PrusaConnect, SimplyPrint, 3DPrinterOS, Obico, connections by cable, and finding printers in the network.
 - Choosing a system printer after a restart with an own printer that stands alone selects its usual process and filament. Before, it kept "Default Setting".
 - **Contract version 18**: splitting an object into objects or parts, cutting it with a plane (plugs, dowels, snaps, tongue and groove), and snapshots of a project for undo, with the engine's own code and the steps of the desktop app. Objects and parts keep their settings and filaments. 40 new core test cases; `MockEngine` and the real core pass the same rules (`SplitRules.swift` and `CutRules.swift` in `ios/Engine/Tests`). A million triangles take up to 3 s to split and about 1 s to cut on the Mac, 8 to 11 s when the plane lies in a flat side with half a million corners, with 150 MB more at the peak. Not measured on a phone, and not compared with the desktop app's window. Left out: cutting only some of the pieces, closing open halves, and keeping what was painted.
@@ -80,19 +83,7 @@ Developer: Mikołaj Gałązka
 - Wishes for `Printer.swift`, when you have time: a field for the printer of a Repetier-Server with several (`unit`; without it such a server is refused), a result of `send` with the name the printer gave the file and whether the print started or waits in a queue, `.preparation` for `.elegoolink` and `.flashforge` (levelling, timelapse; the switch is on by default and they obey it now without showing it), and abilities that depend on the model, because the second Centauri Carbon cannot start a print.
 - `ios/Printers/mock/hosts/mock.py` runs a mock of each host to try the screens; `--help` lists them.
 
-**Contract version 18: splitting, cutting and undo**, in `LiveEngine` and `MockEngine`. Your source builds unchanged.
-
-- **Undo with snapshots.** Take `snapshot(of: project)` before a change and give it to `restore(_:in:)` to undo it. It has the objects with their IDs, places, settings, painting and parts, and shares the triangles, so many of them cost little. It does not have the presets and their settings. Splitting and cutting need it, because their results are in no file. It can replace the history of files and placements in `Workspace`. Objects follow filaments that were removed since. Open paintings again afterwards.
-- To keep such objects until the next launch, write them with `exportProject`, and open them with `addFile` and `takeOver`, as you do for painted ones.
-- `splitIntoObjects(id, in:)` returns the new IDs, none when the model is in one piece. `dropped` are pieces that would have floated and are down on the plate now. They can overlap then, so offer `arrange` for the new IDs. `splitIntoParts` keeps the object and returns how many parts it has; `mesh(of:part:in:)` and the settings work for each.
-- `cut(id, with: ObjectCut(plane), in:)` returns nil when the plane misses. Both halves stand where the object was, so call `arrange` for them. Warn when `open` is not empty: the model had holes, and these halves can print badly.
-- While a person drags the plane, `CutPlane.cuts(mesh)` is enough. When it rests, `checkCut` gives the section to draw, the outline of each connector and why it cannot be there, and whether a groove fits.
-- Show that something happens during both, and run them like other slow calls.
-- What was painted is gone on cut models and on parts that are split, so please say so when `painted` is not empty.
-
-**Please run `package.sh` again** for contract versions 13 to 18. It tells you when `build-deps.sh` is needed first.
-
-**What is in use is no longer here**: the messages for contract versions 3 to 17, Bambu Lab's printers, `mmap` and the first connection of the core are in the history of this file. How to call everything is in `SlicerEngine.swift` and `slicer_core.h`.
+**What is in use is no longer here**: the messages for contract versions 3 to 18, Bambu Lab's printers, `mmap` and the first connection of the core are in the history of this file. How to call everything is in `SlicerEngine.swift` and `slicer_core.h`.
 
 **Model files with numbers that are not finite are refused**, which you asked for: `addFile` fails with `.fileError`.
 
