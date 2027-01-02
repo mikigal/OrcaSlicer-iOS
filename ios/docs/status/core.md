@@ -6,9 +6,8 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- Contract version 13: settings and filament for each object and part, and keeping them, painting and places when a 3MF is read, if the app asks for it
-- Contract version 14: import and export of user presets
-- Contract version 15: splitting into objects and parts, cutting
+- Contract version 17: import and export of user presets
+- Contract version 18: splitting into objects and parts, cutting, and snapshots for undo
 - `ios/Printers/Hosts`: the other print hosts, built from upstream's sources and tested on mock servers only
 
 ## Next
@@ -48,6 +47,9 @@ Developer: Mikołaj Gałązka
 - **Contract version 12**: which settings are enabled and shown for the current values, by the desktop app's own rules. `ConfigManipulation.cpp` is compiled unchanged, and CMake takes the functions with rules out of `Tab.cpp`, so an upgrade brings its new rules along and a missing function stops the build (`ios/Core/upstream_rules.cmake`, `ios/compat/desktop`). One rule, a line in `ParamsPanel.cpp`, is written again by hand. Tests search upstream's interface for rules in places we do not take them from. 11 new core test cases; `MockEngine` has a few of the rules and passes the same `ios/Engine/Tests/SettingRuleRules.swift`. Not compared with the desktop app's window.
 - The core does not ask for the free space of the disk (`statfs`) any more, for which Apple wants a reason, and is 24 MB smaller: the linker could not drop any of its unused code, because GMP's assembly was packed into the same file. `package.sh` refuses a core that brings either back. Checked in a release build of the app for the simulator.
 - **`ios/Printers/Bambu`**: a client for Bambu Lab printers in LAN Only mode with Developer Mode, without their network plugin: model and firmware, state, sending files, starting, pausing, resuming and stopping prints. 50 tests against our own mock printer (`ios/scripts/core/test-printers.sh`), which follows upstream's sources and community notes. **Not tested on a real printer**, on an iPhone or in the simulator, and not connected to the app yet. Camera, finding printers in the network, and choosing nozzles on printers with two are missing.
+- **Contract version 13**: settings and a filament for each object and part, and one plate of a 3MF project. What a file says about its objects (settings, filaments, ranges of layers, painting, places) can be taken over when the app asks; adding a file still uses only geometry. 25 new core test cases; `MockEngine` and the real core pass the same rules (`ObjectSettingsRules.swift` and `FileObjectRules.swift` in `ios/Engine/Tests`). `compare-desktop.sh` slices two objects with all of this to the toolpaths of the desktop release, and the desktop slices what we saved to the same. Not checked: projects saved in the desktop's window, and the memory for large painted models.
+- A layer height of 0 is refused. Before, the slice never ended and filled the memory.
+- The comparison of the `.gcode.3mf` of contract version 10 with the desktop release has run: the same values for six plates.
 - **Contract version 14**: painting supports, seams, filaments and fuzzy skin on the surface of objects, with the engine's own code: sphere, circle, single triangle, filling up to sharp edges, a band of a height, and overhangs only. 9 new core test cases, which slice painted models too; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PaintingRules.swift`). With a million triangles on the busy Mac a movement of the brush takes less than 10 ms, the painted surface 1 ms and filling everything 0.3 s. Not measured on a phone, and not compared with the desktop app's window. Left out: filling small gaps, and cutting the view open to paint inside.
 - **Contract version 15**: simplifying an object to fewer triangles, with the engine's own code, by an error or by the share to keep. 6 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SimplifyRules.swift`). A million triangles take 1.3 to 2.4 seconds on the busy Mac; not measured on a phone.
 - **Contract version 16**: measuring distances and angles between points, edges, circles and flat surfaces, with the engine's own code. 7 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/MeasuringRules.swift`). The results are those the engine gives the desktop app, but for parallel edges that run in opposite directions, where it gives an angle of 180 degrees around a point that is not a number. A model with a million triangles needs 0.25 seconds at the first touch and 475 MB until the measuring is closed, measured on the Mac.
@@ -61,6 +63,8 @@ Developer: Mikołaj Gałązka
 - With their usual filament, some printers of DeltaMaker and FELIX have a bed temperature of 0 for the selected plate. The G-code is written without a warning, and only the file for a printer is refused. The desktop app refuses both.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
+- A layer height such as 0.001 mm is allowed, and takes very long and much memory.
+- Settings of a plate, and G-code or changes of the filament at a layer, are not taken over from a 3MF.
 
 ## Messages for the app lane
 
@@ -74,7 +78,7 @@ Developer: Mikołaj Gałązka
 
 **A test of yours depends on the speed of the Mac:** `SettingsTests.everyPageCanBeShown` needs a window scene, and there was none yet when the test ran while the Mac was busy. Waiting for the scene would help.
 
-**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 to 12. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
+**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 to 16. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 
 **`statfs` is gone, which you asked for**, after your next `package.sh`. Reason `E174.1` can go from `PrivacyInfo.xcprivacy`, unless something of yours asks for free space. The linker can drop unused code of the core now, so its part of the app went from 66 to 42 MB, measured for the simulator. `build.sh --release` works with the real core now; it asked for a version for Intel's processors, which we do not build.
 
@@ -100,6 +104,16 @@ Developer: Mikołaj Gałązka
 - Painted supports are printed only when "enable_support" is on. With a manual `support_type` there are supports only where they are painted. Please offer to switch it on, or say so, when somebody paints with it off.
 - `ModelObject.painted` tells what an object has, for example to offer "Remove painting".
 - The mock paints whole triangles, so use a model with many triangles for screenshots.
+
+**Contract version 13: settings and filaments of objects and parts, and more from 3MF files**, in `LiveEngine` and `MockEngine`. Your source builds unchanged.
+
+- `ModelObject` has `filament`, `changed`, `parts`, `layerRanges`, `painted` and `fileContent`. Only parts with `hasSettings` have settings and a filament. `mesh(of:part:in:)` draws one part, also a modifier.
+- `settings(of:part:in:)`, `changeSetting`, `resetSetting`, `settingRules` and `selectFilament` work as for the process. `part: nil` is the object itself. `changed` has the values it would have otherwise.
+- After `removeFilament`, read `objects(in:)` and the settings again: objects with this filament get the first one.
+- To open a project with everything: `addFile`, ask whether to take over its settings, `applyFileSettings`, then `takeOver(_:for:in:)` for each added object, and show the warnings. Filaments in the file are numbers that belong to its settings, so this order matters. After taking over places, do not arrange or spread the objects.
+- Ask only when the file has settings or an object's `fileContent` is not empty. `filePlates(_:)` lists the plates for `addFile(_:plate:to:)`.
+- If undo loads files again, it has to take over again and then repeat later changes.
+- `Fixtures/Models/mock-parts.3mf` has two plates, parts, settings, painting and a range of layers, to build the screens with the mock. `write_mock_parts` in your `make_test_models.py` writes it.
 
 **Contract version 12: which settings are enabled and shown**, in `LiveEngine` and `MockEngine`.
 
