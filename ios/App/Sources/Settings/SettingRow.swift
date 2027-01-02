@@ -204,6 +204,7 @@ private struct ValueField: View {
     @ScaledMetric private var numberWidth = 64.0
     @State private var typed = ""
     @State private var selection: TextSelection?
+    @State private var id = UUID()
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -218,11 +219,16 @@ private struct ValueField: View {
             .onChange(of: isFocused) {
                 if !isFocused {
                     finish()
-                } else if !typed.isEmpty {
-                    selection = TextSelection(range: typed.startIndex..<typed.endIndex)
+                    AppNavigation.shared.endedEditing(id)
+                } else {
+                    AppNavigation.shared.beganEditing(id)
+                    if !typed.isEmpty { selection = TextSelection(range: typed.startIndex..<typed.endIndex) }
                 }
             }
-            .onDisappear { if isFocused { finish() } }
+            .onDisappear {
+                if isFocused { finish() }
+                AppNavigation.shared.endedEditing(id)
+            }
             .onChange(of: value, initial: true) { if !isFocused { typed = value } }
     }
 
@@ -272,10 +278,11 @@ private struct SettingHelp: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .blocksMenuBar()
     }
 }
 
-/// G-code and other long texts. Hands the text over when the screen closes, and closes when another preset is selected:
+/// G-code and other long texts. Hands the text over when typing ends or the screen closes, and closes when another preset is selected:
 /// its text belongs to the preset it was opened for.
 private struct CodeEditorScreen: View {
     let title: String
@@ -284,6 +291,8 @@ private struct CodeEditorScreen: View {
     @State private var field: SettingsModel.Field
     @State private var original: String
     @State private var text: String
+    @State private var id = UUID()
+    @FocusState private var isFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
     init(title: String, field: SettingsModel.Field, model: SettingsModel) {
@@ -304,10 +313,17 @@ private struct CodeEditorScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(AccessibilityID.Settings.codeEditor)
+            .focused($isFocused)
+            .onChange(of: isFocused) { if isFocused { AppNavigation.shared.beganEditing(id) } else { save() } }
             .onChange(of: model.presets[field.kind]?.preset) { dismiss() }
-            .onDisappear {
-                if text != original { Task { await model.change(field, to: text) } }
-            }
+            .onDisappear(perform: save)
+    }
+
+    private func save() {
+        defer { AppNavigation.shared.endedEditing(id) }
+        guard text != original else { return }
+        original = text
+        Task { await model.change(field, to: text) }
     }
 }
 

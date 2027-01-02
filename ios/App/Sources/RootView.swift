@@ -9,17 +9,17 @@ enum AppTab: String, CaseIterable, Hashable {
 
 struct RootView: View {
     private let session = EngineSession.shared
-    @State private var selection = LaunchOptions.current.tab
+    @State private var navigation = AppNavigation.shared
 
     var body: some View {
-        TabView(selection: $selection) {
+        TabView(selection: $navigation.tab) {
             Tab("Plate", systemImage: "square.grid.3x3.square", value: AppTab.plate) {
-                PlateScreen(session: session) { selection = .preview }
+                PlateScreen(session: session, navigation: navigation)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.plate)
 
             Tab("Preview", systemImage: "square.3.layers.3d", value: AppTab.preview) {
-                PreviewScreen(session: session)
+                PreviewScreen(session: session, navigation: navigation)
             }
             .accessibilityIdentifier(AccessibilityID.Tab.preview)
 
@@ -38,7 +38,7 @@ struct RootView: View {
         }
         // "Open with" in Files and other apps.
         .onOpenURL { url in
-            selection = .plate
+            navigation.tab = .plate
             Task {
                 await session.start()
                 await session.workspace?.open([url])

@@ -102,6 +102,8 @@ final class Workspace {
     private(set) var output: Output?
     /// The plate or a setting has changed since the last slice, so its G-code must not be exported.
     var isOutdated: Bool { output.map { $0.revision != revision } ?? false }
+    /// The G-code may leave the app: it is the plate as it is now, and the engine has nothing against printing it.
+    var canExport: Bool { output?.blockingWarnings.isEmpty == true && !isOutdated }
     /// Something else than slicing went wrong. The screens show it once.
     var failure: String?
     /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
@@ -194,6 +196,12 @@ final class Workspace {
             await task.value
             if lastChange == task { lastChange = nil }
         }
+    }
+
+    /// Returns when the engine has every change made so far, also those of settings.
+    func finishAllChanges() async {
+        await settings.finishChanges()
+        await finishChanges()
     }
 
     /// For example "Bambu Lab X1 Carbon".

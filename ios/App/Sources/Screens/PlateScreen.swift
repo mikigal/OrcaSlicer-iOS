@@ -6,8 +6,7 @@ import UniformTypeIdentifiers
 
 struct PlateScreen: View {
     let session: EngineSession
-    /// Called when a slice is ready to look at.
-    let showPreview: () -> Void
+    let navigation: AppNavigation
 
     var body: some View {
         NavigationStack {
@@ -16,7 +15,7 @@ struct PlateScreen: View {
                 case .starting: ProgressView("Loading Presets")
                 case .failed(let message):
                     EmptyStateView(title: "The Slicer Cannot Start", systemImage: "exclamationmark.triangle", message: "\(message)")
-                case .ready(let workspace): PlateView(workspace: workspace, showPreview: showPreview)
+                case .ready(let workspace): PlateView(workspace: workspace, navigation: navigation)
                 }
             }
             .navigationTitle("Plate")
@@ -29,11 +28,15 @@ struct PlateScreen: View {
 
 private struct PlateView: View {
     let workspace: Workspace
-    let showPreview: () -> Void
-    @State private var isImporting = false
+    @Bindable var navigation: AppNavigation
     @State private var showsModels = false
     @State private var showsPresets = false
+    /// A filament slot whose changed settings would go with it.
+    @State private var removing: Int?
     @State private var drag: Drag?
+    /// A narrow window looks like an iPhone, also on an iPad.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var isWide: Bool { sizeClass == .regular }
 
     /// A finger on the selected model: where it was, and the point of the model that stays below the finger.
     private struct Drag {
@@ -45,7 +48,7 @@ private struct PlateView: View {
     private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) }
 
     var body: some View {
-        VStack(spacing: 0) {
+        CanvasAndControls(isWide: isWide) {
             ZStack {
                 canvas
                 if workspace.models.isEmpty { empty }
@@ -53,10 +56,14 @@ private struct PlateView: View {
                 if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
             }
-            panel
+        } controls: {
+            VStack(spacing: 0) {
+                if isWide { lists }
+                panel
+            }
         }
         .toolbar {
-            if !workspace.models.isEmpty {
+            if !workspace.models.isEmpty, !isWide {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("\(workspace.models.count)", systemImage: "cube") { showsModels = true }
                         .labelStyle(.titleAndIcon)
@@ -72,12 +79,12 @@ private struct PlateView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Open File", systemImage: "plus") { isImporting = true }
+                Button("Open File", systemImage: "plus") { navigation.isImporting = true }
                     .disabled(workspace.isBusy)
                     .accessibilityIdentifier(AccessibilityID.Plate.open)
             }
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: Self.types, allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $navigation.isImporting, allowedContentTypes: Self.types, allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): Task { await workspace.open(urls) }
             case .failure(let error): workspace.failure = error.localizedDescription
@@ -85,15 +92,18 @@ private struct PlateView: View {
         }
         .sheet(isPresented: $showsModels) { ModelsSheet(workspace: workspace) }
         .sheet(isPresented: $showsPresets) { PresetsSheet(workspace: workspace) }
+        // Their content is in the column now.
+        .onChange(of: isWide) { (showsModels, showsPresets) = (false, false) }
         .failureAlert(workspace)
-        .workspaceNotices(workspace, isCovered: showsModels || showsPresets || isImporting || workspace.isFirstRun)
+        .workspaceNotices(workspace, isCovered: showsModels || showsPresets || navigation.isImporting || workspace.isFirstRun)
     }
 
     @ViewBuilder private var canvas: some View {
         if let graphics = Graphics.shared {
             SceneCanvas(graphics: graphics, content: content, focus: workspace.focus, label: String(localized: "Plate"),
                         value: workspace.models.isEmpty ? String(localized: "Empty (plate)", defaultValue: "Empty", comment: "Says that no model is on the plate") : workspace.models.map(\.object.name).joined(separator: ", "),
-                        touches: .init(tapped: workspace.touch, began: beginDrag, moved: moveDrag))
+                        touches: .init(tapped: workspace.touch, began: beginDrag, moved: moveDrag),
+                        framing: navigation.framings[.plate] ?? 0)
                 .accessibilityIdentifier(AccessibilityID.Plate.canvas)
         } else {
             Color(.systemGroupedBackground)
@@ -158,7 +168,7 @@ private struct PlateView: View {
     private var empty: some View {
         VStack(spacing: 12) {
             Text("No Model on the Plate").font(.headline)
-            Button("Open File") { isImporting = true }
+            Button("Open File") { navigation.isImporting = true }
                 .buttonStyle(.borderedProminent)
                 .tint(.action)
                 .accessibilityIdentifier(AccessibilityID.Plate.openFirst)
@@ -173,16 +183,31 @@ private struct PlateView: View {
         .accessibilityIdentifier(AccessibilityID.Plate.emptyState)
     }
 
+    /// What a narrow window shows in sheets.
+    private var lists: some View {
+        List {
+            // First, so that they stay visible above the panel of the selected one.
+            if !workspace.models.isEmpty {
+                Section { ModelRows(workspace: workspace, isInColumn: true) } header: { Text("Models").foregroundStyle(Color.subdued) }
+            }
+            PresetSections(workspace: workspace, removing: $removing, isInColumn: true).disabled(workspace.isSlicing)
+        }
+        .inColumn()
+        .confirmsRemoval(of: $removing, workspace)
+        .accessibilityIdentifier(AccessibilityID.Plate.column)
+    }
+
     private var panel: some View {
-        Group {
-            if let model = workspace.models.first(where: { $0.id == workspace.selected }), !workspace.isSlicing {
+        VStack(spacing: 10) {
+            let model = workspace.isSlicing ? nil : workspace.models.first { $0.id == workspace.selected }
+            if let model {
                 PlacementPanel(workspace: workspace, model: model)
                     // A new panel for each model, so that an unfinished number goes to the one it was typed for.
                     .id(model.id)
                     .disabled(workspace.isBusy)
-            } else {
-                slicePanel
+                if isWide { Divider() }
             }
+            if isWide || model == nil { slicePanel }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -191,25 +216,33 @@ private struct PlateView: View {
 
     private var slicePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { showsPresets = true } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(workspace.selection.printer).font(.subheadline.weight(.semibold))
-                        Text(details).font(.footnote).foregroundStyle(Color.subdued)
+            if !isWide {
+                Button { showsPresets = true } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(workspace.selection.printer).font(.subheadline.weight(.semibold))
+                            Text(details).font(.footnote).foregroundStyle(Color.subdued)
+                        }
+                        .multilineTextAlignment(.leading)
+                        // The 3D view gives way when the text grows.
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Color.subdued).accessibilityHidden(true)
                     }
-                    .multilineTextAlignment(.leading)
-                    // The 3D view gives way when the text grows.
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(Color.subdued).accessibilityHidden(true)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
-                .frame(minHeight: 44)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .disabled(workspace.isSlicing)
+                .accessibilityHint("Changes printer, filament and process")
+                .accessibilityIdentifier(AccessibilityID.Plate.presets)
+            } else if let changes {
+                Button { navigation.tab = .settings } label: { Label(changes, systemImage: "slider.horizontal.3").frame(minHeight: 30).contentShape(.rect) }
+                    .font(.footnote)
+                    .tint(.actionText)
+                    .accessibilityHint("Opens the settings")
+                    .accessibilityIdentifier(AccessibilityID.Plate.changes)
             }
-            .buttonStyle(.plain)
-            .disabled(workspace.isSlicing)
-            .accessibilityHint("Changes printer, filament and process")
-            .accessibilityIdentifier(AccessibilityID.Plate.presets)
 
             switch workspace.slicing {
             case .running(let progress):
@@ -236,16 +269,18 @@ private struct PlateView: View {
     private var details: String {
         let filaments = workspace.selection.filaments
         let filament = filaments.count == 1 ? filaments[0] : String(localized: "\(filaments.count) filaments")
-        let changes = workspace.settings.changeCount
         var parts = [filament, workspace.selection.process]
-        if changes > 0 { parts.append(String(localized: "\(changes) changes")) }
+        if let changes { parts.append(changes) }
         return parts.joined(separator: " · ")
     }
 
+    private var changes: String? {
+        let changes = workspace.settings.changeCount
+        return changes == 0 ? nil : String(localized: "\(changes) changes")
+    }
+
     private var sliceButton: some View {
-        Button {
-            if workspace.output != nil && !workspace.isOutdated { showPreview() } else { workspace.slice(finished: showPreview) }
-        } label: {
+        Button { navigation.slice(workspace) } label: {
             Text(workspace.output != nil && !workspace.isOutdated ? "Show Preview" : "Slice").frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.borderedProminent)

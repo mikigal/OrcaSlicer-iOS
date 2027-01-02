@@ -4,17 +4,21 @@ import SwiftUI
 
 struct PreviewScreen: View {
     let session: EngineSession
+    let navigation: AppNavigation
     @State private var style = ToolpathStyle()
+    /// A narrow window looks like an iPhone, also on an iPad.
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationStack {
             Group {
                 if let workspace = session.workspace, let output = workspace.output {
-                    PreviewView(workspace: workspace, output: output, style: $style)
+                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, isWide: sizeClass == .regular, style: $style)
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
                 } else if case .running(let progress) = session.workspace?.slicing {
                     ProgressView(value: Double(progress.percent), total: 100) { Text(progress.stage.translated) }.padding(40)
+                        .frame(maxWidth: sizeClass == .regular ? 560 : nil)
                 } else {
                     EmptyStateView(title: "Nothing Sliced Yet", systemImage: "square.3.layers.3d", message: "Slice the plate to see its toolpaths.")
                         .accessibilityIdentifier(AccessibilityID.Preview.emptyState)
@@ -30,14 +34,18 @@ struct PreviewScreen: View {
 private struct PreviewView: View {
     let workspace: Workspace
     let output: Workspace.Output
+    let framing: Int
+    let isWide: Bool
     @Binding var style: ToolpathStyle
     @State private var topLayer: Double
     @State private var showsLegend = false
     @State private var isPrinting = false
     private let focus: SceneCanvas.Focus
 
-    init(workspace: Workspace, output: Workspace.Output, style: Binding<ToolpathStyle>) {
+    init(workspace: Workspace, output: Workspace.Output, framing: Int, isWide: Bool, style: Binding<ToolpathStyle>) {
         _style = style
+        self.framing = framing
+        self.isWide = isWide
         self.workspace = workspace
         self.output = output
         _topLayer = State(initialValue: Double(output.preview.layers.count))
@@ -45,15 +53,28 @@ private struct PreviewView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        CanvasAndControls(isWide: isWide) {
             if let graphics = Graphics.shared {
-                SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"))
+                SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"), framing: framing)
                     .accessibilityIdentifier(AccessibilityID.Preview.canvas)
+            } else {
+                Color(.systemGroupedBackground)
             }
-            panel
+        } controls: {
+            VStack(spacing: 0) {
+                panel
+                if isWide {
+                    List {
+                        if !output.summary.warnings.isEmpty { Section { warnings } }
+                        if let scene = output.scene { LegendSections(statistics: scene.statistics, style: $style) }
+                    }
+                    .inColumn()
+                    .accessibilityIdentifier(AccessibilityID.Preview.column)
+                }
+            }
         }
         .toolbar {
-            if output.scene != nil {
+            if output.scene != nil, !isWide {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Legend", systemImage: "paintpalette") { showsLegend = true }
                         .accessibilityIdentifier(AccessibilityID.Preview.legend)
@@ -79,6 +100,8 @@ private struct PreviewView: View {
         .sheet(isPresented: $showsLegend) {
             if let scene = output.scene { LegendSheet(statistics: scene.statistics, style: $style) }
         }
+        // It is in the column now.
+        .onChange(of: isWide) { showsLegend = false }
     }
 
     private var layerCount: Int { output.preview.layers.count }
@@ -99,11 +122,7 @@ private struct PreviewView: View {
                     .font(.footnote)
                     .accessibilityIdentifier(AccessibilityID.Preview.outdated)
             }
-            ForEach(Array(output.summary.warnings.enumerated()), id: \.offset) { _, warning in
-                Label(warning.text.translated, systemImage: warning.blocking ? "xmark.octagon.fill" : "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(warning.blocking ? AnyShapeStyle(.red) : AnyShapeStyle(Color.primary))
-            }
+            if !isWide { warnings }
             if layerCount > 1 {
                 let layer = output.preview.layers[max(0, Int(topLayer) - 1)]
                 HStack {
@@ -130,7 +149,15 @@ private struct PreviewView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(Color(.systemBackground))
+        .background(Color(isWide ? .systemGroupedBackground : .systemBackground))
+    }
+
+    private var warnings: some View {
+        ForEach(Array(output.summary.warnings.enumerated()), id: \.offset) { _, warning in
+            Label(warning.text.translated, systemImage: warning.blocking ? "xmark.octagon.fill" : "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(warning.blocking ? AnyShapeStyle(.red) : AnyShapeStyle(Color.primary))
+        }
     }
 
     static func filament(_ summary: SliceSummary) -> String {

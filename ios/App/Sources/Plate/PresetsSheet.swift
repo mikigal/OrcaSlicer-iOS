@@ -10,45 +10,8 @@ struct PresetsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Printer") {
-                    NavigationLink(workspace.selection.printer) { PresetPicker(workspace: workspace, kind: .printer, slot: 0) }
-                        .accessibilityIdentifier(AccessibilityID.Presets.printer)
-                    if !workspace.plate.types.isEmpty {
-                        Picker("Plate", selection: Binding(get: { workspace.plate.type }, set: { id in Task { await workspace.selectPlateType(id) } })) {
-                            ForEach(workspace.plate.types) { Text($0.label.translated).tag($0.id) }
-                        }
-                        .accessibilityIdentifier(AccessibilityID.Presets.plateType)
-                    }
-                }
-                Section("Filament") {
-                    let filaments = workspace.selection.filaments
-                    ForEach(filaments.indices, id: \.self) { slot in
-                        NavigationLink { PresetPicker(workspace: workspace, kind: .filament, slot: slot) } label: {
-                            HStack {
-                                if filaments.count > 1 { Text("\(slot + 1)").foregroundStyle(Color.subdued).monospacedDigit() }
-                                Text(filaments[slot])
-                            }
-                        }
-                        .accessibilityIdentifier(AccessibilityID.Presets.filament(slot))
-                        .deleteDisabled(filaments.count < 2)
-                    }
-                    .onDelete { slots in
-                        guard let slot = slots.first else { return }
-                        if workspace.settings.losesChanges(.filament, slot: slot) { removing = slot } else { Task { await workspace.removeFilament(slot: slot) } }
-                    }
-                    Button("Add Filament", systemImage: "plus") { Task { await workspace.addFilament() } }
-                        .accessibilityIdentifier(AccessibilityID.Presets.addFilament)
-                }
-                Section("Process") {
-                    NavigationLink(workspace.selection.process) { PresetPicker(workspace: workspace, kind: .process, slot: 0) }
-                        .accessibilityIdentifier(AccessibilityID.Presets.process)
-                }
-            }
-            .confirmationDialog("The changed settings of this filament will be lost.", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                                titleVisibility: .visible, presenting: removing) { slot in
-                Button("Remove Filament", role: .destructive) { Task { await workspace.removeFilament(slot: slot) } }
-            }
+            List { PresetSections(workspace: workspace, removing: $removing) }
+            .confirmsRemoval(of: $removing, workspace)
             .navigationTitle("Presets")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -57,6 +20,103 @@ struct PresetsSheet: View {
                 }
             }
             .failureAlert(workspace)
+        }
+        .blocksMenuBar()
+    }
+}
+
+/// The sections of a list with all presets, for the sheet and for the column of a wide window.
+struct PresetSections: View {
+    let workspace: Workspace
+    @Binding var removing: Int?
+    var isInColumn = false
+
+    var body: some View {
+        Section {
+            PresetLink(workspace: workspace, kind: .printer, isInColumn: isInColumn) { Text(workspace.selection.printer) }
+                .accessibilityIdentifier(AccessibilityID.Presets.printer)
+            if !workspace.plate.types.isEmpty {
+                Picker("Plate", selection: Binding(get: { workspace.plate.type }, set: { id in Task { await workspace.selectPlateType(id) } })) {
+                    ForEach(workspace.plate.types) { Text($0.label.translated).tag($0.id) }
+                }
+                .accessibilityIdentifier(AccessibilityID.Presets.plateType)
+            }
+        } header: {
+            header("Printer")
+        }
+        Section {
+            let filaments = workspace.selection.filaments
+            ForEach(filaments.indices, id: \.self) { slot in
+                PresetLink(workspace: workspace, kind: .filament, slot: slot, isInColumn: isInColumn) {
+                    HStack {
+                        if filaments.count > 1 { Text("\(slot + 1)").foregroundStyle(Color.subdued).monospacedDigit() }
+                        Text(filaments[slot])
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityID.Presets.filament(slot))
+                .deleteDisabled(filaments.count < 2)
+            }
+            .onDelete { slots in
+                guard let slot = slots.first else { return }
+                if workspace.settings.losesChanges(.filament, slot: slot) { removing = slot } else { Task { await workspace.removeFilament(slot: slot) } }
+            }
+            Button("Add Filament", systemImage: "plus") { Task { await workspace.addFilament() } }
+                .tint(isInColumn ? .actionText : nil)
+                .accessibilityIdentifier(AccessibilityID.Presets.addFilament)
+        } header: {
+            header("Filament")
+        }
+        Section {
+            PresetLink(workspace: workspace, kind: .process, isInColumn: isInColumn) { Text(workspace.selection.process) }
+                .accessibilityIdentifier(AccessibilityID.Presets.process)
+        } header: {
+            header("Process")
+        }
+    }
+
+    private func header(_ title: LocalizedStringKey) -> some View {
+        Text(title).foregroundStyle(isInColumn ? AnyShapeStyle(Color.subdued) : AnyShapeStyle(.secondary))
+    }
+}
+
+extension View {
+    /// Asks before a filament slot goes that has changed settings.
+    func confirmsRemoval(of removing: Binding<Int?>, _ workspace: Workspace) -> some View {
+        confirmationDialog("The changed settings of this filament will be lost.", isPresented: Binding(get: { removing.wrappedValue != nil }, set: { if !$0 { removing.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: removing.wrappedValue) { slot in
+            Button("Remove Filament", role: .destructive) { Task { await workspace.removeFilament(slot: slot) } }
+        }
+    }
+}
+
+/// Opens the choice of another preset: on the next screen of a sheet, or beside the column of a wide window.
+private struct PresetLink<Name: View>: View {
+    let workspace: Workspace
+    let kind: PresetKind
+    var slot = 0
+    let isInColumn: Bool
+    @ViewBuilder let name: Name
+    @State private var isOpen = false
+
+    var body: some View {
+        if isInColumn {
+            Button { isOpen = true } label: {
+                HStack {
+                    name.foregroundStyle(Color.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.subdued).accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .popover(isPresented: $isOpen, arrowEdge: .trailing) {
+                NavigationStack { PresetPicker(workspace: workspace, kind: kind, slot: slot).failureAlert(workspace) }
+                    .frame(idealWidth: 400, idealHeight: 560)
+                    // The models below would make the text hard to read.
+                    .presentationBackground(Color(.systemGroupedBackground))
+                    .blocksMenuBar()
+            }
+        } else {
+            NavigationLink { PresetPicker(workspace: workspace, kind: kind, slot: slot) } label: { name }
         }
     }
 }

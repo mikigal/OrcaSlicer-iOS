@@ -14,6 +14,7 @@ struct NumberField: View {
     @State private var selection: TextSelection?
     /// The text when editing began; nil while nobody edits.
     @State private var before: String?
+    @State private var id = UUID()
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -30,6 +31,7 @@ struct NumberField: View {
                 .onChange(of: isFocused) {
                     if isFocused {
                         before = typed
+                        AppNavigation.shared.beganEditing(id)
                         if !typed.isEmpty { selection = TextSelection(range: typed.startIndex..<typed.endIndex) }
                     } else {
                         finish()
@@ -43,6 +45,7 @@ struct NumberField: View {
 
     private func finish() {
         guard let before else { return }
+        defer { AppNavigation.shared.endedEditing(id) }
         self.before = nil
         if typed != before, let number = Double(typed.replacing(",", with: ".").trimmingCharacters(in: .whitespaces)) { commit(number) }
         typed = text

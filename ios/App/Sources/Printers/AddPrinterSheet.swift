@@ -29,6 +29,7 @@ struct AddPrinterSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier(AccessibilityID.Printers.cancel) }
             }
         }
+        .blocksMenuBar()
     }
 
     private func row(_ link: PrinterLink) -> some View {

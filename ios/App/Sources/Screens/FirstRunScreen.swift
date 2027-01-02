@@ -41,6 +41,7 @@ struct FirstRunScreen: View {
             .failureAlert(workspace)
         }
         .interactiveDismissDisabled()
+        .blocksMenuBar()
         .accessibilityIdentifier(AccessibilityID.FirstRun.screen)
     }
 

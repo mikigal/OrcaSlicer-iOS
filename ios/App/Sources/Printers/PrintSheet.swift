@@ -51,6 +51,7 @@ struct PrintSheet: View {
                 Button("Start Print") { send(starts: true) }.accessibilityIdentifier(AccessibilityID.Print.confirm)
             }
         }
+        .blocksMenuBar()
     }
 
     private var noPrinter: some View {

@@ -11,35 +11,7 @@ struct LegendSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Color By", selection: $style.coloring) {
-                        ForEach(ToolpathColoring.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .accessibilityIdentifier(AccessibilityID.Preview.coloring)
-                    if let range = statistics.range(of: style.coloring) { scale(range) }
-                }
-                Section {
-                    ForEach(statistics.roles, id: \.role) { role, share in
-                        Toggle(isOn: Binding(get: { !style.hidden.contains(role) }, set: { isOn in
-                            if isOn { style.hidden.remove(role) } else { style.hidden.insert(role) }
-                        })) {
-                            HStack(spacing: 10) {
-                                if style.coloring == .lineType {
-                                    RoundedRectangle(cornerRadius: 4).fill(Color(ToolpathColors.color(of: role))).frame(width: 18, height: 18)
-                                        .accessibilityHidden(true)
-                                }
-                                Text(role.title)
-                                Spacer()
-                                Text(share.formatted(.percent.precision(.fractionLength(share < 0.1 ? 1 : 0)))).foregroundStyle(Color.subdued).monospacedDigit()
-                            }
-                        }
-                        .accessibilityIdentifier(AccessibilityID.Preview.role("\(role)"))
-                    }
-                } header: {
-                    Text("Lines").foregroundStyle(Color.subdued)
-                } footer: {
-                    Text("Percent of the printed material").foregroundStyle(Color.subdued)
-                }
+                LegendSections(statistics: statistics, style: $style)
             }
             .navigationTitle("Legend")
             .navigationBarTitleDisplayMode(.inline)
@@ -52,6 +24,44 @@ struct LegendSheet: View {
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         // Half-height sheets are translucent, and a bright model below makes the text hard to read.
         .presentationBackground(Color(.systemGroupedBackground))
+    }
+}
+
+/// The sections of a list with the legend, for the sheet and for the column of a wide window.
+struct LegendSections: View {
+    let statistics: ToolpathStatistics
+    @Binding var style: ToolpathStyle
+
+    var body: some View {
+        Section {
+            Picker("Color By", selection: $style.coloring) {
+                ForEach(ToolpathColoring.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .accessibilityIdentifier(AccessibilityID.Preview.coloring)
+            if let range = statistics.range(of: style.coloring) { scale(range) }
+        }
+        Section {
+            ForEach(statistics.roles, id: \.role) { role, share in
+                Toggle(isOn: Binding(get: { !style.hidden.contains(role) }, set: { isOn in
+                    if isOn { style.hidden.remove(role) } else { style.hidden.insert(role) }
+                })) {
+                    HStack(spacing: 10) {
+                        if style.coloring == .lineType {
+                            RoundedRectangle(cornerRadius: 4).fill(Color(ToolpathColors.color(of: role))).frame(width: 18, height: 18)
+                                .accessibilityHidden(true)
+                        }
+                        Text(role.title)
+                        Spacer()
+                        Text(share.formatted(.percent.precision(.fractionLength(share < 0.1 ? 1 : 0)))).foregroundStyle(Color.subdued).monospacedDigit()
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityID.Preview.role("\(role)"))
+            }
+        } header: {
+            Text("Lines").foregroundStyle(Color.subdued)
+        } footer: {
+            Text("Percent of the printed material").foregroundStyle(Color.subdued)
+        }
     }
 
     private func scale(_ range: ClosedRange<Float>) -> some View {
