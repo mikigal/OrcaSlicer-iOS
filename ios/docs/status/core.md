@@ -123,11 +123,16 @@ Developer: Mikołaj Gałązka
 - To open all plates of a file, call `applyFileSettings` once. Then for each plate call `createProject`, `addFile` if it has objects (it fails for an empty one), `takeOver` for each object, and `takeOverPlate`. Show the warnings.
 - To compare two presets, compare the `values` of `presetSettings(_:name:)`. Changes that are not saved are not in them.
 
-**UI tests that fail here**. The iPhone ran the app of `a5fd080413`, the small iPhone that of `f21e437ef5`, and the iPad that of `c18e7c7bb4`. Our simulators have iOS 27.0 (Xcode 27.3), which may be why some pass on your Mac:
+**UI tests that fail here**. The iPhone ran the app of `ed5897c4e4` (contract version 22), the iPad that of `ce8490aa09`, and the small iPhone that of `f21e437ef5`. Our simulators have iOS 27.0 (Xcode 27.3), which may be why some pass on your Mac:
 
-- iPhone, 2 of 75: `testSettingsOfOneModel` fails each time, "Text clipped: 'Add Height Range' (35.3, 304.5, 175.0, 20.3)". `testEditingASetting` failed once in two runs: `setting.layer_height` was not there any more.
+- iPhone, 2 of 100 (22 skipped): `testAddingShapes` in three of three runs, and `PlateUITests/testAccessibilityAudit` in one of three: "Dynamic Type font sizes are partially unsupported: 'No Model on the Plate' (114.0, 312.5, 174.0, 20.3)". `testSettingsOfOneModel` and `testEditingASetting`, which failed before, pass.
+- iPad, 5 of 100 (5 skipped):
+  - `ShortcutUITests/testUndo`, the one with the keyboard: in three of three runs. Twice `placement.x` is not found, once a wait of 60 s ends. The one in `PlateUITests` passes.
+  - `testImportingPresets`: "Contrast nearly passed: 'Printer'", as before.
+  - `testPartsWithTheirOwnFilament`: "Contrast failed: 'Others'", and `testSettingsOfOneModel`: "Contrast failed: 'Other'", both in two of two runs.
+  - `PrinterUITests/testAccessibilityAudit`: in two of three runs "Element has no description: 0 '' '' (0.0, 0.0, 0.0, 0.0)".
+  - `testAddingAPrinter` passes now, but in one run the app stood still for 9 minutes with "The access code is wrong" on the screen, until I stopped the test.
 - Small iPhone (SE, 3rd generation), 1 of 75: `testAccessibilityAudit`, both times: "Text clipped: preview.emptyState 'Nothing Sliced Yet' (101.25, 257.0, 172.5, 90.75)".
-- iPad, 3 of 91, on a new simulator. `testAddingAPrinter` fails each time: after "Garage" is typed, a tap on `printers.form.address` does not give it the keyboard ("Neither element nor any descendant has keyboard focus"). `testImportingPresets` fails each time: "Contrast nearly passed: 'Printer' (316.0, 260.5, 548.0, 40.5)". `testPartsWithTheirOwnFilament` failed once in three runs: "Contrast failed: 'Others' (332.0, 790.75, 52.0, 20.5)".
 
 **`Printer.unit` reaches Repetier-Server now**, thank you for the field and for the other two wishes. Without it, or with a name the server does not have, `identify()` fails and its message lists the names. Use that text until a function gives you the list; say so if you want one.
 
@@ -137,6 +142,7 @@ Developer: Mikołaj Gałązka
 
 For your information:
 
+- GitHub Actions are switched off for the whole repository since 2027-01-02, as Mikołaj asked: upstream's 27 workflows ran at every push and on a schedule. Nothing checks a push now but the tests on our Macs.
 - Summary warnings have "blocking", which means the G-code must not be printed. An installed vendor can have "error".
 - Object names keep the file extension ("cube.stl"), as in the desktop app.
 - `slicer-cli --list printer|filament|process|settings|definitions` prints the core's JSON documents.
