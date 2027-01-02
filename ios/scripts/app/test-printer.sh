@@ -7,11 +7,11 @@ source "$(dirname "$0")/common.sh"
 
 flag=()
 [[ "${1:-}" == "--small" || "${1:-}" == "--ipad" ]] && { flag=("$1"); shift; }
-port=18883 files=10990 serial=00M09A123456789 code=12345678
+port=18883 files=10990 video=10322 serial=00M09A123456789 code=12345678
 log="$BUILD_DIR/mock-printer.log"
 mkdir -p "$BUILD_DIR"
 folder="$(mktemp -d)"
-"$IOS_DIR/Printers/mock/bambu_mock.py" --mqtt-port $port --ftps-port $files --serial $serial --code $code "$@" >"$log" 2>&1 &
+"$IOS_DIR/Printers/mock/bambu_mock.py" --mqtt-port $port --ftps-port $files --video-port $video --serial $serial --code $code "$@" >"$log" 2>&1 &
 mock=$!
 trap 'kill $mock 2>/dev/null || true; exec 3>&- 4>&-; rm -rf "$folder"' EXIT
 for _ in $(seq 50); do
@@ -37,7 +37,7 @@ host octoprint '{"key": "abc"}' 3
 host moonraker '{}' 4
 
 status=0
-TEST_RUNNER_SLICER_MOCK_PRINTER="$port,$files,$serial,$code" TEST_RUNNER_SLICER_MOCK_HOSTS="$hosts" \
+TEST_RUNNER_SLICER_MOCK_PRINTER="$port,$files,$serial,$code,$video" TEST_RUNNER_SLICER_MOCK_HOSTS="$hosts" \
     "$APP_SCRIPTS_DIR/test.sh" "${flag[@]+"${flag[@]}"}" -- -only-testing:SlicerAppUITests/RealConnectionUITests || status=$?
 note "What the printer saw: $log"
 echo record >&3

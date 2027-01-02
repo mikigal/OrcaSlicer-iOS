@@ -129,10 +129,14 @@ final class PrinterUITests: AppUITestCase {
         launch(screen: "printers", "-printers", "demo")
         XCTAssertTrue(element(AccessibilityID.Printers.printer("Workshop")).waitForExistence(timeout: 10))
         // Labels with a symbol are reported as clipped; printers-list-large-text shows them whole.
-        let whole = ["Ready"]
+        let whole = ["Ready", "Show Live Picture"]
         try auditAccessibility(unclipped: whole)
         element(AccessibilityID.Printers.printer("Workshop")).tap()
         assertVisible(AccessibilityID.Printers.status)
+        try auditAccessibility(unclipped: whole)
+        element(AccessibilityID.Printers.showPicture).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.enlargePicture).waitForExistence(timeout: 10))
+        capture("printer-picture")
         try auditAccessibility(unclipped: whole)
         closePage()
         element(AccessibilityID.Printers.add).tap()

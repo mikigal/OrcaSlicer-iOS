@@ -1,10 +1,14 @@
 import SlicerEngine
+import SlicerPrinters
 import SwiftUI
 
 /// One printer: what it is doing, and how to stop it.
 struct PrinterScreen: View {
     let store: PrinterStore
     let id: UUID
+    /// Made once for each printer, because it holds a connection.
+    @State private var camera: (any PrinterCamera)?
+    @State private var isLarge = false
     @State private var isStopping = false
     @State private var isRemoving = false
     @State private var isEditing = false
@@ -17,7 +21,9 @@ struct PrinterScreen: View {
             List {
                 if store.isSimulated { SimulatedNote() }
                 if let state = store.states[id] {
+                    // How to stop a print comes before everything else.
                     status(printer, state)
+                    picture
                     temperatures(state)
                     if !state.trays.isEmpty { trays(state.trays) }
                 } else if !printer.link.abilities.contains(.status) {
@@ -28,7 +34,11 @@ struct PrinterScreen: View {
             .navigationTitle(printer.name)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(AccessibilityID.Printers.detail)
-            .task(id: printer) { await store.watch(printer) }
+            .task(id: printer) {
+                camera = store.camera(printer)
+                await store.watch(printer)
+            }
+            .fullScreenCover(isPresented: $isLarge) { if let camera { LargeCameraView(camera: camera) } }
             .sheet(isPresented: $isEditing) { AddPrinterSheet(store: store, editing: printer) }
             .alert("The Printer Did Not Do That", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK") {}
@@ -42,6 +52,24 @@ struct PrinterScreen: View {
                 Button("Remove Printer", role: .destructive) {
                     store.remove(id)
                     dismiss()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let camera {
+            Section {
+                if store.showsPicture {
+                    CameraView(camera: camera, hide: { store.showsPicture = false }, enlarge: { isLarge = true })
+                        .id(ObjectIdentifier(camera))
+                        .frame(maxWidth: .infinity, maxHeight: 360)
+                        .background(.black)
+                        .listRowInsets(EdgeInsets())
+                } else {
+                    Button("Show Live Picture", systemImage: "video") { store.showsPicture = true }
+                        .tint(.actionText)
+                        .accessibilityIdentifier(AccessibilityID.Printers.showPicture)
                 }
             }
         }

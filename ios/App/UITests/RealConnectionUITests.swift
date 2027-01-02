@@ -4,21 +4,21 @@ import XCTest
 /// their addresses; without it these tests are skipped.
 final class RealConnectionUITests: AppUITestCase {
     private struct Printer {
-        let port, filesPort, serial, code: String
+        let port, filesPort, serial, code, videoPort: String
     }
 
     private func printer() throws -> Printer {
         // xcodebuild hands variables with this prefix on to the tests, without the prefix.
         let environment = ProcessInfo.processInfo.environment
-        guard let parts = environment["SLICER_MOCK_PRINTER"]?.split(separator: ",").map(String.init), parts.count == 4 else {
+        guard let parts = environment["SLICER_MOCK_PRINTER"]?.split(separator: ",").map(String.init), parts.count == 5 else {
             throw XCTSkip("There is no pretended printer. Run ios/scripts/app/test-printer.sh.")
         }
-        return Printer(port: parts[0], filesPort: parts[1], serial: parts[2], code: parts[3])
+        return Printer(port: parts[0], filesPort: parts[1], serial: parts[2], code: parts[3], videoPort: parts[4])
     }
 
     func testAddingAPrinterAndSendingAFile() throws {
         let printer = try printer()
-        launch(screen: "printers", "-printers", "real", "-printer-files-port", printer.filesPort, "-open", "cube-20mm.stl")
+        launch(screen: "printers", "-printers", "real", "-printer-files-port", printer.filesPort, "-printer-video-port", printer.videoPort, "-open", "cube-20mm.stl")
         add("bambu-lan", [(AccessibilityID.Printers.address, "127.0.0.1:\(printer.port)"), (AccessibilityID.Printers.secret, printer.code), (AccessibilityID.Printers.serial, printer.serial + "\n")])
         // A person confirms the certificate, always.
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 20))
@@ -29,7 +29,18 @@ final class RealConnectionUITests: AppUITestCase {
         row.tap()
         let status = element(AccessibilityID.Printers.status)
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Ready", timeout: 30), status.exists ? status.label : "no state")
+        // The camera of an X1 in the network code, the decoder and the screen.
+        element(AccessibilityID.Printers.showPicture).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.picture).waitForExistence(timeout: 30))
+        sleep(1)
         capture("real-printer")
+        element(AccessibilityID.Printers.enlargePicture).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.closePicture).waitForExistence(timeout: 10))
+        sleep(1)
+        capture("real-printer-large", dark: true)
+        element(AccessibilityID.Printers.closePicture).tap()
+        element(AccessibilityID.Printers.hidePicture).tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.showPicture).waitForExistence(timeout: 10))
 
         tab("Plate").tap()
         element(AccessibilityID.Plate.slice).tap()

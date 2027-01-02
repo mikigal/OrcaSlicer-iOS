@@ -1652,6 +1652,16 @@
         }
       }
     },
+    "Full Screen" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pełny ekran"
+          }
+        }
+      }
+    },
     "Fuzzy Skin" : {
       "localizations" : {
         "pl" : {
@@ -1740,6 +1750,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Hide Live Picture" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukryj podgląd na żywo"
           }
         }
       }
@@ -2130,6 +2150,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Linie"
+          }
+        }
+      }
+    },
+    "Live Picture" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podgląd na żywo"
           }
         }
       }
@@ -3840,6 +3870,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pokaż wszystko"
+          }
+        }
+      }
+    },
+    "Show Live Picture" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż podgląd na żywo"
           }
         }
       }

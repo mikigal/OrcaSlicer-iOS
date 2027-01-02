@@ -27,6 +27,8 @@ final class PrinterStore {
         // Tests and screenshots never reach a real printer. Nothing of this is kept.
         if LaunchOptions.current.usesMockEngine && !LaunchOptions.current.usesRealPrinters || LaunchOptions.current.hasDemoPrinter {
             let store = PrinterStore(service: MockPrinterService(step: .milliseconds(LaunchOptions.current.usesFastPrinters ? 10 : 100)), defaults: nil, isSimulated: true)
+            let camera = MockCamera()
+            store.cameras = { _, _ in camera }
             if LaunchOptions.current.hasDemoPrinter { store.addDemo() }
             return store
         }
@@ -34,9 +36,12 @@ final class PrinterStore {
         let texts = Bundle(for: BambuPrinterService.self).url(forResource: "Printers", withExtension: nil)?.appending(path: "bambu-errors.json")
         var ports = BambuPorts()
         if let files = LaunchOptions.current.printerFilesPort { ports.files = files }
+        if let video = LaunchOptions.current.printerVideoPort { ports.video = video }
         let bambu = BambuPrinterService(errorTexts: texts.map(BambuErrorTexts.init(contentsOf:)) ?? BambuErrorTexts(), ports: ports), hosts = Engines.printHosts()
         let links = PrinterLink.allCases.filter { $0 == .bambuLAN || hosts != nil && !$0.printsEveryFile }
-        return PrinterStore(service: PrinterServices(bambu: bambu, hosts: hosts ?? bambu), links: links, defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: false)
+        let store = PrinterStore(service: PrinterServices(bambu: bambu, hosts: hosts ?? bambu), links: links, defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: false)
+        store.cameras = { printer, secret in printer.link == .bambuLAN ? bambu.camera(of: printer, secret: secret) : nil }
+        return store
     }()
 
     enum Sending {
@@ -47,6 +52,8 @@ final class PrinterStore {
     private(set) var printers: [Printer] = []
     private(set) var states: [UUID: PrinterState] = [:]
     private(set) var sending: Sending?
+    /// Who wants to see the live picture once wants to see it the next time.
+    var showsPicture = false { didSet { defaults?.set(showsPicture, forKey: Self.pictureKey) } }
     /// Nothing here is real.
     let isSimulated: Bool
     /// The kinds of connection there are.
@@ -56,11 +63,14 @@ final class PrinterStore {
     /// every file.
     var canStartPrints: Bool { isSimulated }
 
+    /// The camera of a printer, when the app can show it.
+    private var cameras: (Printer, PrinterSecret) -> (any PrinterCamera)? = { _, _ in nil }
     private let service: any PrinterService
     private let defaults: UserDefaults?
     private let keychain: Keychain
     private var transfer: Task<Void, Never>?
     private static let key = "networkPrinters"
+    private static let pictureKey = "showsLivePicture"
 
     /// - Parameter defaults: where the list is kept; nil forgets it.
     init(service: any PrinterService, links: [PrinterLink] = PrinterLink.allCases, defaults: UserDefaults?, keychain: Keychain = Keychain(), isSimulated: Bool) {
@@ -69,6 +79,7 @@ final class PrinterStore {
         self.defaults = defaults
         self.keychain = keychain
         self.isSimulated = isSimulated
+        showsPicture = defaults?.bool(forKey: Self.pictureKey) ?? false
         if let data = defaults?.data(forKey: Self.key) { printers = (try? JSONDecoder().decode([Printer].self, from: data)) ?? [] }
     }
 
@@ -111,6 +122,8 @@ final class PrinterStore {
     private func connection(_ printer: Printer) -> any PrinterConnection {
         service.connection(to: printer, secret: keychain.secret(for: printer.id))
     }
+
+    func camera(_ printer: Printer) -> (any PrinterCamera)? { cameras(printer, keychain.secret(for: printer.id)) }
 
     // MARK: State and control
 
