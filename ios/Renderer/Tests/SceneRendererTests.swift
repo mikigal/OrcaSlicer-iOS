@@ -302,6 +302,22 @@ struct SceneRendererTests {
         #expect(Ray(origin: [0, 0, 5], direction: [0, 0, 1]).point(atHeight: 0) == nil)
     }
 
+    /// Controls lie on the right of the view. The target is in the middle of what is left, for the eye and for the finger.
+    @Test func theTargetIsBesideWhatCoversTheView() async throws {
+        var content = SceneContent(), camera = cubeCamera
+        content.meshes = [PlacedMesh(try #require(MeshGeometry(mesh: try await cube().mesh, device: device)))]
+        func middle(_ camera: Camera) throws -> Int {
+            let picture = try image(content, camera), empty = picture[0, 0]
+            let lit = (0..<256).filter { picture[$0, 128] != empty }
+            return (try #require(lit.first) + lit.last!) / 2
+        }
+        let before = try middle(camera)
+        camera.covered = 0.25
+        #expect(abs(try middle(camera) - (before - 32)) <= 2)
+        let point = try #require(camera.ray(at: [96, 128], width: 256, height: 256).point(atHeight: camera.target.z))
+        #expect(simd_distance(point, camera.target) < 0.01)
+    }
+
     @Test func gridStaysInsideThePlate() {
         let square = PlateGeometry.gridLines([[0, 0], [30, 0], [30, 20], [0, 20]], spacing: 10, z: 0)
         // Lines at x = 10 and 20 and at y = 10, and four sides.

@@ -59,9 +59,20 @@ struct LegendSections: View {
                             RoundedRectangle(cornerRadius: 4).fill(Color(ToolpathColors.color(of: role))).frame(width: 18, height: 18)
                                 .accessibilityHidden(true)
                         }
-                        Text(role.title)
-                        Spacer()
-                        Text(share.formatted(.percent.precision(.fractionLength(share < 0.1 ? 1 : 0)))).foregroundStyle(Color.subdued).monospacedDigit()
+                        let percent = Text(share.formatted(.percent.precision(.fractionLength(share < 0.1 ? 1 : 0)))).foregroundStyle(Color.subdued).monospacedDigit()
+                        // A narrow column has no room for both in one line, and would break the words.
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(role.title).lineLimit(1)
+                                Spacer()
+                                percent
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(role.title)
+                                percent.font(.footnote)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
                 .accessibilityIdentifier(AccessibilityID.Preview.role("\(role)"))

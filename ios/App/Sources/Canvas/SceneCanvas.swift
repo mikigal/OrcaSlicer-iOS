@@ -70,6 +70,7 @@ struct SceneCanvas: UIViewRepresentable {
         view.accessibilityLabel = label
         view.accessibilityValue = value
         context.coordinator.touches = touches
+        context.coordinator.covered = context.environment.coveredWidth
         context.coordinator.show(content, focus: focus, framing: framing)
     }
 
@@ -84,6 +85,8 @@ struct SceneCanvas: UIViewRepresentable {
         private var isMoving = false
         private var drag = Drag.turn
         var touches: Touches?
+        /// How many points on the right are below the controls.
+        var covered = 0.0
 
         /// What dragging does. Decided where it starts.
         private enum Drag { case turn, move, model }
@@ -141,7 +144,9 @@ struct SceneCanvas: UIViewRepresentable {
             let size = view.drawableSize
             guard size.width > 0, size.height > 0, let focus, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
                   let commands = graphics.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-            let camera = camera ?? .fitting(min: focus.min, max: focus.max, aspect: Float(size.width / size.height))
+            let covered = Float(min(covered / max(view.bounds.width, 1), 0.9))
+            var camera = camera ?? .fitting(min: focus.min, max: focus.max, aspect: Float(size.width / size.height) * (1 - covered))
+            camera.covered = covered
             self.camera = camera
             var content = content
             content.isReduced = isMoving

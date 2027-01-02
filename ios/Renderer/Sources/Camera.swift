@@ -21,6 +21,8 @@ public struct Camera: Sendable, Equatable {
     public var yaw: Float
     /// Above the plate.
     public var pitch: Float
+    /// The part of the view's width, 0 to 1, that something covers on the right. The target is in the middle of the rest.
+    public var covered: Float = 0
 
     static let fieldOfView: Float = 45 * .pi / 180
 
@@ -62,7 +64,7 @@ public struct Camera: Sendable, Equatable {
     public func ray(at point: SIMD2<Float>, width: Float, height: Float) -> Ray {
         let (right, up, back) = axes
         let scale = tan(Self.fieldOfView / 2) / (height / 2)
-        let direction = -back + right * ((point.x - width / 2) * scale) + up * ((height / 2 - point.y) * scale)
+        let direction = -back + right * ((point.x - width * (1 - covered) / 2) * scale) + up * ((height / 2 - point.y) * scale)
         return Ray(origin: position, direction: simd_normalize(direction))
     }
 
@@ -84,7 +86,7 @@ public struct Camera: Sendable, Equatable {
                                  SIMD4(-simd_dot(right, eye), -simd_dot(up, eye), -simd_dot(back, eye), 1))
         // Reversed depth with a far plane at infinity keeps thin layers apart at any distance.
         let near = max(0.1, distance * 0.01), f = 1 / tan(Self.fieldOfView / 2)
-        let projection = simd_float4x4(SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0), SIMD4(0, 0, 0, -1), SIMD4(0, 0, near, 0))
+        let projection = simd_float4x4(SIMD4(f / aspect, 0, 0, 0), SIMD4(0, f, 0, 0), SIMD4(covered, 0, 0, -1), SIMD4(0, 0, near, 0))
         return projection * view
     }
 

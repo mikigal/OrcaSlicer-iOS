@@ -576,6 +576,7 @@ struct PrinterBar: View {
 
     private func button(_ title: LocalizedStringKey, _ symbol: String, _ identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).frame(width: 44, height: 44).contentShape(.rect) }
+            .buttonStyle(.borderless)
             .tint(.actionText)
             .accessibilityLabel(title)
             .accessibilityIdentifier(identifier)

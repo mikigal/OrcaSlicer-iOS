@@ -133,7 +133,7 @@ struct PlateTools: View {
             Button("Measure", systemImage: "ruler") { Task { await workspace.startMeasuring() } }
                 .accessibilityIdentifier(AccessibilityID.Plate.measure)
         } label: {
-            Image(systemName: "wand.and.sparkles").frame(width: 48, height: 44).contentShape(.rect)
+            Image(systemName: "wand.and.sparkles").symbolsFitTheirButtons().frame(width: 48, height: 44).contentShape(.rect)
         }
         .menuOrder(.fixed)
         .tint(.primary)

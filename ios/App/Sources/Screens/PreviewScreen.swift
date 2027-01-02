@@ -16,7 +16,7 @@ struct PreviewScreen: View {
         NavigationStack {
             Group {
                 if let workspace = session.workspace, let output = workspace.output {
-                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, isWide: .hasRoomBeside(sizeClass, heightClass), style: $style)
+                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, place: .init(sizeClass, heightClass), style: $style)
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
                 } else if case .running(let progress) = session.workspace?.slicing {
@@ -41,7 +41,8 @@ private struct PreviewView: View {
     let workspace: Workspace
     let output: Workspace.Output
     let framing: Int
-    let isWide: Bool
+    let place: ControlsPlace
+    private var isWide: Bool { place != .below }
     @Binding var style: ToolpathStyle
     @State private var topLayer: Double
     /// How many moves of the top layer are shown; nil shows all and no nozzle.
@@ -51,10 +52,10 @@ private struct PreviewView: View {
     @Bindable private var navigation = AppNavigation.shared
     private let focus: SceneCanvas.Focus
 
-    init(workspace: Workspace, output: Workspace.Output, framing: Int, isWide: Bool, style: Binding<ToolpathStyle>) {
+    init(workspace: Workspace, output: Workspace.Output, framing: Int, place: ControlsPlace, style: Binding<ToolpathStyle>) {
         _style = style
         self.framing = framing
-        self.isWide = isWide
+        self.place = place
         self.workspace = workspace
         self.output = output
         _topLayer = State(initialValue: Double(output.preview.layers.count))
@@ -62,23 +63,34 @@ private struct PreviewView: View {
     }
 
     var body: some View {
-        CanvasAndControls(isWide: isWide) {
-            if let graphics = Graphics.shared {
-                SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"), framing: framing)
-                    .accessibilityIdentifier(AccessibilityID.Preview.canvas)
-                    .belowBars(isWide)
-            } else {
-                Color(.systemGroupedBackground).belowBars(isWide)
+        CanvasAndControls(place: place) {
+            ZStack {
+                if let graphics = Graphics.shared {
+                    SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"), framing: framing)
+                        .accessibilityIdentifier(AccessibilityID.Preview.canvas)
+                        .belowBars(isWide)
+                } else {
+                    Color(.systemGroupedBackground).belowBars(isWide)
+                }
+                if place == .above {
+                    CanvasButtons {
+                        if PrinterStore.shared != nil { printButton }
+                        shareButton
+                    }
+                }
             }
         } controls: {
             VStack(spacing: 0) {
-                panel
+                // A card has no room for a panel that stays above the list.
+                if place != .above { panel }
                 if isWide {
                     List {
+                        if place == .above { Section { panel.labelStyle(.titleAndIcon).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
                         if !output.summary.warnings.isEmpty { Section { warnings } }
                         if let scene = output.scene { LegendSections(statistics: scene.statistics, values: values, style: $style) }
                     }
                     .inColumn()
+                    .contentMargins(.top, place == .above ? 4 : nil, for: .scrollContent)
                     .accessibilityIdentifier(AccessibilityID.Preview.column)
                 }
             }
@@ -91,19 +103,11 @@ private struct PreviewView: View {
                 }
             }
             if PrinterStore.shared != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Print", systemImage: "printer") { navigation.isPrinting = true }
-                        .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
-                        .accessibilityIdentifier(AccessibilityID.Preview.print)
-                }
+                ToolbarItem(placement: .topBarTrailing) { printButton }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                share
-                    // The engine says this G-code must not be printed, or it is not the plate as it is now.
-                    .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
-                    .accessibilityIdentifier(AccessibilityID.Preview.share)
-            }
+            ToolbarItem(placement: .topBarTrailing) { shareButton }
         }
+        .toolbarVisibility(place == .above ? .hidden : .automatic, for: .navigationBar)
         .sheet(isPresented: $navigation.isPrinting) {
             if let store = PrinterStore.shared { PrintSheet(store: store, workspace: workspace, output: output) }
         }
@@ -124,6 +128,19 @@ private struct PreviewView: View {
         }
         // It is in the column now.
         .onChange(of: isWide) { showsLegend = false }
+    }
+
+    private var printButton: some View {
+        Button("Print", systemImage: "printer") { navigation.isPrinting = true }
+            .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
+            .accessibilityIdentifier(AccessibilityID.Preview.print)
+    }
+
+    private var shareButton: some View {
+        share
+            // The engine says this G-code must not be printed, or it is not the plate as it is now.
+            .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
+            .accessibilityIdentifier(AccessibilityID.Preview.share)
     }
 
     @ViewBuilder private var share: some View {
@@ -199,6 +216,8 @@ private struct PreviewView: View {
                         Image(systemName: step == nil ? "point.topleft.down.to.point.bottomright.curvepath" : "point.topleft.down.to.point.bottomright.curvepath.fill")
                             .frame(minWidth: 44, minHeight: 30).contentShape(.rect)
                     }
+                    // In a list, a button without a style takes the touches of the whole row.
+                    .buttonStyle(.borderless)
                     .tint(.actionText)
                     .accessibilityLabel("Moves of the top layer")
                     .accessibilityAddTraits(step == nil ? [] : .isSelected)
@@ -227,7 +246,8 @@ private struct PreviewView: View {
         }
         // The 3D view gives way when the text grows.
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal)
+        // In the list of a card, whose round corners must not cut the text.
+        .padding(.horizontal, place == .above ? 4 : 16)
         .padding(.vertical, 10)
         .background(Color(isWide ? .systemGroupedBackground : .systemBackground))
     }

@@ -70,6 +70,106 @@ final class PlateUITests: AppUITestCase {
         capture("sideways-preview")
     }
 
+    /// With a printer, and with the longer words of Polish.
+    func testNothingOverlapsSideways() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad has room in every direction.")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl,cylinder-ascii.stl", "-printers", "demo")
+        XCTAssertTrue(element(AccessibilityID.Models.model("cube-20mm.stl")).waitForExistence(timeout: 10))
+        let tabs = app.tabBars.firstMatch.frame, canvas = element(AccessibilityID.Plate.canvas).frame
+        XCTAssertEqual(canvas.width, app.frame.width, accuracy: 1)
+        capture("sideways-pl-plate")
+        assertApart([AccessibilityID.Plate.column, AccessibilityID.Plate.slice, AccessibilityID.Plate.open, AccessibilityID.Plate.shareProject, AccessibilityID.Plate.undo, AccessibilityID.Plate.tools, AccessibilityID.Beds.menu], tabs)
+        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        assertVisible(AccessibilityID.Placement.x)
+        capture("sideways-pl-selected")
+        element(AccessibilityID.Placement.done).tap()
+        slice()
+        XCTAssertTrue(element(AccessibilityID.Preview.printHere).waitForExistence(timeout: 10))
+        XCTAssertEqual(element(AccessibilityID.Preview.canvas).frame.width, app.frame.width, accuracy: 1)
+        capture("sideways-pl-preview")
+        assertApart([AccessibilityID.Preview.column, AccessibilityID.Preview.print, AccessibilityID.Preview.share], tabs)
+        XCTAssertTrue(element(AccessibilityID.Preview.layer).isHittable && element(AccessibilityID.Preview.printHere).isHittable)
+        element(AccessibilityID.Preview.steps).tap()
+        assertVisible(AccessibilityID.Preview.step)
+        capture("sideways-pl-moves")
+        element(AccessibilityID.Preview.column).swipeUp()
+        capture("sideways-pl-legend")
+    }
+
+    /// The tools have their own panels, and a touch on a model still finds it: the middle of the picture is left of the card.
+    func testToolsSideways() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad has room in every direction.")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch(screen: "plate", "-open", "cube-20mm.stl")
+        XCTAssertTrue(element(AccessibilityID.Plate.slice).waitForExistence(timeout: 10))
+        let canvas = element(AccessibilityID.Plate.canvas), card = element(AccessibilityID.Plate.column).frame, tabs = app.tabBars.firstMatch.frame
+        let middle = CGVector(dx: card.minX / app.frame.width / 2, dy: 0.5)
+        canvas.coordinate(withNormalizedOffset: middle).tap()
+        let x = element(AccessibilityID.Placement.x)
+        XCTAssertTrue(x.waitForExistence(timeout: 5), "The touch did not find the model.")
+        x.tap()
+        x.typeText("120")
+        capture("sideways-typing")
+        x.typeText("\n")
+        assertValue(x, "120")
+        element(AccessibilityID.Placement.done).tap()
+
+        element(AccessibilityID.Plate.tools).tap()
+        scrollMenu(to: app.buttons["Measure"])
+        assertVisible(AccessibilityID.Plate.measured)
+        XCTAssertFalse(element(AccessibilityID.Plate.open).exists)
+        capture("sideways-measure")
+        element(AccessibilityID.Plate.measureDone).tap()
+
+        element(AccessibilityID.Plate.tools).tap()
+        scrollMenu(to: app.buttons[AccessibilityID.Cut.open].firstMatch)
+        assertVisible(AccessibilityID.Cut.start)
+        capture("sideways-cut")
+        XCTAssertFalse(element(AccessibilityID.Cut.cancel).frame.intersects(tabs))
+        element(AccessibilityID.Cut.cancel).tap()
+
+        element(AccessibilityID.Plate.tools).tap()
+        element(AccessibilityID.Paint.menu).tap()
+        app.buttons["Supports"].firstMatch.tap()
+        assertVisible(AccessibilityID.Paint.done)
+        capture("sideways-paint")
+        element(AccessibilityID.Paint.cancel).tap()
+        // The model is still selected.
+        assertVisible(AccessibilityID.Placement.x)
+    }
+
+    /// The menu is higher than an iPhone that is held sideways.
+    private func scrollMenu(to item: XCUIElement) {
+        let first = app.buttons[AccessibilityID.Plate.orient].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !item.exists || !item.isHittable { app.buttons["Simplify"].firstMatch.swipeUp(velocity: .slow) }
+        item.tap()
+    }
+
+    func testLargeTextSideways() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad has room in every direction.")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch(screen: "plate", textSize: .accessibility, "-open", "cube-20mm.stl", "-printers", "demo")
+        XCTAssertTrue(element(AccessibilityID.Plate.slice).waitForExistence(timeout: 10))
+        capture("sideways-large-plate")
+        assertApart([AccessibilityID.Plate.slice, AccessibilityID.Plate.open, AccessibilityID.Plate.undo, AccessibilityID.Plate.tools], app.tabBars.firstMatch.frame)
+        slice()
+        XCTAssertTrue(element(AccessibilityID.Preview.layer).waitForExistence(timeout: 10))
+        capture("sideways-large-preview")
+        assertApart([AccessibilityID.Preview.column, AccessibilityID.Preview.print, AccessibilityID.Preview.share], app.tabBars.firstMatch.frame)
+    }
+
+    /// None of them is below the tabs or below another one.
+    private func assertApart(_ identifiers: [String], _ tabs: CGRect, line: UInt = #line) {
+        let frames = [("tabs", tabs)] + identifiers.map { ($0, element($0).frame) }
+        for (index, a) in frames.enumerated() {
+            for b in frames[(index + 1)...] {
+                XCTAssertFalse(a.1.insetBy(dx: 1, dy: 1).intersects(b.1), "\(a.0) and \(b.0) overlap: \(a.1), \(b.1)", line: line)
+            }
+        }
+    }
+
     func testMovingAModel() {
         openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
         // Selected in the list, moved by a finger: the selected model is in the picture's middle or right of it.

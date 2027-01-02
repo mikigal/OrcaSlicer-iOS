@@ -43,7 +43,8 @@ private struct PlateView: View {
     /// A narrow window looks like an iPhone, also on an iPad.
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var heightClass
-    private var isWide: Bool { .hasRoomBeside(sizeClass, heightClass) }
+    private var place: ControlsPlace { .init(sizeClass, heightClass) }
+    private var isWide: Bool { place != .below }
 
     /// A finger on the selected model: where it was, and the point of the model that stays below the finger.
     private struct Drag {
@@ -55,7 +56,7 @@ private struct PlateView: View {
     private static let types = ModelFile.types + PresetFile.types
 
     var body: some View {
-        CanvasAndControls(isWide: isWide) {
+        CanvasAndControls(place: place) {
             ZStack {
                 canvas.belowBars(isWide)
                 if workspace.models.isEmpty {
@@ -71,6 +72,13 @@ private struct PlateView: View {
                     // One empty plate needs no menu.
                     if (!workspace.models.isEmpty || workspace.beds.count > 1), workspace.measuring == nil, !workspace.picksSide {
                         BedMenu(workspace: workspace).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                }
+                // The notes of these two are at the top.
+                if place == .above, !workspace.hasTool, workspace.measuring == nil, !workspace.picksSide {
+                    CanvasButtons {
+                        if !workspace.models.isEmpty { shareButton }
+                        openButton
                     }
                 }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
@@ -91,9 +99,9 @@ private struct PlateView: View {
                     toolPanel { CutPanel(workspace: workspace, session: session) }
                 } else if let session = workspace.placingPart {
                     toolPanel { PartPanel(workspace: workspace, session: session) }
-                } else if heightClass == .compact, selected != nil {
-                    // On an iPhone that is held sideways there is no room for more.
-                    ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
+                } else if place == .above, selected != nil {
+                    // There is no room for more.
+                    FittingScrollView { panel }.background(Color(.systemBackground))
                 } else {
                     if isWide { lists }
                     panel
@@ -110,18 +118,11 @@ private struct PlateView: View {
                 }
             }
             if !workspace.models.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: PlateProject(workspace: workspace), preview: .plate(workspace.projectName, workspace))
-                        .accessibilityLabel("Share Project")
-                        .accessibilityIdentifier(AccessibilityID.Plate.shareProject)
-                }
+                ToolbarItem(placement: .topBarTrailing) { shareButton }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Open File", systemImage: "plus") { navigation.isImporting = true }
-                    .disabled(workspace.isBusy)
-                    .accessibilityIdentifier(AccessibilityID.Plate.open)
-            }
+            ToolbarItem(placement: .topBarTrailing) { openButton }
         }
+        .toolbarVisibility(place == .above ? .hidden : .automatic, for: .navigationBar)
         .fileImporter(isPresented: $navigation.isImporting, allowedContentTypes: Self.types, allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): Task { await workspace.open(urls) }
@@ -137,6 +138,18 @@ private struct PlateView: View {
         .onChange(of: isWide) { (showsModels, showsPresets) = (false, false) }
         .failureAlert(workspace, isVisible: navigation.tab != .settings && !showsPresets && !workspace.isFirstRun && workspace.presetImport == nil)
         .workspaceNotices(workspace, isCovered: showsModels || showsPresets || navigation.isImporting || workspace.isFirstRun)
+    }
+
+    private var shareButton: some View {
+        ShareLink(item: PlateProject(workspace: workspace), preview: .plate(workspace.projectName, workspace))
+            .accessibilityLabel("Share Project")
+            .accessibilityIdentifier(AccessibilityID.Plate.shareProject)
+    }
+
+    private var openButton: some View {
+        Button("Open File", systemImage: "plus") { navigation.isImporting = true }
+            .disabled(workspace.isBusy)
+            .accessibilityIdentifier(AccessibilityID.Plate.open)
     }
 
     @ViewBuilder private var canvas: some View {
@@ -162,7 +175,8 @@ private struct PlateView: View {
     @ViewBuilder private func toolPanel(_ content: () -> some View) -> some View {
         let panel = content().padding(.horizontal).padding(.vertical, 10)
         if isWide {
-            ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
+            // A card ends with its content, a column goes on to the bottom.
+            FittingScrollView { panel }.frame(maxHeight: place == .beside ? .infinity : nil, alignment: .top).background(Color(.systemBackground))
         } else {
             panel.background(Color(.systemBackground))
         }
@@ -239,6 +253,7 @@ private struct PlateView: View {
             .accessibilityLabel("Redo")
             .accessibilityIdentifier(AccessibilityID.Plate.redo)
         }
+        .symbolsFitTheirButtons()
         .tint(.primary)
         .background(Color(.systemBackground), in: .capsule)
         .padding(12)
@@ -288,9 +303,9 @@ private struct PlateView: View {
                     // A new panel for each model, so that an unfinished number goes to the one it was typed for.
                     .id(model.id)
                     .disabled(workspace.isBusy)
-                if isWide, heightClass != .compact { Divider() }
+                if place == .beside { Divider() }
             }
-            if selected == nil || (isWide && heightClass != .compact) { slicePanel }
+            if selected == nil || place == .beside { slicePanel }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
