@@ -81,7 +81,18 @@ final class Workspace {
         var name: String { file.lastPathComponent }
     }
 
+    /// A printer a person has chosen, with everything chosen for it. Going back to it brings all of that back.
+    struct PrinterSetup: Codable, Equatable, Identifiable {
+        var selection: SelectionStore.Selection
+        var settings: [PlateStore.Settings]
+        /// The name of the preset.
+        var id: String { selection.printer }
+        var changeCount: Int { settings.map(\.changes.count).reduce(0, +) }
+    }
+
     let settings: SettingsModel
+    /// Sorted by name. The selected one is up to date only after `rememberPrinter`.
+    private(set) var printers: [PrinterSetup] = []
     private(set) var selection: PresetSelection
     private(set) var presets: [PresetKind: [Preset]] = [:]
     private(set) var vendors: [Vendor] = []
@@ -160,7 +171,9 @@ final class Workspace {
         project = try await engine.createProject()
         selection = try await engine.selection()
         plate = try await engine.plate()
+        printers = store?.loadPrinters() ?? []
         try await reload()
+        rememberPrinter()
         settings.changed = { [weak self] kind in
             guard let self else { return }
             revision += 1
@@ -248,7 +261,55 @@ final class Workspace {
     }
 
     private func saveSelection() {
-        store?.save(.init(printer: selection.printer, process: selection.process, filaments: selection.filaments, plateType: plate.type))
+        store?.save(savedSelection)
+    }
+
+    private var savedSelection: SelectionStore.Selection {
+        .init(printer: selection.printer, process: selection.process, filaments: selection.filaments, plateType: plate.type)
+    }
+
+    // MARK: My printers
+
+    /// Keeps what is chosen for the selected printer. Not in the middle of a change.
+    private func rememberPrinter() {
+        // Nobody has chosen the stand-in of the first run.
+        guard !isFirstRun else { return }
+        let setup = PrinterSetup(selection: savedSelection, settings: changedSettings)
+        guard !printers.contains(setup) else { return }
+        printers.removeAll { $0.id == setup.id }
+        printers.append(setup)
+        printers.sort { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+        store?.savePrinters(printers)
+    }
+
+    /// The selected one stays.
+    func forgetPrinter(_ id: PrinterSetup.ID) {
+        guard id != selection.printer else { return }
+        printers.removeAll { $0.id == id }
+        store?.savePrinters(printers)
+    }
+
+    /// Selects a printer. One of `printers` gets back what was chosen for it.
+    private func selectPrinter(_ name: String) async {
+        // A change on its way belongs to the printer from before.
+        await settings.finishChanges()
+        await changeSelection { [self] in
+            rememberPrinter()
+            try await engine.selectPreset(.printer, slot: 0, name: name)
+            guard let setup = printers.first(where: { $0.id == name }) else { return }
+            let saved = setup.selection
+            // A preset can be gone after an update. The engine has then chosen one that fits.
+            try? await engine.selectPreset(.process, slot: 0, name: saved.process)
+            for (slot, name) in saved.filaments.enumerated() { try? await engine.selectPreset(.filament, slot: slot, name: name) }
+            for slot in (saved.filaments.count..<max(saved.filaments.count, try await engine.selection().filaments.count)).reversed() {
+                try? await engine.removeFilament(slot: slot)
+            }
+            if let type = saved.plateType { try? await engine.selectPlateType(type) }
+            var lost: [String] = []
+            for entry in setup.settings { lost += await restore(entry) }
+            tellLost(lost)
+        }
+        if failure == nil { rememberPrinter() }
     }
 
     /// Selects the printer and does not ask again. nil keeps the selected one.
@@ -260,6 +321,7 @@ final class Workspace {
         }
         isFirstRun = false
         saveSelection()
+        rememberPrinter()
     }
 
     /// The filament and process the manufacturer recommends. The engine chooses them only for the very first printer, and
@@ -286,6 +348,7 @@ final class Workspace {
     }
 
     func select(_ kind: PresetKind, slot: Int = 0, _ name: String) async {
+        if kind == .printer { return await selectPrinter(name) }
         await changeSelection { [self] in try await engine.selectPreset(kind, slot: slot, name: name) }
     }
 
@@ -473,7 +536,7 @@ final class Workspace {
     // MARK: Between launches
 
     private func saveSoon() {
-        guard plateStore != nil, saving == nil else { return }
+        guard plateStore != nil || store != nil, saving == nil else { return }
         saving = Task {
             // Many steps of a gesture are saved once.
             try? await Task.sleep(for: .milliseconds(500))
@@ -485,7 +548,9 @@ final class Workspace {
 
     /// Writes the plate at once, before iOS can end the app. Does nothing in the middle of a change, which saves it later.
     func savePlate() {
-        guard let plateStore, !isBusy else { return }
+        guard !isBusy else { return }
+        rememberPrinter()
+        guard let plateStore else { return }
         var plate = PlateStore.Plate()
         plate.models = models.compactMap { model in
             sources[model.key].map {
@@ -493,13 +558,22 @@ final class Workspace {
                 return .init(file: file, index: $0.index, placement: model.object.placement)
             }
         }
+        plate.settings = changedSettings
+        do { try plateStore.save(plate) } catch { report(error) }
+    }
+
+    private var changedSettings: [PlateStore.Settings] {
         let presets = [(PresetKind.printer, 0, settings.presets[.printer]), (.process, 0, settings.presets[.process])]
             + settings.filaments.enumerated().map { (.filament, $0, $1) }
-        plate.settings = presets.compactMap { kind, slot, preset in
+        return presets.compactMap { kind, slot, preset in
             guard let preset, !preset.changed.isEmpty else { return nil }
             return .init(kind: Int(kind.rawValue), slot: slot, preset: preset.preset, changes: preset.values.filter { preset.changed[$0.key] != nil })
         }
-        do { try plateStore.save(plate) } catch { report(error) }
+    }
+
+    private func tellLost(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        notice = Notice(title: String(localized: "Not Everything Came Back"), text: String(localized: "Missing since the last time: \(names.formatted(.list(type: .and)))."))
     }
 
     /// Opens the plate of the last launch again. A plate that has ended the app before is not tried twice.
@@ -541,9 +615,7 @@ final class Workspace {
                 .map { ($0.file as NSString).lastPathComponent }
             revision += 1
             try await reload()
-            if !lost.isEmpty {
-                notice = Notice(title: String(localized: "Not Everything Came Back"), text: String(localized: "Missing since the last time: \(lost.formatted(.list(type: .and)))."))
-            }
+            tellLost(lost)
         }
     }
 
@@ -895,5 +967,13 @@ struct SelectionStore {
 
     func save(_ selection: Selection) {
         defaults.set(try? JSONEncoder().encode(selection), forKey: key)
+    }
+
+    func loadPrinters() -> [Workspace.PrinterSetup] {
+        defaults.data(forKey: "printers").flatMap { try? JSONDecoder().decode([Workspace.PrinterSetup].self, from: $0) } ?? []
+    }
+
+    func savePrinters(_ printers: [Workspace.PrinterSetup]) {
+        defaults.set(try? JSONEncoder().encode(printers), forKey: "printers")
     }
 }

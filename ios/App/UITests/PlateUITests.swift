@@ -239,6 +239,28 @@ final class PlateUITests: AppUITestCase {
         capture("plate-again")
     }
 
+    func testMyPrintersKeepTheirPresets() {
+        openPlate("cube-20mm.stl")
+        openPresets()
+        let process = element(AccessibilityID.Presets.process)
+        func wait(for name: String) {
+            let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", name), object: process)
+            XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 10), .completed, "\(name) is not selected")
+        }
+        process.tap()
+        element(AccessibilityID.Presets.preset("0.16mm Optimal @BBL X1C")).tap()
+        wait(for: "0.16mm Optimal")
+        element(AccessibilityID.Presets.printer).tap()
+        element(AccessibilityID.Presets.preset("Bambu Lab A1 mini 0.4 nozzle")).tap()
+        wait(for: "A1M")
+        element(AccessibilityID.Presets.printer).tap()
+        let mine = element(AccessibilityID.Presets.myPrinter("Bambu Lab X1 Carbon 0.4 nozzle"))
+        XCTAssertTrue(mine.waitForExistence(timeout: 5))
+        capture("presets-my-printers")
+        mine.tap()
+        wait(for: "0.16mm Optimal")
+    }
+
     func testMeasuring() throws {
         openPlate("cube-20mm.stl")
         element(AccessibilityID.Plate.tools).tap()

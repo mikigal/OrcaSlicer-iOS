@@ -96,6 +96,7 @@ nonisolated enum AccessibilityID {
         static let done = "presets.done"
         static func filament(_ slot: Int) -> String { "presets.filament.\(slot)" }
         static func preset(_ name: String) -> String { "presets.preset.\(name)" }
+        static func myPrinter(_ name: String) -> String { "presets.myPrinter.\(name)" }
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 

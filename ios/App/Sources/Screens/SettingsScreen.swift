@@ -116,7 +116,7 @@ struct SettingsScreen: View {
             if page != nil || !isWide { shown = page }
         })) {
             Section {
-                Text("Changes are used for slicing. They are lost when you choose another preset.")
+                Text("Changes are used for slicing. They are lost when you choose another filament or process.")
                     .font(.footnote)
                 ForEach(layout.presets) { section in
                     if let count = model.presets[section.preset]?.changed.count, count > 0 {

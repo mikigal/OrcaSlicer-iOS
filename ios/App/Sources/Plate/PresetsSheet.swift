@@ -127,7 +127,7 @@ private struct PresetPicker: View {
     let kind: PresetKind
     let slot: Int
     @State private var search = ""
-    @State private var confirming: Preset?
+    @State private var confirming: String?
     @Environment(\.dismiss) private var dismiss
 
     private var current: String? {
@@ -139,22 +139,18 @@ private struct PresetPicker: View {
     }
 
     var body: some View {
-        let presets = (workspace.presets[kind] ?? []).filter { $0.compatible && (search.isEmpty || $0.name.localizedStandardContains(search)) }
+        let mine = kind == .printer ? workspace.printers.filter { matches($0.id) } : []
+        let presets = (workspace.presets[kind] ?? []).filter { preset in preset.compatible && matches(preset.name) && !mine.contains { $0.id == preset.name } }
         List {
-            ForEach(presets) { preset in
-                Button { choose(preset) } label: {
-                    HStack {
-                        Text(preset.name).foregroundStyle(Color.primary)
-                        Spacer()
-                        if preset.name == current { Image(systemName: "checkmark").accessibilityHidden(true) }
-                    }
-                }
-                .accessibilityAddTraits(preset.name == current ? .isSelected : [])
-                .accessibilityIdentifier(AccessibilityID.Presets.preset(preset.name))
-            }
             if kind == .printer {
-                NavigationLink("More Manufacturers") { VendorList(workspace: workspace) }
-                    .accessibilityIdentifier(AccessibilityID.Presets.vendors)
+                if !mine.isEmpty { Section("My Printers") { myPrinters(mine) } }
+                Section("Other Printers") {
+                    rows(presets)
+                    NavigationLink("More Manufacturers") { VendorList(workspace: workspace) }
+                        .accessibilityIdentifier(AccessibilityID.Presets.vendors)
+                }
+            } else {
+                rows(presets)
             }
         }
         .searchable(text: $search)
@@ -166,9 +162,46 @@ private struct PresetPicker: View {
         }
     }
 
-    /// A new printer can replace the process and filaments too.
-    private func choose(_ preset: Preset) {
-        guard preset.name != current else { return dismiss() }
+    private func matches(_ name: String) -> Bool { search.isEmpty || name.localizedStandardContains(search) }
+
+    private func rows(_ presets: [Preset]) -> some View {
+        ForEach(presets) { preset in
+            Button { choose(preset.name) } label: { row(preset.name) }
+                .accessibilityAddTraits(preset.name == current ? .isSelected : [])
+                .accessibilityIdentifier(AccessibilityID.Presets.preset(preset.name))
+        }
+    }
+
+    /// With what comes back when one of them is chosen.
+    private func myPrinters(_ printers: [Workspace.PrinterSetup]) -> some View {
+        ForEach(printers) { printer in
+            Button { choose(printer.id) } label: { row(printer.id, details(printer)) }
+                .accessibilityAddTraits(printer.id == current ? .isSelected : [])
+                .accessibilityIdentifier(AccessibilityID.Presets.myPrinter(printer.id))
+                .deleteDisabled(printer.id == current)
+        }
+        .onDelete { for name in $0.map({ printers[$0].id }) { workspace.forgetPrinter(name) } }
+    }
+
+    private func details(_ printer: Workspace.PrinterSetup) -> String {
+        var parts = [printer.selection.process] + printer.selection.filaments.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        if printer.changeCount > 0 { parts.append(String(localized: "\(printer.changeCount) changes")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func row(_ name: String, _ details: String? = nil) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).foregroundStyle(Color.primary)
+                if let details { Text(details).font(.footnote).foregroundStyle(Color.subdued) }
+            }
+            Spacer()
+            if name == current { Image(systemName: "checkmark").accessibilityHidden(true) }
+        }
+    }
+
+    private func choose(_ preset: String) {
+        guard preset != current else { return dismiss() }
         if workspace.settings.losesChanges(kind, slot: slot) {
             confirming = preset
         } else {
@@ -176,9 +209,9 @@ private struct PresetPicker: View {
         }
     }
 
-    private func select(_ preset: Preset) {
+    private func select(_ preset: String) {
         Task {
-            await workspace.select(kind, slot: slot, preset.name)
+            await workspace.select(kind, slot: slot, preset)
             if workspace.failure == nil { dismiss() }
         }
     }

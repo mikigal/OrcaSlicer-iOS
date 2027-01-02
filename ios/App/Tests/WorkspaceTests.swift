@@ -176,6 +176,46 @@ struct WorkspaceTests {
         #expect(second.notice?.text.contains("cube-20mm.stl") == true && second.notice?.text.contains("gone_setting") == true)
     }
 
+    // MARK: My printers
+
+    @Test func everyPrinterKeepsWhatWasChosenForIt() async throws {
+        let suite = "test-\(UUID().uuidString)", x1c = "Bambu Lab X1 Carbon 0.4 nozzle", mini = "Bambu Lab A1 mini 0.4 nozzle"
+        let store = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let w = try await workspace(store: store)
+        #expect(w.isFirstRun && w.printers.isEmpty, "nobody has chosen the stand-in")
+        await w.finishFirstRun(printer: x1c)
+        #expect(w.printers.map(\.id) == [x1c])
+
+        await w.select(.process, "0.16mm Optimal @BBL X1C")
+        await w.select(.filament, slot: 1, "Bambu PETG HF @BBL X1C")
+        await w.selectPlateType("Textured PEI Plate")
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "6")
+        let before = w.selection
+        await w.select(.printer, mini)
+        #expect(w.printers.map(\.id) == [mini, x1c] && w.settings.changeCount == 0)
+        await w.removeFilament(slot: 1)
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "3")
+
+        await w.select(.printer, x1c)
+        #expect(w.failure == nil && w.notice == nil && w.selection == before && w.plate.type == "Textured PEI Plate")
+        #expect(w.settings.presets[.process]?.values["wall_loops"] == .text("6") && w.settings.changeCount == 1)
+        await w.select(.printer, mini)
+        #expect(w.selection.filaments.count == 1 && w.settings.presets[.process]?.values["wall_loops"] == .text("3"))
+
+        // Also after the next launch.
+        w.savePlate()
+        let next = try await workspace(store: store)
+        #expect(next.selection.printer == mini && next.printers.map(\.id) == [mini, x1c])
+        await next.select(.printer, x1c)
+        #expect(next.selection == before && next.settings.presets[.process]?.values["wall_loops"] == .text("6"))
+
+        next.forgetPrinter(x1c)
+        #expect(next.printers.count == 2, "the selected one stays")
+        next.forgetPrinter(mini)
+        #expect(next.printers.map(\.id) == [x1c] && store.loadPrinters().map(\.id) == [x1c])
+    }
+
     // MARK: Undo
 
     private func state(_ w: Workspace) -> [String] {

@@ -10,8 +10,6 @@ Developer: Maciej Kwiatkowski
 
 - M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
 
-- M5, early: the iPad layout, in a local worktree. It changes most files in `ios/App/Sources`, so please leave that folder alone until it is merged.
-
 ## Next
 
 - M2, app side: saving presets (needs the contract), import and export of user presets, per-object settings
@@ -26,8 +24,9 @@ Developer: Maciej Kwiatkowski
 
 - M4 so far: orienting and arranging with the engine, in a menu on the plate, laying a model on a side a person taps, duplicating, measuring between two points, and undo and redo of the plate (opening, removing and placing models), in the app. It loads removed models again from a copy of their file.
 - M6, early: an About screen with version, licence, source link, credits and the licences of all 53 pieces of third-party code. Findings and open questions: `ios/docs/THIRD_PARTY.md`.
+- M5, early: the iPad. Wide windows show the plate and the preview with a column and settings and printers as split views; menu bar with shortcuts, trackpad and mouse, dropped files. `test.sh --ipad` and `run.sh --ipad` use a project simulator of its own.
 - M5, early: the app in Polish. Engine messages with values filled in, and messages written by the core itself, stay in English. Nobody but its developer has read the translation yet.
-- M2 so far: the plate and the changed settings are still there after iOS has ended the app (`PlateStore`), taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.
+- M2 so far: "My Printers": each printer keeps its process, filaments, plate type and changed settings; the plate and the changed settings are still there after iOS has ended the app (`PlateStore`), taking over the settings of a 3MF project after asking, search over all settings, with the results editable in place, and the choice of the printer at the first launch.
 
 ## Messages for the core lane
 

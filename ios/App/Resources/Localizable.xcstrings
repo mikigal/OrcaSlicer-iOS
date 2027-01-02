@@ -479,6 +479,16 @@
         }
       }
     },
+    "Other Printers" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inne drukarki"
+          }
+        }
+      }
+    },
     "All Settings" : {
       "localizations" : {
         "pl" : {
@@ -649,12 +659,12 @@
         }
       }
     },
-    "Changes are used for slicing. They are lost when you choose another preset." : {
+    "Changes are used for slicing. They are lost when you choose another filament or process." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zmiany są używane podczas cięcia. Znikną, gdy wybierzesz inny profil."
+            "value" : "Zmiany są używane podczas cięcia. Znikną, gdy wybierzesz inny filament lub proces."
           }
         }
       }
@@ -1308,6 +1318,16 @@
         }
       }
     },
+    "My Printers" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moje drukarki"
+          }
+        }
+      }
+    },
     "Name" : {
       "localizations" : {
         "pl" : {
@@ -1574,16 +1594,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Orientowanie"
-          }
-        }
-      }
-    },
-    "Other Printers" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inne drukarki"
           }
         }
       }

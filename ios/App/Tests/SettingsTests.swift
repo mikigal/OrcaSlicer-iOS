@@ -164,7 +164,7 @@ struct SettingsTests {
         model.showFilament(0)
         await model.change(model.field("filament_cost", in: .filament), to: "22")
         #expect(model.filaments.map(\.changed.count) == [1, 1, 1] && model.changeCount == 2)
-        #expect(!model.losesChanges(.filament, slot: 0) && model.losesChanges(.printer, slot: 0) && !model.losesChanges(.process, slot: 0))
+        #expect(!model.losesChanges(.filament, slot: 0) && !model.losesChanges(.printer, slot: 0) && !model.losesChanges(.process, slot: 0))
     }
 
     @Test func aFilamentShowsWhatItInherits() throws {

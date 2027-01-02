@@ -73,11 +73,11 @@ final class SettingsModel {
         return (presets[.printer]?.changed.count ?? 0) + (presets[.process]?.changed.count ?? 0) + shared.values.reduce(0, +)
     }
 
-    /// Whether changes may get lost when another preset is selected here, or a filament slot is removed. A new printer can
-    /// replace the other presets too.
+    /// Whether changes may get lost when another preset is selected here, or a filament slot is removed. Each printer keeps its
+    /// own, see `Workspace.printers`.
     func losesChanges(_ kind: PresetKind, slot: Int) -> Bool {
         switch kind {
-        case .printer: return changeCount > 0
+        case .printer: return false
         case .process: return presets[.process]?.changed.isEmpty == false
         case .filament:
             guard filaments.indices.contains(slot), !filaments[slot].changed.isEmpty else { return false }
