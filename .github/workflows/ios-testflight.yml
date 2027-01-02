@@ -22,15 +22,16 @@ jobs:
   testflight:
     name: ${{ inputs.upload && 'Send to TestFlight' || 'Build only' }}
     if: github.ref == 'refs/heads/main'
-    # An image with Xcode 27. It has CMake, Ninja and jq.
-    runs-on: xcode-27
+    # Has CMake, Ninja and jq. The image "xcode-27" would fit better, but GitHub often finds no machine for it
+    # (https://github.com/actions/runner-images/issues/15616). From April 2027 App Store Connect wants the SDK of Xcode 27.
+    runs-on: macos-26
     timeout-minutes: 300
     # The secrets are there, and only main may use them.
     environment: ${{ inputs.upload && 'testflight' || '' }}
     permissions:
       contents: write # for the tag of the build
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       # All commits, because their number is the build number, but files of this one only.
       - uses: actions/checkout@v7
@@ -47,7 +48,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ios/build/iphoneos/prefix
-          key: ios-libraries-xcode-27.3-${{ hashFiles('deps/**', 'ios/deps/**', 'ios/cmake/**', 'ios/scripts/core/build-deps.sh') }}
+          key: ios-libraries-xcode-26.6-${{ hashFiles('deps/**', 'ios/deps/**', 'ios/cmake/**', 'ios/scripts/core/build-deps.sh') }}
 
       - name: Build the libraries
         if: steps.libraries.outputs.cache-hit != 'true'
