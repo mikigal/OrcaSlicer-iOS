@@ -159,6 +159,14 @@ extension PlatePicture {
     }
 }
 
+extension ObjectMesh {
+    /// Copies it.
+    init(_ mesh: sc_mesh) {
+        self.init(positions: Array(UnsafeBufferPointer(start: mesh.positions, count: mesh.vertex_count * 3)),
+                  indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
+    }
+}
+
 extension sc_placement {
     init(_ placement: ObjectPlacement) {
         func numbers(_ v: SIMD3<Double>) -> (Double, Double, Double) { (v.x, v.y, v.z) }

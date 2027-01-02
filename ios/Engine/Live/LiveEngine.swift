@@ -17,6 +17,7 @@ public actor LiveEngine: SlicerEngine {
     private var opened: EngineHandle?
     private var projects: [ProjectID: ProjectHandle] = [:]
     private var nextProjectID: UInt64 = 1
+    private var embossFiles = EmbossFiles()
     private var paintings: [PaintingID: PaintingHandle] = [:]
     private var nextPaintingID: UInt64 = 1
     private var measurings: [MeasuringID: MeasuringHandle] = [:]
@@ -326,8 +327,7 @@ public actor LiveEngine: SlicerEngine {
         var mesh = sc_mesh()
         try check { call(&mesh, $0) }
         defer { sc_mesh_clear(&mesh) }
-        return ObjectMesh(positions: Array(UnsafeBufferPointer(start: mesh.positions, count: mesh.vertex_count * 3)),
-                          indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
+        return ObjectMesh(mesh)
     }
 
     // MARK: Parts of an object
@@ -401,6 +401,61 @@ public actor LiveEngine: SlicerEngine {
     public func removeLayerRange(_ range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError) {
         let project = try handle(project)
         try check { sc_project_layer_range_remove(project.pointer, object, range, $0) }
+    }
+
+    // MARK: Text and drawings
+
+    public func openFont(_ url: URL, number: Int) throws(EngineError) -> FontID {
+        var pointer: OpaquePointer?
+        try check { sc_font_open(url.path(percentEncoded: false), Int32(exactly: number) ?? -1, &pointer, $0) }
+        return embossFiles.add(FontHandle(pointer!))
+    }
+
+    public func info(of font: FontID, for text: String) throws(EngineError) -> FontInfo {
+        let font = try embossFiles.handle(font), words = try EmbossText(text).checkedWords()
+        return try decode(FontInfo.self, "sc_font_json") { sc_font_json(font.pointer, words, $0, $1) }
+    }
+
+    public func closeFont(_ font: FontID) { embossFiles.close(font) }
+
+    public func openDrawing(_ url: URL) throws(EngineError) -> DrawingID {
+        var pointer: OpaquePointer?
+        try check { sc_drawing_open(url.path(percentEncoded: false), &pointer, $0) }
+        return embossFiles.add(DrawingHandle(pointer!))
+    }
+
+    public func openDrawing(of part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> DrawingID {
+        let project = try handle(project)
+        var pointer: OpaquePointer?
+        try check { sc_project_part_drawing(project.pointer, object, part, &pointer, $0) }
+        return embossFiles.add(DrawingHandle(pointer!))
+    }
+
+    public func info(of drawing: DrawingID) throws(EngineError) -> DrawingInfo {
+        let drawing = try embossFiles.handle(drawing)
+        return try decode(DrawingInfo.self, "sc_drawing_json") { sc_drawing_json(drawing.pointer, $0, $1) }
+    }
+
+    public func closeDrawing(_ drawing: DrawingID) { embossFiles.close(drawing) }
+
+    public func previewEmboss(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+        let project = try handle(project)
+        var mesh = sc_mesh()
+        defer { sc_mesh_clear(&mesh) }
+        try embossFiles.lend(emboss, on: target) { sc_project_emboss_preview(project.pointer, $0, $1, $2, &mesh, $3) }
+        return ObjectMesh(mesh)
+    }
+
+    public func emboss(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> (object: ObjectID, part: PartID) {
+        let project = try handle(project)
+        var object: ObjectID = 0, part: PartID = 0
+        try embossFiles.lend(emboss, on: target) { sc_project_emboss(project.pointer, $0, $1, $2, &object, &part, $3) }
+        return (object, part)
+    }
+
+    public func embossed(_ part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> EmbossedPart? {
+        let project = try handle(project)
+        return try decode(EmbossedPart?.self, "sc_project_part_emboss_json") { sc_project_part_emboss_json(project.pointer, object, part, $0, $1) }
     }
 
     // MARK: Painting

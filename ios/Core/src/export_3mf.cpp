@@ -1,6 +1,7 @@
 // Saving the plate as a project, like Plater::save_project() and Plater::export_3mf() in the desktop app.
 #include "export_3mf.hpp"
 #include "calibration.hpp"
+#include "emboss.hpp"
 #include "engine.hpp"
 #include "file_objects.hpp"
 #include "picture.hpp"
@@ -117,6 +118,7 @@ static void write_projects(const std::vector<sc_project *> &projects, const std:
     config.set_key_value("wipe_tower_x", new ConfigOptionFloats(tower_x));
     config.set_key_value("wipe_tower_y", new ConfigOptionFloats(tower_y));
 
+    core::name_drawings(model);
     params.path     = path;
     params.model    = &model;
     params.config   = &config;

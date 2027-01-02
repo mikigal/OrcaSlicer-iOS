@@ -35,6 +35,8 @@ static bool split_part(ModelVolume &part)
     const bool   follows = !part.config.has("extruder") || part.config.extruder() == 0;
     const size_t first   = std::find(object.volumes.begin(), object.volumes.end(), &part) - object.volumes.begin();
     const size_t count   = part.split(0, false);
+    for (size_t i = first; count > 1 && i < first + count; ++i) // the engine forgets the text, but a piece of a drawing is not one either
+        object.volumes[i]->emboss_shape.reset();
     if (follows && count > 1) // the engine writes down the filament of the object, which a person can change later
         for (size_t i = first; i < first + count; ++i)
             object.volumes[i]->config.erase("extruder");
@@ -55,6 +57,8 @@ static ModelObject *object_of_part(Model &model, const ModelObject &source, cons
     ModelVolume *volume = object->add_volume(part);
     volume->config.reset(); // is in the object now
     volume->source = ModelVolume::Source();
+    if (volume->is_text()) // as in the desktop app, which keeps a drawing
+        volume->emboss_shape.reset();
     volume->text_configuration.reset();
     for (const ModelInstance *instance : source.instances) {
         ModelInstance *copy = object->add_instance(*instance);

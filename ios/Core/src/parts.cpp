@@ -17,6 +17,8 @@
 
 using namespace Slic3r;
 namespace fs = boost::filesystem;
+using core::commit;
+using core::engine_type;
 using core::Error;
 using core::guard;
 using core::require;
@@ -138,7 +140,7 @@ static const char *name_of(sc_shape shape)
 
 // --- Adding ----------------------------------------------------------------------------------------------------------
 
-static ModelVolumeType engine_type(sc_part_type type)
+ModelVolumeType core::engine_type(sc_part_type type)
 {
     switch (type) {
     case SC_PART_PRINTED: return ModelVolumeType::MODEL_PART;
@@ -166,8 +168,7 @@ static Vec3d beside(const BoundingBoxf3 &object, const ModelVolume &part)
     return Vec3d(object.max.x(), object.min.y(), object.min.z()) + part.mesh().bounding_box().size() / 2.;
 }
 
-// Puts the changed objects into the project, and nothing when it fails. The file of the object does not fit its parts any more.
-static void commit(sc_project &project, Model &changed, ModelObject &object, bool is_printed)
+void core::commit(sc_project &project, Model &changed, ModelObject &object, bool is_printed)
 {
     object.sort_volumes(true); // the engine needs a printed part first
     object.invalidate_cut();   // only the desktop app could use it, to find the other half

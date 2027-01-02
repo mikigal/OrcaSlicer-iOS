@@ -180,7 +180,7 @@ struct MockCut {
         }
         for part in object.parts where part.type != .part {
             parts.append(MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions, indices: part.indices, matrix: part.matrix,
-                                  own: part.own))
+                                  own: part.own, emboss: part.emboss))
         }
         var whole = object
         whole.replaceParts(parts)
@@ -372,7 +372,8 @@ private extension MockObject {
         for part in old.parts where withModifiers && part.type != .part {
             let box = old.box(of: part)
             guard (0..<3).allSatisfy({ box.min[$0] <= hi[$0] && box.max[$0] >= lo[$0] }) else { continue }
-            var copy = MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions, indices: part.indices, matrix: part.matrix, own: part.own)
+            var copy = MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions, indices: part.indices, matrix: part.matrix, own: part.own,
+                                emboss: part.emboss)
             copy.transform(old.matrix)
             parts.append(copy)
         }

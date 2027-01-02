@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 21
+#define SC_CONTRACT_VERSION 22
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -340,8 +340,8 @@ sc_status sc_project_plate_take_over(sc_project *project, const char *path, int3
 // [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
 //   "position": [128, 128, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...],
 //   "filament": 0, "changed": ["wall_loops"],
-//   "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": [], "size": [20, 20, 20],
-//              "position": [128, 128, 10], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...]}],
+//   "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": [], "emboss": null,
+//              "size": [20, 20, 20], "position": [128, 128, 10], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...]}],
 //   "layerRanges": [{"id": 14, "from": 0, "to": 5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports"],
 //   "file": ["settings", "painting", "places"]}]
 // "size" belongs to the box around the object as it stands on the plate. "position", "rotation" and "scale" are
@@ -352,6 +352,7 @@ sc_status sc_project_plate_take_over(sc_project *project, const char *path, int3
 // object's own settings.
 // A part is of "type" part, negative, modifier, supportBlocker, supportEnforcer or seam. Only a "part" is printed. A modifier
 // gives its filament and settings to what it overlaps, and a negative part is cut out of it. Printed parts come first in the list.
+// "emboss" is "text" or "drawing" for a part that was made of one, see sc_project_part_emboss_json().
 // The "size", "position", "rotation", "scale" and "matrix" of a part are also those on the plate. So the matrix works with a mesh
 // from sc_project_part_mesh() as that of the object does with its mesh, and it changes when the object is placed. The rest is
 // explained at sc_project_part_place().
@@ -514,6 +515,7 @@ sc_status sc_project_simplify(sc_project *project, uint64_t object_id, double ma
 // As in the desktop app, a cavity inside an object is a piece too and becomes solid, modifiers are lost, and loose
 // triangles that enclose nothing are left out. What was painted on a part goes along, unless the part itself is split. Ranges of
 // layers are lost, and the file of the object has nothing more to take over.
+// The pieces of a text or a drawing are only shapes and cannot be changed as such any more.
 // The names are those of the parts, or "<name>_1", "<name>_2" and so on.
 sc_status sc_project_split_to_objects(sc_project *project, uint64_t object_id, char **json, sc_error *error);
 
@@ -609,8 +611,9 @@ sc_status sc_project_cut_check_json(sc_project *project, uint64_t object_id, con
 //
 // Settings and filaments stay, those of the object and those of its parts, and so do its ranges of layers, which then count from the
 // bottom of each half. A modifier stays whole, in each half it reaches. What was painted is gone, also on parts that the plane
-// misses, and the files of the new objects have nothing to take over. All parts are new ones. With a groove, all solid parts of a
-// half become one, which has own settings only when the object had one solid part, and the names of the halves end in "_A" and "_B".
+// misses, and the files of the new objects have nothing to take over. All parts are new ones, and raised texts and drawings are only
+// shapes from then on. With a groove, all solid parts of a half become one, which has own settings only when the object had one solid
+// part, and the names of the halves end in "_A" and "_B".
 //
 // SC_INVALID_ARGUMENT when a connector has a problem or the groove does not fit, and when connectors are there but not two halves
 // as objects.
@@ -675,8 +678,8 @@ sc_status sc_project_part_add_file(sc_project *project, uint64_t object_id, sc_p
 sc_status sc_project_part_place(sc_project *project, uint64_t object_id, uint64_t part_id, const sc_placement *placement, sc_error *error);
 
 // Its settings, filament and painting stay, and count again when it gets a type that has them.
-// SC_INVALID_ARGUMENT for the last printed part of an object, and SC_UNSUPPORTED when a text or a drawing from the desktop app should
-// place supports.
+// SC_INVALID_ARGUMENT for the last printed part of an object, and SC_UNSUPPORTED when a text or a drawing should place supports. The
+// part stays where it is; sc_project_emboss() also moves a text or a drawing into or out of the surface.
 sc_status sc_project_part_set_type(sc_project *project, uint64_t object_id, uint64_t part_id, sc_part_type type, sc_error *error);
 
 // SC_INVALID_ARGUMENT for the last printed part of an object. Remove the object instead.
@@ -782,6 +785,139 @@ sc_status sc_project_object_mesh(sc_project *project, uint64_t object_id, sc_mes
 // The same for one part, of any type. The mesh of the object only has its printed parts.
 sc_status sc_project_part_mesh(sc_project *project, uint64_t object_id, uint64_t part_id, sc_mesh *mesh, sc_error *error);
 void      sc_mesh_clear(sc_mesh *mesh);
+
+// --- Text and drawings on objects ------------------------------------------------------------------------------------
+
+// Words and SVG drawings, like "Text" and "SVG" in the desktop app. Each is a part of an object, raised, cut in or a modifier, or an
+// object of its own. It remembers what it was made of, so it can be changed later, also after saving, and here as well as in the
+// desktop app. Everything else treats it like any other part.
+//
+// Files of fonts and drawings can come from anyone. They are read with limits: SC_FILE_ERROR for a damaged one, and SC_UNSUPPORTED for
+// one this app cannot use or that is far too large or too complicated. Nothing has changed then.
+
+// A font. Its file can be gone once it is open. Like a drawing, it must not be used by two threads at once.
+typedef struct sc_font sc_font;
+
+// Opens a TrueType or OpenType font (.ttf, .otf) or one of a collection (.ttc, .otc), in which `number` says which, from 0. Find it by
+// its name in "fonts" of sc_font_json(), because CoreText counts each weight of a variable font as well. Takes up to 50 milliseconds.
+// SC_INVALID_ARGUMENT when there is no such number. SC_UNSUPPORTED for everything else that is called a font, like WOFF, bitmaps,
+// emojis, and symbol fonts such as Wingdings that do not say which characters they have.
+sc_status sc_font_open(const char *path, int32_t number, sc_font **font, sc_error *error);
+void      sc_font_destroy(sc_font *font);
+
+// What a font is, and what it lacks for a text, which can be NULL:
+// {"family": "Helvetica Neue", "style": "Bold", "weight": 700, "italic": false, "variable": false, "unitsPerEm": 1000,
+//  "fonts": [{"family": "Helvetica Neue", "style": "Regular"}, …], "missing": ["→"]}
+// "weight" is 100 to 900, with 400 as normal. "fonts" are all in the file, by number. "missing" are the characters that the font does not
+// have. They are left out of a text, as in the desktop app, so tell the user.
+// A "variable" font can have any weight, but only the one its file begins with is used.
+sc_status sc_font_json(const sc_font *font, const char *text, char **json, sc_error *error);
+
+// An SVG drawing.
+typedef struct sc_drawing sc_drawing;
+
+sc_status sc_drawing_open(const char *path, sc_drawing **drawing, sc_error *error);
+// The drawing a part was made of, which the project keeps. SC_INVALID_ARGUMENT when the part is not a drawing.
+sc_status sc_project_part_drawing(sc_project *project, uint64_t object_id, uint64_t part_id, sc_drawing **drawing, sc_error *error);
+void      sc_drawing_destroy(sc_drawing *drawing);
+
+// {"name": "logo", "width": 40.5, "height": 20, "warnings": [{"kind": "text", "count": 2, "text": "…"}]}
+// "width" and "height" are those of what can be used, in millimetres, with 96 pixels in an inch. "warnings" are about what looks
+// different from the picture, each with how often it is there and a sentence for the user. The kinds are:
+// - left out: "text", "image", "reference" (copies of other shapes), "hidden", "thin" (lines of less than 0.001 mm)
+// - printed in full: "gradient", "opacity", "clip" (clipping and masks)
+// - "style": a style sheet, which is not read, so shapes can be black that are not
+// - "open": an open shape with a filling, which is closed with a straight line
+// - "crossing": lines that cross in a way that cannot be cleaned up
+sc_status sc_drawing_json(const sc_drawing *drawing, char **json, sc_error *error);
+
+typedef enum sc_text_align {
+    SC_TEXT_LEFT   = 0,
+    SC_TEXT_CENTER = 1,
+    SC_TEXT_RIGHT  = 2,
+} sc_text_align;
+
+typedef enum sc_text_anchor {
+    SC_TEXT_TOP    = 0, // the top of the first line
+    SC_TEXT_MIDDLE = 1,
+    SC_TEXT_BOTTOM = 2, // what the letters of the last line stand on; the tail of a "y" is below
+} sc_text_anchor;
+
+// The comments give what the desktop app begins with, and the limits. Units of the font are "unitsPerEm" to the `size`.
+// Each character has its own letter. They are not joined or put together, as Arabic needs it, and lines go from left to right.
+typedef struct sc_text {
+    const char    *text;       // in lines, at most 1000 characters
+    double         size;       // 10; 0.1 to 1000. The height of a line in millimetres, which is more than that of a letter.
+    double         boldness;   // 0; -500000 to 500000. Moves the edges of letters out by 1 / "unitsPerEm" mm each.
+    double         slant;      // 0; -100 to 100. 0.2 looks like italics.
+    int32_t        letter_gap; // 0; -20000 to 20000 units of the font
+    int32_t        line_gap;   // 0; -20000 to 20000 units of the font
+    sc_text_align  align;      // center; of the lines, and which side of the text is at the point where it is placed
+    sc_text_anchor anchor;     // middle; the same for the height
+    bool           per_letter; // false. Each letter is turned to the surface below it, so that a text goes around a bend.
+} sc_text;
+
+// What to make: a text with its font, or a drawing.
+typedef struct sc_emboss {
+    sc_font       *font; // both are NULL for a drawing
+    const sc_text *text;
+    sc_drawing    *drawing;        // NULL for a text
+    double         width, height;  // of the drawing, 0.01 to 10000. Both from sc_drawing_json() times the same number keep its shape.
+    double         depth;          // 0.01 to 10000. The desktop app begins with 1 for a text and 10 for a drawing.
+    bool           follow_surface; // false. Bends the front like the surface, and takes `depth` from there.
+} sc_emboss;
+
+// A place on the surface of an object, as a ray from the eye hits it.
+typedef struct sc_surface_place {
+    double point[3];  // on the plate
+    double normal[3]; // pointing out of the object, of any length but 0
+    double angle;     // 0; in degrees, counterclockwise for someone who looks at the surface. Without it, text stands upright, or has
+                      // its top at the back on a surface that is nearly level.
+    double distance;  // 0; in millimetres from the surface, outwards. Not used with `follow_surface`.
+} sc_surface_place;
+
+// Where it goes.
+typedef struct sc_emboss_target {
+    uint64_t                object_id; // 0 for a new object in the middle of the plate, and then the rest is not used
+    uint64_t                part_id;   // 0 for a new part
+    sc_part_type            type;      // printed, negative or modifier. Another type also moves the part into or out of the surface.
+    const sc_surface_place *place;     // needed for a new part. NULL leaves a part where it is.
+} sc_emboss_target;
+
+// Asked now and then on the thread that made the call, before it returns. True ends the call with SC_CANCELED and without a change.
+// Where a function takes this, it can be NULL.
+typedef struct sc_cancel {
+    void *context;
+    bool (*is_canceled)(void *context);
+} sc_cancel;
+
+// What sc_project_emboss() would make, as it would stand on the plate, for display. Changes nothing, and fails in the same cases.
+// A short text takes a few milliseconds, so this can be called while the user types or drags, and sizes, angles and so on change. What
+// follows a surface takes more, on a Mac 0.02 to 0.5 seconds, depending on the size of the object and of the shape.
+sc_status sc_project_emboss_preview(sc_project *project, const sc_emboss *emboss, const sc_emboss_target *target, const sc_cancel *cancel,
+                                    sc_mesh *mesh, sc_error *error);
+
+// Adds or changes a text or a drawing. A part that is changed keeps its ID, its settings and its filament, and a name that a person gave
+// it. New ones are named after the words or the file. What was painted on it is lost when its shape changes.
+// NULL `emboss` only moves a part, or changes its type. A text that has letters to turn or a surface to follow needs its font for that,
+// and fails with SC_UNSUPPORTED without.
+// `object_id` and `part_id` get the IDs of the part and its object, and can be NULL. For the rest, this is like adding a part.
+// SC_VALIDATION_ERROR when there would be nothing to see: no letters, or no surface below.
+sc_status sc_project_emboss(sc_project *project, const sc_emboss *emboss, const sc_emboss_target *target, const sc_cancel *cancel,
+                            uint64_t *object_id, uint64_t *part_id, sc_error *error);
+
+// What a part was made of. `null` for a part that is neither a text nor a drawing.
+// {"text": {"text": "Hello", "size": 10, "boldness": 0, "slant": 0, "letterGap": 0, "lineGap": 0, "align": 1, "anchor": 1,
+//           "perLetter": false},
+//  "font": {"family": "Helvetica Neue", "weight": 700, "italic": false, "file": "HelveticaNeue.ttc", "number": 1},
+//  "drawing": null, "depth": 1, "followSurface": false,
+//  "place": {"point": [128, 118, 20], "normal": [0, 0, 1], "angle": 0, "distance": 0}}
+// A drawing has `null` for "text" and "font", and {"name": "logo", "width": 40.5, "height": 20} as "drawing". All sizes are those on the
+// plate, also when the object is scaled, and sc_project_emboss() takes them like this.
+// The surface is only looked for within 3 mm of the part, or twice its height. Farther away "distance" is 0, and "point" in the air.
+// The project only knows the name of a font: find it on the device, or ask the user for another one, which changes the shape. "file" and
+// "number" are null when the text comes from the desktop app.
+sc_status sc_project_part_emboss_json(sc_project *project, uint64_t object_id, uint64_t part_id, char **json, sc_error *error);
 
 // --- Painting --------------------------------------------------------------------------------------------------------
 

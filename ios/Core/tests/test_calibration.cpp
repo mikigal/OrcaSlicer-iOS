@@ -1,6 +1,5 @@
 // Test prints: what can be chosen, what the G-code does with the height, where their settings count, and what a result means.
-#include "extrusion.hpp"
-#include "parts.hpp"
+#include "emboss.hpp"
 #include "support.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -25,7 +24,6 @@ namespace fs = boost::filesystem;
 static constexpr const char *MK4 = "Prusa MK4 0.4 nozzle", *H2D = "Bambu Lab H2D 0.4 nozzle", *KLIPPER = "MyKlipper 0.4 nozzle", *REPRAP = "MyRRF 0.4 nozzle",
                             *REPETIER = "MyRepetier 0.4 nozzle", *BELT = "MyBeltPrinter 0.4 nozzle";
 
-static const std::string CUBE = model("20mm_cube.obj");
 
 static const std::vector<std::string> KINDS = {"temperature", "maxFlowrate", "pressureAdvanceTower", "pressureAdvanceLine", "pressureAdvancePattern", "flowRatio",
                                                "retraction", "cornering", "inputShapingFrequency", "inputShapingDamping", "vfa"};
@@ -955,6 +953,11 @@ TEST_CASE("Nothing else gets into a calibration", "[calibration]")
         CHECK(engine.error.message() == message);
     };
     refused(test.add(CUBE), "Nothing can be added to a calibration.");
+    Font        font(engine, NANUM);
+    const Shape words(font, "Text");
+    refused(try_emboss(test, &words, {}), "Nothing can be added to a calibration.");
+    indexed_triangle_set preview;
+    refused(try_preview(test, &words, {}, preview), "Nothing can be added to a calibration.");
     const uint64_t cube = other.objects()[0]["id"], handle = test.objects()[0]["id"];
     refused(sc_project_object_move(other.handle, cube, test.handle, &id, engine.error.out()), "Nothing can be added to a calibration.");
     refused(sc_project_object_copy(other.handle, cube, test.handle, &id, engine.error.out()), "Nothing can be added to a calibration.");

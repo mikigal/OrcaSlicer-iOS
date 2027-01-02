@@ -104,6 +104,10 @@ import Testing
         try await checkLayerRangeRules(engine())
     }
 
+    @Test func textsAndDrawingsFollowTheContract() async throws {
+        try await checkEmbossRules(engine())
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(engine())
     }

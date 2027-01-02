@@ -176,6 +176,10 @@ struct MockEngineTests {
         try await checkLayerRangeRules(MockEngine(behavior: .instant))
     }
 
+    @Test func textsAndDrawingsFollowTheContract() async throws {
+        try await checkEmbossRules(MockEngine(behavior: .instant))
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(MockEngine(behavior: .instant))
     }

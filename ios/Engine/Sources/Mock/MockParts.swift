@@ -17,6 +17,8 @@ struct MockPart: Sendable {
     var own = MockOwnSettings()
     /// What is painted on it, by its own triangles, as long as it is not printed.
     var hiddenPaint: MockPaint = [:]
+    /// Of a text or a drawing.
+    var emboss: MockEmboss?
 
     var hasSettings: Bool { type == .part || type == .modifier }
 }
@@ -135,7 +137,8 @@ extension MockObject {
          "parts": parts.map { part in
              let shown = part.hasSettings ? part.own : MockOwnSettings()
              return ["id": part.id, "name": part.name, "type": part.type.rawValue, "triangles": part.indices.count / 3,
-                     "filament": shown.filament ?? NSNull(), "changed": shown.changes.keys.sorted()].merging(describePlace(of: part)) { $1 } as [String: Any]
+                     "filament": shown.filament ?? NSNull(), "changed": shown.changes.keys.sorted(),
+                     "emboss": part.emboss.map { $0.text == nil ? "drawing" : "text" } ?? NSNull()].merging(describePlace(of: part)) { $1 } as [String: Any]
          },
          "layerRanges": layerRanges.map {
              ["id": $0.id, "from": $0.from, "to": $0.to, "filament": $0.own.filament ?? NSNull(), "changed": $0.own.changes.keys.sorted()] as [String: Any]

@@ -3,14 +3,18 @@ add_library(slicer_core STATIC
     src/calibration.cpp src/calibration.hpp src/calibration_prints.cpp
     src/common.cpp src/common.hpp
     src/cut.cpp
+    src/drawing.cpp src/drawing.hpp
+    src/emboss.cpp src/emboss.hpp
     src/engine.cpp src/engine.hpp
     src/export_3mf.cpp src/export_3mf.hpp
     src/file_objects.cpp src/file_objects.hpp
     src/file_settings.cpp
+    src/font_file.cpp src/font_file.hpp
     src/job.cpp
     src/layer_ranges.cpp src/layer_ranges.hpp
     src/measure.cpp
     src/object_settings.cpp src/object_settings.hpp
+    src/outline_effort.cpp
     src/painting.cpp src/painting.hpp
     src/parts.cpp src/parts.hpp
     src/picture.cpp src/picture.hpp
@@ -26,6 +30,7 @@ add_library(slicer_core STATIC
     src/simplify.cpp
     src/sliced_3mf.cpp src/sliced_3mf.hpp
     src/split.cpp
+    src/text.cpp src/text.hpp
     src/user_presets.cpp src/user_presets.hpp
 )
 include(upstream_rules.cmake)

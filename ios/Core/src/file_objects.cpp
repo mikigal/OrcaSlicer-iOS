@@ -1,6 +1,7 @@
 // The plates of a 3MF project, and what it says about its objects: settings, filaments, painting and places. The engine reads all
 // of it. Here it is kept apart until someone wants it, because it only makes sense with the settings of the project.
 #include "file_objects.hpp"
+#include "emboss.hpp"
 #include "engine.hpp"
 #include "object_settings.hpp"
 #include "settings.hpp"
@@ -162,9 +163,12 @@ Model core::read_model(const std::string &path, int32_t plate, ConfigSubstitutio
     if (type == ".step" || type == ".stp")
         return Model::read_from_step(path, LoadStrategy::Default, nullptr, nullptr, nullptr, STEP_LINEAR_DEFLECTION,
                                      STEP_ANGULAR_DEFLECTION, false);
-    if (type == ".3mf")
-        return Model::read_from_file(path, nullptr, &replaced, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-                                     nullptr, plate);
+    if (type == ".3mf") {
+        Model loaded = Model::read_from_file(path, nullptr, &replaced, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                             nullptr, plate);
+        core::clean_emboss(loaded);
+        return loaded;
+    }
     if (type == ".stl" || type == ".obj")
         return Model::read_from_file(path, nullptr, nullptr, LoadStrategy::Default);
     throw Error(SC_UNSUPPORTED, "Files of the type \"" + type + "\" cannot be opened.");

@@ -272,9 +272,14 @@ public struct ModelPart: Decodable, Sendable, Equatable, Identifiable {
         case seam
     }
 
+    /// What a part was made of, see `SlicerEngine.embossed`.
+    public enum EmbossKind: String, Codable, Sendable { case text, drawing }
+
     public let id: PartID
     public let name: String
     public let type: PartType
+    /// Nil for a part that is neither a text nor a drawing.
+    public let emboss: EmbossKind?
     public let triangles: Int
     /// A slot, or nil for the filament of the object.
     public let filament: Int?
@@ -292,13 +297,14 @@ public struct ModelPart: Decodable, Sendable, Equatable, Identifiable {
     /// The other types have neither settings nor a filament.
     public var hasSettings: Bool { type == .part || type == .modifier }
 
-    private enum CodingKeys: String, CodingKey { case id, name, type, triangles, filament, changed, size, matrix }
+    private enum CodingKeys: String, CodingKey { case id, name, type, emboss, triangles, filament, changed, size, matrix }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(PartID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         type = try c.decode(PartType.self, forKey: .type)
+        emboss = try c.decodeIfPresent(EmbossKind.self, forKey: .emboss)
         triangles = try c.decode(Int.self, forKey: .triangles)
         filament = try c.decode(Int?.self, forKey: .filament)
         changed = try c.decode([String].self, forKey: .changed)

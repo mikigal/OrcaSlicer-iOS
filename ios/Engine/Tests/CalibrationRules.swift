@@ -111,6 +111,10 @@ func checkCalibrationRules(_ engine: any SlicerEngine) async throws {
     try await engine.exportProject(plain, to: plainFile)
     let objects = try await engine.objects(in: tower)
     await refuses(.unsupported, "Nothing can be added to a calibration.") { try await engine.addFile(cube, to: tower) }
+    let drawing = folder.appending(path: "drawing.svg")
+    try Data("<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"8\" height=\"2\"/></svg>".utf8).write(to: drawing)
+    let logo = Emboss(.drawing(try await engine.openDrawing(drawing), width: 8, height: 2), depth: 1)
+    await refuses(.unsupported, "Nothing can be added to a calibration.") { _ = try await engine.emboss(logo, on: .newObject, in: tower) }
     await refuses(.unsupported, "Nothing can be added to a calibration.") { _ = try await engine.moveObject(ordinary, from: plain, to: tower) }
     await refuses(.unsupported, "Nothing can be added to a calibration.") { _ = try await engine.copyObject(ordinary, from: plain, to: tower) }
     await refuses(.unsupported, "Objects cannot be taken from a calibration.") { _ = try await engine.moveObject(object.id, from: tower, to: plain) }

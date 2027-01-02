@@ -92,6 +92,9 @@ extension MockObject {
         let index = try partIndex(id)
         guard parts[index].type != type else { return }
         guard !isLastPrinted(index) else { throw EngineError(.invalidArgument, "The type of the last printed part of an object cannot be changed.") }
+        guard parts[index].emboss == nil || (type != .supportBlocker && type != .supportEnforcer) else {
+            throw EngineError(.unsupported, "A text or a drawing cannot place supports.")
+        }
         var changed = parts
         changed[index].type = type
         changeParts(changed)

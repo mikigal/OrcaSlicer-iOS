@@ -46,6 +46,7 @@ public actor MockEngine: SlicerEngine {
     /// Names and settings. Missing for a plate that has neither.
     private var ownPlates: [ProjectID: MockPlate] = [:]
     private var nextProjectID: UInt64 = 1
+    private var embossFiles = MockEmbossFiles()
     private var paintings: [PaintingID: MockPainting] = [:]
     private var nextPaintingID: UInt64 = 1
     private var measurings: [MeasuringID: MockMeasuring] = [:]
@@ -532,7 +533,8 @@ public actor MockEngine: SlicerEngine {
             let center = (box.min + box.max) / 2, place = center - (first + last) / 2 + middle
             let parts = object.allParts.map { part in
                 MockPart(id: newID(), name: part.name, type: part.type, positions: part.mesh.positions.map { SIMD3<Double>($0) - center },
-                         indices: part.indices, origin: center)
+                         indices: part.indices, matrix: part.matrix.map { .moving(by: -center) * simd_double4x4(numbers: $0) } ?? matrix_identity_double4x4,
+                         origin: center, emboss: part.emboss)
             }
             var source: MockFileObject?
             if file != nil {
@@ -1057,6 +1059,69 @@ public actor MockEngine: SlicerEngine {
         projects[project]![index] = changed
     }
 
+    // MARK: Text and drawings
+
+    public func openFont(_ url: URL, number: Int) throws(EngineError) -> FontID { try embossFiles.openFont(url, number: number) }
+
+    public func info(of font: FontID, for text: String) throws(EngineError) -> FontInfo { try embossFiles.info(of: font, for: text) }
+
+    public func closeFont(_ font: FontID) { embossFiles.close(font) }
+
+    public func openDrawing(_ url: URL) throws(EngineError) -> DrawingID { embossFiles.add(try MockDrawing(url)) }
+
+    public func openDrawing(of part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> DrawingID {
+        let parts = try objectsOf(project)[index(of: object, in: project)].parts
+        guard let drawing = parts.first(where: { $0.id == part })?.emboss?.drawing else { throw EngineError(.invalidArgument, "This part is not a drawing.") }
+        return embossFiles.add(drawing)
+    }
+
+    public func info(of drawing: DrawingID) throws(EngineError) -> DrawingInfo { try embossFiles.info(of: drawing) }
+
+    public func closeDrawing(_ drawing: DrawingID) { embossFiles.close(drawing) }
+
+    public func previewEmboss(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+        let (object, part) = try embossed(emboss, on: target, in: project)
+        return ObjectMesh(positions: object.onPlate(part.positions), indices: part.indices)
+    }
+
+    public func emboss(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> (object: ObjectID, part: PartID) {
+        let (object, part) = try embossed(emboss, on: target, in: project)
+        if let index = projects[project]!.firstIndex(where: { $0.id == object.id }) {
+            projects[project]![index] = object
+        } else {
+            projects[project]!.append(object)
+        }
+        return (object.id, part.id)
+    }
+
+    /// The object as it would be, and the text or drawing in it. Changes nothing.
+    private func embossed(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> (object: MockObject, part: MockPart) {
+        let (id, part, type, place) = target.ids, objects = try objectsOf(project)
+        _ = try type.known()
+        var made: (emboss: MockEmboss, shape: MockShape)?
+        if let emboss { made = try embossFiles.make(emboss) }
+        guard !Task.isCancelled else { throw EngineError(.canceled, "Canceled.") }
+        if case .newObject = target {
+            try refuseCalibration(project, "Nothing can be added to")
+            guard let made else { throw EngineError(.invalidArgument, "Something new needs a shape and a place.") }
+            let middle = try plate().middle, object = try MockObject(id: newID(), embossed: made, part: newID(), center: [middle.x, middle.y])
+            return (object, object.parts[0])
+        }
+        var object = objects[try index(of: id, in: project)]
+        guard part == 0 || object.parts.contains(where: { $0.id == part }) else {
+            throw EngineError(.invalidArgument, "\"\(object.name)\" has no part with the ID \(part).")
+        }
+        let changed = part == 0 ? newID() : part
+        try object.emboss(made, as: changed, type: type, at: place)
+        return (object, object.parts.first { $0.id == changed }!)
+    }
+
+    public func embossed(_ part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> EmbossedPart? {
+        let object = try objectsOf(project)[index(of: object, in: project)]
+        guard let description = try object.describeEmboss(of: part) else { return nil }
+        return try ContractJSON.decode(EmbossedPart.self, from: ContractJSON.encode(description), function: "sc_project_part_emboss_json")
+    }
+
     public func openPainting(_ kind: PaintKind, of object: ObjectID, in project: ProjectID) throws(EngineError) -> PaintingID {
         let target = try objectsOf(project)[index(of: object, in: project)], id = PaintingID(rawValue: nextPaintingID)
         nextPaintingID += 1
@@ -1173,7 +1238,8 @@ public actor MockEngine: SlicerEngine {
             objects += placed.map { object in
                 MockProjectFile.Object(name: object.name, positions: object.onPlate(object.positions), indices: object.indices, own: object.own,
                                        parts: object.parts.map {
-                                           .init(name: $0.name, type: $0.type, positions: object.onPlate($0.positions), indices: $0.indices, own: $0.own)
+                                           .init(name: $0.name, type: $0.type, positions: object.onPlate($0.positions), indices: $0.indices, own: $0.own,
+                                                 emboss: $0.emboss, matrix: $0.emboss == nil ? nil : (object.matrix * $0.matrix).numbers)
                                        }, layerRanges: object.layerRanges, painted: object.painted.named, plate: number)
             }
             if let pictures, !draw([.in3MF(.front)], of: placed, on: plate, with: { pictures(project, $0) }).isEmpty {
@@ -1435,6 +1501,9 @@ private struct MockProjectFile: Codable {
         let positions: [Float]
         let indices: [UInt32]
         var own: MockOwnSettings?
+        var emboss: MockEmboss?
+        /// To the plate. Only for a text or a drawing.
+        var matrix: [Double]?
 
         var mesh: MeshFileReader.Mesh { MockProjectFile.mesh(positions, indices) }
     }

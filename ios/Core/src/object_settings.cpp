@@ -1,6 +1,7 @@
 // Settings and filaments of objects, parts and ranges of layers, like the mode "Objects" of the desktop app. See TabPrintModel in Tab.cpp for
 // the settings, and GUI_ObjectList.cpp for the filaments.
 #include "object_settings.hpp"
+#include "emboss.hpp"
 #include "engine.hpp"
 #include "layer_ranges.hpp"
 #include "painting.hpp"
@@ -271,7 +272,8 @@ json core::describe_settings(const sc_project &project, const ModelObject &objec
                          {"type", type_name(*part)},
                          {"triangles", part->mesh().facets_count()},
                          {"filament", to_slot(has_settings(*part) ? filament_number(part->config) : 0)},
-                         {"changed", has_settings(*part) ? changed_keys(part->config, Scope::Part) : t_config_option_keys()}});
+                         {"changed", has_settings(*part) ? changed_keys(part->config, Scope::Part) : t_config_option_keys()},
+                         {"emboss", core::emboss_kind(*part)}});
     for (const auto &[layers, config] : object.layer_config_ranges)
         ranges.push_back({{"id", project.layer_range_ids.at(object.id().id).at(layers)},
                           {"from", layers.first},

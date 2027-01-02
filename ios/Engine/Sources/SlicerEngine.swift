@@ -231,7 +231,8 @@ public protocol SlicerEngine: Actor {
     /// with `.invalidArgument` like `placeObject`, and when the part would be kilometres away.
     func placePart(_ part: PartID, of object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     /// Its settings, filament and painting stay, and count again when it gets a type that has them. Fails with `.invalidArgument` for the
-    /// last printed part, and with `.unsupported` when a text or a drawing from the desktop app should place supports.
+    /// last printed part, and with `.unsupported` when a text or a drawing should place supports. The part stays where it is; `emboss` also
+    /// moves a text or a drawing into or out of the surface.
     func changeType(of part: PartID, to type: ModelPart.PartType, of object: ObjectID, in project: ProjectID) throws(EngineError)
     /// Fails with `.invalidArgument` for the last printed part. Remove the object instead. When only one part is left, its settings and
     /// filament become those of the object, as in the desktop app.
@@ -329,6 +330,48 @@ public protocol SlicerEngine: Actor {
     /// Changes nothing, and the presets do not have to be selected. Fails with `.validationError` and a text for the user when a value is
     /// missing or cannot be, and with `.presetError` when a preset is gone.
     func calibrationResult(_ calibration: CalibrationInfo, reading: CalibrationValues) throws(EngineError) -> [CalibrationResult]
+
+    // Text and drawings on objects, like "Text" and "SVG" in the desktop app. Each is a part of an object, raised, cut in or a modifier, or an
+    // object of its own. `ModelPart.emboss` tells them. They remember what they were made of, so they can be changed later, also after
+    // saving, and here as well as in the desktop app. Everything else treats them like any other part.
+    //
+    // Files of fonts and drawings can come from anyone. Damaged ones fail with `.fileError`, and with `.unsupported` those that the engine
+    // cannot use, or that are far too large or too complicated.
+
+    /// Opens a TrueType or OpenType font (.ttf, .otf), or one of a collection (.ttc, .otc), in which `number` says which, from 0. The file can
+    /// be gone afterwards. Fails with `.unsupported` for bitmaps, emojis, and symbol fonts such as Wingdings.
+    ///
+    /// For a font of the system, CoreText gives the file (`kCTFontURLAttribute`). Open it with 0, and look in `FontInfo.fonts` for the number of
+    /// the family and the style. Do not count CoreText's own list: it has each weight of a variable font as well.
+    func openFont(_ url: URL, number: Int) throws(EngineError) -> FontID
+    /// `text` is what `FontInfo.missing` is about.
+    func info(of font: FontID, for text: String) throws(EngineError) -> FontInfo
+    /// Unknown IDs are ignored.
+    func closeFont(_ font: FontID)
+    /// Opens an SVG file, which can be gone afterwards. A very complicated one can take seconds.
+    func openDrawing(_ url: URL) throws(EngineError) -> DrawingID
+    /// Opens the drawing a part was made of, which the project keeps.
+    func openDrawing(of part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> DrawingID
+    func info(of drawing: DrawingID) throws(EngineError) -> DrawingInfo
+    /// Unknown IDs are ignored.
+    func closeDrawing(_ drawing: DrawingID)
+    /// What `emboss` would make, as it would stand on the plate. Changes nothing, and fails in the same cases. Ends with `.canceled` when its
+    /// task is cancelled.
+    ///
+    /// A short text takes a few milliseconds, so this can be called while the user types or drags. What follows a surface takes more, on a
+    /// Mac 0.02 to 0.5 seconds, depending on the size of the object and of the shape.
+    func previewEmboss(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> ObjectMesh
+    /// Adds or changes a text or a drawing. A part that is changed keeps its ID, its settings and its filament, and a name that a person gave
+    /// it. New ones are named after the words or the file. What was painted on it is lost when its shape changes.
+    ///
+    /// Without `emboss` a part only moves, or changes its type. A text that has letters to turn or a surface to follow needs its font for that,
+    /// and fails with `.unsupported` without. Fails with `.validationError` and a message for the user when there would be nothing to see: no
+    /// letters, or no surface below. Ends with `.canceled` like the preview, and then nothing has changed.
+    @discardableResult
+    func emboss(_ emboss: Emboss?, on target: EmbossTarget, in project: ProjectID) throws(EngineError) -> (object: ObjectID, part: PartID)
+    /// What a part was made of. Nil for a part that is neither a text nor a drawing. The surface is only looked for within 3 mm of the part, or
+    /// twice its height. Farther away the distance is 0, and the point in the air.
+    func embossed(_ part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> EmbossedPart?
 
     // Painting
     /// Starts painting on an object, with what is painted already. Nothing reaches the project before `applyPainting`. Several can
