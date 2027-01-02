@@ -33,12 +33,17 @@ struct PlacementPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Selected model: \((model.object.name as NSString).deletingPathExtension)")
                 Spacer()
+                Button { Task { await workspace.duplicate(model.id) } } label: {
+                    Image(systemName: "plus.square.on.square").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                    .accessibilityLabel("Duplicate")
+                    .accessibilityIdentifier(AccessibilityID.Placement.duplicate)
                 Button(role: .destructive) { Task { await workspace.remove(model.id) } } label: {
                     Image(systemName: "trash").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 }
                     .accessibilityLabel("Remove")
                     .accessibilityIdentifier(AccessibilityID.Placement.remove)
-                Button { workspace.selected = nil } label: { Text("Done").fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect) }
+                Button { workspace.selected = nil } label: { Text("Done").fontWeight(.semibold).fixedSize().frame(minHeight: 44).contentShape(.rect) }
                     .accessibilityIdentifier(AccessibilityID.Placement.done)
             }
             Picker("Tool", selection: $tool) {

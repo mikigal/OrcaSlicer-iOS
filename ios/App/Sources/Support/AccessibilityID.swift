@@ -51,6 +51,7 @@ nonisolated enum AccessibilityID {
 
     enum Placement {
         static let tool = "placement.tool"
+        static let duplicate = "placement.duplicate"
         static let remove = "placement.remove"
         static let done = "placement.done"
         static let outside = "placement.outside"

@@ -287,6 +287,33 @@ struct WorkspaceTests {
         #expect(!w.picksSide)
     }
 
+    @Test func aModelCanBeDuplicated() async throws {
+        let w = try await workspace()
+        await w.open([try model("mock-project.3mf"), try model("plate-40x30x4mm.obj")])
+        let plate = w.models[1]
+        var p = plate.object.placement.rotated(by: 90, around: [1, 0, 0])
+        p.scale = [2, 1, 1]
+        w.place(plate.id, at: p)
+        await w.finishPlacing()
+        for count in 3...4 {
+            await w.duplicate(w.models[1].id)
+            #expect(w.failure == nil && w.models.count == count && w.selected == w.models.last?.id)
+        }
+        let boxes = try w.models.map { try #require($0.footprint) }
+        for (i, a) in boxes.enumerated() { for b in boxes[(i + 1)...] { #expect(!a.overlaps(b)) } }
+        #expect(w.models[3].object.name == "plate-40x30x4mm.obj")
+        #expect(simd_distance(SIMD3(w.models[3].object.size), [80, 4, 30]) < 0.01)
+        let all = state(w)
+        for count in [3, 2] { await w.undo(); #expect(w.models.count == count) }
+        for _ in 0..<2 { await w.redo() }
+        #expect(state(w) == all)
+
+        // The file stays as long as one copy needs it.
+        await w.remove(w.models[1].id)
+        await w.duplicate(w.models[2].id)
+        #expect(w.failure == nil && w.models.count == 4)
+    }
+
     @Test func modelsWithoutRoomAreNamed() async throws {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])

@@ -402,6 +402,33 @@ final class Workspace {
         }
     }
 
+    /// Puts a copy that stands like the model on a free spot, and selects it.
+    func duplicate(_ id: ObjectID) async {
+        await perform { [self] in
+            guard let model = models.first(where: { $0.id == id }), let source = sources[model.key] else { return }
+            let before = items, key = nextKey
+            nextKey += 1
+            sources[key] = source
+            do {
+                try await load(source.file, [key])
+                revision += 1
+                guard let copy = keys.first(where: { $0.value == key })?.key else { return }
+                try await engine.placeObject(copy, at: model.object.placement, in: project)
+                let outside = try await engine.arrange([copy], in: project)
+                history.record(before)
+                try await reloadModels()
+                selected = copy
+                tellOutside(outside)
+            } catch {
+                // Nothing may stay in the engine that is not on the screen.
+                if let copy = keys.first(where: { $0.value == key })?.key { try? await engine.removeObject(copy, from: project) }
+                revision += 1
+                try? await reloadModels()
+                throw error
+            }
+        }
+    }
+
     private func reloadModels() async throws {
         let known = Dictionary(uniqueKeysWithValues: models.map { ($0.id, $0) })
         var list: [Model] = []
@@ -469,15 +496,21 @@ final class Workspace {
 
     /// Loads removed models again from our copies. A file brings all its objects, so the ones not wanted go again.
     private func bringBack(_ missing: [Int]) async throws {
-        for (file, wanted) in Dictionary(grouping: missing.filter { sources[$0] != nil }, by: { sources[$0]!.file }) {
-            let known = Set(try await engine.objects(in: project).map(\.id))
-            try await engine.addFile(file, to: project)
-            for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
-                if let key = wanted.first(where: { sources[$0]!.index == index }) {
-                    keys[object.id] = key
-                } else {
-                    try await engine.removeObject(object.id, from: project)
-                }
+        for (file, keys) in Dictionary(grouping: missing.filter { sources[$0] != nil }, by: { sources[$0]!.file }) {
+            // No step brings back two copies of the same object.
+            try await load(file, keys)
+        }
+    }
+
+    /// Adds a file and keeps only the objects with these keys.
+    private func load(_ file: URL, _ wanted: [Int]) async throws {
+        let known = Set(try await engine.objects(in: project).map(\.id))
+        try await engine.addFile(file, to: project)
+        for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
+            if let key = wanted.first(where: { sources[$0]?.index == index }) {
+                keys[object.id] = key
+            } else {
+                try await engine.removeObject(object.id, from: project)
             }
         }
     }

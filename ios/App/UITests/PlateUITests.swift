@@ -231,6 +231,19 @@ final class PlateUITests: AppUITestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
+    func testDuplicating() {
+        openPlate("cube-20mm.stl")
+        element(AccessibilityID.Plate.models).tap()
+        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        for count in 2...4 {
+            element(AccessibilityID.Placement.duplicate).tap()
+            let button = element(AccessibilityID.Plate.models)
+            let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "\(count) models"), object: button)
+            XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 5), .completed, button.label)
+        }
+        capture("plate-duplicated")
+    }
+
     func testLayingOnASide() throws {
         openPlate("plate-40x30x4mm.obj")
         element(AccessibilityID.Plate.models).tap()
