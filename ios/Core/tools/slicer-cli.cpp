@@ -3,6 +3,7 @@
 
 #include <mach/mach.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -46,7 +47,14 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
                     selected presets, the definitions of all settings, the plate, the objects as
                     they are placed, or object-settings: those the first object and its first part can have
   --file-plate N    only the models of this plate of the 3MF projects; --list file-plates shows them
-  --take-over       use what the 3MF projects say about their objects: settings, painting and places
+  --take-over       use what the 3MF projects say about their objects: settings, painting and places.
+                    With --file-plate also the name and the settings of the plate.
+  --plate-name NAME the name of the plate
+  --plate-set KEY=VALUE
+                    change a setting of the plate alone, for example spiral_mode=1, or
+                    'first_layer_print_sequence=["2","1"]'
+  --next-plate      the models, --plate-name and --plate-set after this are for one more plate. Only
+                    the first one is sliced; --export-3mf saves them all.
   --quiet           do not print progress
 )";
 
@@ -75,7 +83,20 @@ static sc_preset_kind kind_named(const std::string &name)
     std::exit(2);
 }
 
-// KIND.KEY=VALUE. A value that is not a JSON array is a text.
+// A value that is not a JSON array is a text.
+static std::string as_json(const std::string &value)
+{
+    if (!value.empty() && value.front() == '[')
+        return value;
+    std::string text = "\"";
+    for (const char c : value)
+        if (c == '\n') text += "\\n";
+        else if (c == '"' || c == '\\') text += std::string("\\") + c;
+        else text += c;
+    return text + "\"";
+}
+
+// KIND.KEY=VALUE
 static void change(sc_engine *engine, const std::string &change, sc_error &error)
 {
     const size_t dot = change.find('.'), equals = change.find('=');
@@ -83,16 +104,7 @@ static void change(sc_engine *engine, const std::string &change, sc_error &error
         std::fputs(USAGE, stderr);
         std::exit(2);
     }
-    std::string value = change.substr(equals + 1);
-    if (value.empty() || value.front() != '[') {
-        std::string text = "\"";
-        for (const char c : value)
-            if (c == '\n') text += "\\n";
-            else if (c == '"' || c == '\\') text += std::string("\\") + c;
-            else text += c;
-        value = text + "\"";
-    }
-    const std::string key = change.substr(dot + 1, equals - dot - 1);
+    const std::string key = change.substr(dot + 1, equals - dot - 1), value = as_json(change.substr(equals + 1));
     check(sc_setting_set(engine, kind_named(change.substr(0, dot)), 0, key.c_str(), value.c_str(), &error), error, "Changing a setting");
 }
 
@@ -256,6 +268,40 @@ static void edit(sc_project *project, const std::vector<std::pair<std::string, s
     }
 }
 
+struct Plate
+{
+    std::string              name;
+    std::vector<std::string> models, changes;
+};
+
+// `file_plate` is 0 for everything in the files.
+static sc_project *make_project(sc_engine *engine, const Plate &plate, int32_t file_plate, bool take_over, sc_error &error)
+{
+    sc_project *project = nullptr;
+    char       *json    = nullptr;
+    check(sc_project_create(engine, &project, &error), error, "Creating a project");
+    for (const std::string &model : plate.models)
+        check(sc_project_add_file(project, model.c_str(), file_plate, &error), error, "Loading the model");
+    if (take_over)
+        for (const uint64_t id : ids(objects(project, error))) {
+            check(sc_project_object_take_over(project, id, SC_FILE_SETTINGS | SC_FILE_PAINTING | SC_FILE_PLACES, &json, &error), error, "Reading what the file says");
+            std::fprintf(stderr, "Object %llu: %s\n", static_cast<unsigned long long>(id), take(json).c_str());
+        }
+    if (take_over && file_plate != 0)
+        for (const std::string &model : plate.models) {
+            check(sc_project_plate_take_over(project, model.c_str(), file_plate, &json, &error), error, "Reading what the file says about the plate");
+            std::fprintf(stderr, "Plate: %s\n", take(json).c_str());
+        }
+    if (!plate.name.empty())
+        check(sc_project_name_set(project, plate.name.c_str(), &error), error, "Naming the plate");
+    for (const std::string &change : plate.changes) {
+        const size_t equals = std::min(change.find('='), change.size());
+        check(sc_project_setting_set(project, 0, 0, change.substr(0, equals).c_str(), as_json(change.substr(std::min(equals + 1, change.size()))).c_str(), &error),
+              error, "Changing a setting of the plate");
+    }
+    return project;
+}
+
 static double megabytes(uint64_t bytes)
 {
     return double(bytes) / 1e6;
@@ -282,7 +328,8 @@ struct Progress
 int main(int argc, char **argv)
 {
     std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, sliced_3mf, settings_from;
-    std::vector<std::string> filaments, changes, models;
+    std::vector<std::string> filaments, changes;
+    std::vector<Plate>       plates(1);
     std::vector<std::pair<std::string, std::string>> edits;
     Progress                 progress;
     bool                     orient = false, arrange = false, take_over = false;
@@ -298,8 +345,12 @@ int main(int argc, char **argv)
             (option == "--orient" ? orient : option == "--arrange" ? arrange : option == "--take-over" ? take_over : arranging.allow_rotate) = true;
             continue;
         }
+        if (option == "--next-plate") {
+            plates.emplace_back();
+            continue;
+        }
         if (option.rfind("--", 0) != 0) {
-            models.push_back(option);
+            plates.back().models.push_back(option);
             continue;
         }
         if (i + 1 == argc) {
@@ -315,6 +366,8 @@ int main(int argc, char **argv)
         else if (option == "--filament") filaments.push_back(value);
         else if (option == "--plate") plate = value;
         else if (option == "--set") changes.push_back(value);
+        else if (option == "--plate-name") plates.back().name = value;
+        else if (option == "--plate-set") plates.back().changes.push_back(value);
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
         else if (option == "--export-3mf") export_3mf = value;
@@ -331,6 +384,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+    const std::vector<std::string> &models = plates.front().models;
     const bool of_models = list == "objects" || list == "object-settings" || list == "file-plates";
     if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && (list.empty() || of_models))) {
         std::fputs(USAGE, stderr);
@@ -405,16 +459,11 @@ int main(int argc, char **argv)
         sc_engine_destroy(engine);
         return 0;
     }
-    const auto  load    = Clock::now();
-    sc_project *project = nullptr;
-    check(sc_project_create(engine, &project, &error), error, "Creating a project");
-    for (const std::string &model : models)
-        check(sc_project_add_file(project, model.c_str(), file_plate, &error), error, "Loading the model");
-    if (take_over)
-        for (const uint64_t id : ids(objects(project, error))) {
-            check(sc_project_object_take_over(project, id, SC_FILE_SETTINGS | SC_FILE_PAINTING | SC_FILE_PLACES, &json, &error), error, "Reading what the file says");
-            std::fprintf(stderr, "Object %llu: %s\n", static_cast<unsigned long long>(id), take(json).c_str());
-        }
+    const auto                load = Clock::now();
+    std::vector<sc_project *> projects;
+    for (const Plate &each : plates)
+        projects.push_back(make_project(engine, each, file_plate, take_over, error));
+    sc_project  *project   = projects.front();
     const double load_time = seconds(load);
     const auto   placing   = Clock::now();
     if (!position.empty() || !rotation.empty() || !scale.empty())
@@ -423,13 +472,18 @@ int main(int argc, char **argv)
     const double place_time = seconds(placing);
     if (orient) {
         const auto turning = Clock::now();
-        check(sc_project_orient(project, nullptr, 0, &error), error, "Orienting");
+        for (sc_project *each : projects)
+            check(sc_project_orient(each, nullptr, 0, &error), error, "Orienting");
         std::fprintf(stderr, "Oriented in %.2f s; peak memory %.0f MB\n", seconds(turning), megabytes(peak_memory()));
     }
     if (arrange) {
-        const auto spreading = Clock::now();
-        check(sc_project_arrange(project, nullptr, 0, &arranging, &json, &error), error, "Arranging");
-        std::fprintf(stderr, "Arranged in %.2f s: %s; peak memory %.0f MB\n", seconds(spreading), take(json).c_str(), megabytes(peak_memory()));
+        const auto  spreading = Clock::now();
+        std::string outside;
+        for (sc_project *each : projects) {
+            check(sc_project_arrange(each, nullptr, 0, &arranging, &json, &error), error, "Arranging");
+            outside += " " + take(json);
+        }
+        std::fprintf(stderr, "Arranged in %.2f s:%s; peak memory %.0f MB\n", seconds(spreading), outside.c_str(), megabytes(peak_memory()));
     }
     if (of_models) {
         const std::string placed = objects(project, error);
@@ -442,13 +496,15 @@ int main(int argc, char **argv)
             check(sc_project_settings_json(project, object, part, &json, &error), error, "Reading the settings of the part");
             std::puts(("{\"object\":" + of_object + ",\"part\":" + take(json) + "}").c_str());
         }
-        sc_project_destroy(project);
+        for (sc_project *each : projects)
+            sc_project_destroy(each);
         sc_engine_destroy(engine);
         return 0;
     }
     std::fprintf(stderr, "Objects: %s\n", objects(project, error).c_str());
     if (!export_3mf.empty())
-        check(sc_project_export_3mf(project, export_3mf.c_str(), nullptr, &error), error, "Saving the project");
+        check(projects.size() == 1 ? sc_project_export_3mf(project, export_3mf.c_str(), nullptr, &error) :
+                                     sc_projects_export_3mf(projects.data(), projects.size(), export_3mf.c_str(), nullptr, &error), error, "Saving the project");
 
     const auto       slice = Clock::now();
     sc_job_callbacks callbacks;
@@ -490,7 +546,8 @@ int main(int argc, char **argv)
 
     sc_result_destroy(result);
     sc_job_destroy(job);
-    sc_project_destroy(project);
+    for (sc_project *each : projects)
+        sc_project_destroy(each);
     sc_engine_destroy(engine);
     return 0;
 }

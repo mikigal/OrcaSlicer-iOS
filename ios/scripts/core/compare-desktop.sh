@@ -18,11 +18,16 @@
 # The "objects" cases slice a file with settings, filaments, parts, painting and ranges of layers of two objects; see
 # objects_3mf.py. Then the desktop app slices what the core saved of it. A prime tower needs the same layers in all objects, so
 # there is a case for each.
+# "plates" saves a project with three plates that have settings of their own, and both programs slice each of them. In the
+# desktop app the second plate lies 307.2 mm further right, which it subtracts again in the G-code, so single numbers are
+# rounded in another way. Two more things are measured from the corner of the first plate there, also on the others, where our
+# G-code differs, and this case avoids them: the point where pictures of a timelapse are taken (that setting is off), and the
+# start of the first wall of a spiral vase (there is a skirt, and the wall starts near its end).
 # The "arrange" cases save a project with many models, arrange it with both programs, and compare the places. The desktop
 # command line does not know of the strip where the printer measures itself, so that is off; the desktop's window does. With a
 # prime tower it keeps room for one on 36 plates, which gives other places on the first one, so there is no case for that.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
-# The cases without changed settings, and "objects", also compare the sliced 3MF, which printers of Bambu Lab take; see
+# The cases without changed settings, "objects" and "plates" also compare the sliced 3MF, which printers of Bambu Lab take; see
 # compare_sliced.py.
 set -euo pipefail
 
@@ -132,6 +137,36 @@ compare_objects() { # case, options for the project
     compare_toolpaths "$name/saved"
 }
 
+compare_plates() {
+    local work="$out/plates" number
+    rm -rf "$work"
+    mkdir -p "$work"/{1,2,3}
+    {
+        "${core[@]}" --data "$work/core-data" "${presets[@]}" --filament "$filament" --set printer.farthest_point_timelapse=0 \
+            --set process.skirt_loops=1 --export-3mf "$work/presets.3mf" "$repo_dir/tests/data/20mm_cube.obj" &&
+        python3 "$scripts/objects_3mf.py" "$work/presets.3mf" "$work/objects.3mf" "$repo_dir/tests/data/extruder_idler.obj" &&
+        "${core[@]}" --data "$work/core-data" --settings-from "$work/objects.3mf" --take-over --arrange --export-3mf "$work/plates.3mf" \
+            --plate-name "Lids & more" --plate-set 'first_layer_print_sequence=["2","1"]' \
+            --plate-set 'other_layers_print_sequence=["2","20","1","2","21","2147483646","2","1"]' "$work/objects.3mf" \
+            --next-plate --plate-set "print_sequence=by object" --plate-set skirt_start_angle=40 \
+            "$repo_dir/tests/data/20mm_cube.obj" "$repo_dir/tests/data/pyramid.obj" \
+            --next-plate --plate-name Vase --plate-set spiral_mode=1 --plate-set "curr_bed_type=High Temp Plate" "$repo_dir/tests/data/A.obj" &&
+        for number in 1 2 3; do
+            "$app" --datadir "$work/desktop-data" --debug 1 --slice "$number" --outputdir "$work/$number" --export-3mf desktop.gcode.3mf \
+                "$work/plates.3mf" < /dev/null &&
+            mv "$work/$number/plate_$number.gcode" "$work/$number/sliced.gcode" &&
+            "${core[@]}" --data "$work/opened-data" --settings-from "$work/plates.3mf" --file-plate "$number" --take-over \
+                --output "$work/$number/core.gcode" --export-sliced-3mf "$work/$number/core.gcode.3mf" "$work/plates.3mf" || break
+        done &&
+        [ -f "$work/3/core.gcode.3mf" ]
+    } > "$work/log.txt" 2>&1 || { echo "plates: FAILED, see $work/log.txt" >&2; return 1; }
+    for number in 1 2 3; do
+        mv "$work/$number/sliced.gcode" "$work/$number/plate_1.gcode"
+        compare_toolpaths "plates/$number" --rounded || return 1
+        python3 "$scripts/compare_sliced.py" "plates/$number" "$work/$number/desktop.gcode.3mf" "$work/$number/core.gcode.3mf" "$number" || return 1
+    done
+}
+
 compare_arranging() { # case, options for the project, "--", models
     local work="$out/$1" options=("${presets[@]}" --set printer.scan_first_layer=0) models=() turn_desktop=() turn_core=()
     shift
@@ -159,12 +194,14 @@ compare_arranging() { # case, options for the project, "--", models
     python3 "$scripts/compare_places.py" "${work##*/}" "$work/desktop.3mf" "$work/core.json"
 }
 
-compare_toolpaths() { # case
+compare_toolpaths() { # case, "--rounded" to allow for numbers that differ by 0.001
     local work="$out/$1"
     toolpaths "$work/plate_1.gcode" > "$work/desktop.txt"
     toolpaths "$work/core.gcode" > "$work/core.txt"
     if [ -s "$work/core.txt" ] && diff "$work/desktop.txt" "$work/core.txt" > "$work/toolpaths.diff"; then
         echo "$1: identical, $(wc -l < "$work/core.txt" | tr -d ' ') lines"
+    elif [ "${2:-}" = --rounded ] && python3 "$scripts/compare_rounded.py" "$1" "$work/desktop.txt" "$work/core.txt"; then
+        :
     else
         echo "$1: DIFFERENT, see $work/toolpaths.diff" >&2
         return 1
@@ -185,6 +222,8 @@ pids+=($!)
 compare_objects objects-tower &
 pids+=($!)
 compare_objects objects-layers --set process.enable_prime_tower=0 &
+pids+=($!)
+compare_plates &
 pids+=($!)
 many=(20mm_cube A extruder_idler frog_legs V bridge pyramid)
 compare_arranging arrange -- "${many[@]}" "${many[@]}" "${many[@]}" "${many[@]}" &
