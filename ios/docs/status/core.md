@@ -6,7 +6,6 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- Less memory at the peak of a slice
 - The hands-on controls for Bambu Lab's printers, a filament change in `PrinterState`, and asking an UltiMaker for access: finished and tested with the mocks, not pushed yet. They wait for the sentences below.
 
 ## Next
@@ -15,6 +14,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Less memory at the peak of a slice**: 30 to 50 % less on the Mac, for example 950 MB instead of 1560 for your sphere with 200,000 triangles at 0.12 mm. The engine's list of moves gets its memory at once, paths and outlines of a layer are freed when they are in the G-code, the print is freed before the moves are converted for the preview, and points are in memory that the system takes back. The G-code is the same to the byte in 64 slices, and `compare-desktop.sh`, `compare-simulator.sh`, `compare-app.sh` and upstream's 2205 tests pass. Slicing takes less than 1 % more work. **Not measured on a phone**, see the messages. There is no test of the peak itself, because it depends on what else the Mac does; the tests check what is freed.
 - **Contract version 22**: text and SVG drawings on models, raised, cut in, as a modifier or as an object of their own, flat, along a curved surface or one letter at a time. They can be changed later, also after saving, here and in the desktop app. Fonts and drawings come from strangers, so both are read with limits, and fonts by our own reader, because the engine's trusts every number in the file. 52 new core test cases; the meshes are compared with the desktop app's own functions, and `compare-desktop.sh` slices a project with six texts and drawings to the same toolpaths. `MockEngine` makes boxes instead of letters and passes the same rules (`EmbossRules.swift`). Not run on a phone. Left out, as in the desktop app: joined letters (Arabic, Indic scripts) and other looks of variable fonts.
 - **Finding printers in the network** (M5), `ios/Printers/Search`: PrusaLink, OctoPrint, Moonraker, UltiMaker and Duet with Bonjour, and Bambu Lab's printers by their announcements. It connects to nothing, and what it finds is a proposal for the form in which a person adds a printer. 38 tests, on this Mac's loopback interface only; both mocks announce themselves with `announce`. **Not run with its real settings yet**: no real printer, no iPhone, no simulator. A real iPhone does not hear Bambu Lab's printers without an entitlement from Apple, and the app says so. Not searched for: Creality, Elegoo, Flashforge, Repetier, MKS, ESP3D, FlashAir and AstroBox.
 - **Upstream's own test suites with our libraries** (PLAN.md, section 9): `ios/scripts/core/test-upstream.sh` runs `libslic3r`, `fff_print`, `libnest2d` and `filament_group` against the same `libslic3r` as the app. All 2205 tests pass on the Mac; there are no known failures. Left out: CAD, hollowing, resin printing and the desktop's interface. Not run in the simulator or on a phone.
@@ -69,6 +69,7 @@ Developer: Mikołaj Gałązka
 
 ## Known problems
 
+- At the peak of a slice, memory for about 180 bytes for each move and 95 for each triangle is needed, and 170 MB for everything else (on the Mac, for spheres). 96 bytes of each move are the engine's own, which only an edit of its files could change. Objects that are printed one after another keep their layers until the end.
 - Print hosts: UltiMaker prints every file at once, and cannot be paired from the app yet. FlashAir and the second Centauri Carbon cannot start a print. MKS, ESP3D and FlashAir can keep a part of a file whose sending broke off. Duet, MKS, FlashAir and the first Centauri Carbon do not say that their storage is full, only that they refuse the file.
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
@@ -124,6 +125,8 @@ Developer: Mikołaj Gałązka
  "%@ mm, hardened steel": "%@ mm, stal hartowana",
  "%@ mm, tungsten carbide": "%@ mm, węglik wolframu"
 ```
+
+**Slicing needs much less memory on the Mac. Please measure it on the phone again:** `package.sh`, then `benchmark-device.sh --benchmark slicing`. Nothing changes in the contract or in your code. Your six peaks were 664, 760, 928, 1420, 1225 and 1311 MB. A phone with 4 GB would tell us the most. Look whether the fourth one (3 million moves) still slices: the core reserves addresses for the moves at once, up to 1 GB, and goes on as before if iOS refuses.
 
 **The app is WhaleSlicer now, with the identifier `pl.mgalazka.slicer`, and can go to TestFlight.** Mikołaj chose both and asked for the changes, so I made them in your files: `Project.xcconfig`, `project.yml` (a version for every framework, and that the app has only exempt encryption), a new icon (a whale of printed layers; its source is `ios/App/Design/AppIcon.svg`), and `ios/scripts/app/testflight.sh`.
 

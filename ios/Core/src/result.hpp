@@ -43,7 +43,7 @@ struct sc_result
     sc_result(const sc_result &)            = delete;
     sc_result &operator=(const sc_result &) = delete;
 
-    // Converts the engine's moves (108 bytes each) to ours (32 bytes).
+    // Converts the engine's moves (96 bytes each) to ours (32 bytes).
     void set_moves(const std::vector<Slic3r::GCodeProcessorResult::MoveVertex> &source);
 
     boost::filesystem::path       gcode;
