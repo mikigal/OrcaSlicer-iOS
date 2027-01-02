@@ -36,6 +36,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 8**: orienting objects for printing and arranging them on the plate. The engine does the work; what goes in follows the buttons of the desktop app. 12 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlateToolRules.swift`). `compare-desktop.sh` arranges four plates with both programs: the places are the same to 0.01 mm. Orienting has no such comparison, because the desktop's command line uses other parameters than its window, which we follow. On the Mac a million triangles take 2.6 s to orient, with 270 MB more at the peak, and 0.12 s to arrange; 40 models are arranged in 0.06 s. Not measured on a phone.
 - Choosing a printer puts the prime tower on its plate, as in the desktop app. Before, it stayed at 15, 220, and prints with two filaments failed on an A1 mini and many others. Checked with a cube in two filaments on 834 printers, one for each kind of plate and nozzle: 306 that failed for this reason print now, and none got worse. A project keeps the place of its own tower. The desktop release slices such projects for an X1 Carbon and an A1 mini to our toolpaths, but for 0.001 mm in one line that levels the plate.
 - **The prime tower keeps its place on the plate when filaments are added later**, and for turned towers (Creality Hi), plates that are not rectangles and areas a printer cannot use. It also moves away from objects. The core does this for slicing, arranging and saving, and the place in the settings stays as it is. The desktop app corrects the place too, but not for the last three cases. Checked with a cube in two and in four filaments on 831 printers: 126 slices that failed work now, and none got worse. Not compared with the desktop release, which is not on this Mac.
+- Boost has no private system calls (`__ulock_wait2`, `__ulock_wake`) any more, for which App Store review can reject an app. A setting of Boost does it, in `ios/deps/boost_user.hpp`, and `package.sh` refuses a core that has them. No other private call was found in the packed library for a device. G-code of two models is the same as before.
 
 ## Known problems
 
@@ -43,10 +44,13 @@ Developer: Mikołaj Gałązka
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
 - Slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, and cannot be canceled. The loop is in the engine, in `WipeTower2::finish_layer()`. The cause is not examined.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
-- Boost.Log uses `__ulock_wait2` and `__ulock_wake`, which are private system calls. App Store review can reject them; build Boost without them before the first upload.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**Please run `build-deps.sh` and then `package.sh` again.** Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
+
+**For the first upload:** the core calls `stat`, `fstat`, `lstat`, `statfs` and `mach_absolute_time`. As far as we know Apple wants a reason for these in a `PrivacyInfo.xcprivacy`, and the app has none yet. We did not check Apple's current list.
 
 **Contract version 8: orienting and arranging**, in `LiveEngine` and `MockEngine`. You asked which plate tools come next: these two are ready. Splitting, cutting and painting have no version yet; Mikołaj decides when.
 
