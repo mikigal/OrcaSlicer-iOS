@@ -265,7 +265,7 @@ static const ModelObject *find_file(const sc_project &project, const ModelObject
     const auto found = project.files.find(object.id().id);
     if (found == project.files.end())
         return nullptr;
-    const ModelObject &file = *found->second.model.objects.front();
+    const ModelObject &file = *found->second->model.objects.front();
     return std::equal(object.volumes.begin(), object.volumes.end(), file.volumes.begin(), file.volumes.end(),
                       [](const ModelVolume *a, const ModelVolume *b) { return a->get_mesh_shared_ptr() == b->get_mesh_shared_ptr(); }) ?
                &file :
@@ -291,7 +291,7 @@ static uint32_t find_content(const sc_project &project, const ModelObject &objec
         content |= SC_FILE_SETTINGS;
     if (std::any_of(file->volumes.begin(), file->volumes.end(), [](const ModelVolume *part) { return is_painted(*part); }))
         content |= SC_FILE_PAINTING;
-    if (project.files.at(object.id().id).has_places)
+    if (project.files.at(object.id().id)->has_places)
         content |= SC_FILE_PLACES;
     return content;
 }
@@ -363,7 +363,7 @@ sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, u
             const ModelObject &file = *find_file(*project, object);
             if (content & SC_FILE_SETTINGS) {
                 take_settings(object, file);
-                warnings = project->files.at(object_id).warnings;
+                warnings = project->files.at(object_id)->warnings;
             }
             if (content & SC_FILE_PAINTING)
                 take_painting(object, file);

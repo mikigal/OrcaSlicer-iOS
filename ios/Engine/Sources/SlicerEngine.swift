@@ -130,6 +130,13 @@ public protocol SlicerEngine: Actor {
     /// that is not above 0 fail with `.invalidArgument`, and the object stays as it is.
     func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError)
+    /// The objects at this moment, for undo: their shapes, parts and settings, how they stand, and their IDs. Presets and their
+    /// settings are not in it. Take one before each change, and give it to `restore`. It costs little, because it shares the
+    /// triangles with the project. As long as it exists, it keeps those of removed objects.
+    func snapshot(of project: ProjectID) throws(EngineError) -> any ProjectSnapshot
+    /// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. Works any
+    /// number of times. Open paintings again afterwards: one from before can still have what is undone now.
+    func restore(_ snapshot: any ProjectSnapshot, in project: ProjectID) throws(EngineError)
     /// Turns each object to the side on which it prints best: with little support and a good hold on the plate. It stays
     /// around the same point, so objects can overlap afterwards. Takes a few seconds for a million triangles.
     ///
@@ -150,6 +157,20 @@ public protocol SlicerEngine: Actor {
     func arrange(_ objects: [ObjectID]?, in project: ProjectID, options: ArrangeOptions) throws(EngineError) -> [ObjectID]
     /// The printed parts, or only one part, which can have any type.
     func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh
+    /// Makes an object of each part of an object, or when it has a single part, of each of its pieces that do not hang together.
+    /// They have new IDs, the old object is gone, and they look as before on the plate. Undo needs a snapshot from before. Takes
+    /// seconds for a million triangles.
+    ///
+    /// As in the desktop app, a cavity inside an object is a piece too and becomes solid, modifiers and ranges of layers are lost,
+    /// and loose triangles that enclose nothing are left out. What was painted goes along only with parts that stay whole.
+    @discardableResult
+    func splitIntoObjects(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> SplitResult
+    /// Makes a part of each piece of an object that does not hang together with the rest. The object keeps its ID, its place and
+    /// its looks. Undo needs a snapshot from before.
+    ///
+    /// Returns how many parts the object has now, or nil when there was nothing to split. Then nothing has changed.
+    @discardableResult
+    func splitIntoParts(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> Int?
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
 
     /// Makes do with fewer triangles for an object, like "Simplify model" in the desktop app. It looks nearly the same then, and
@@ -323,6 +344,10 @@ extension SlicerEngine {
         return { picture in picture.view == .front ? source(picture.width, picture.height) : nil }
     }
 }
+
+/// The objects of a project at one moment, see `SlicerEngine.snapshot`. It does not need the project any more, and can be
+/// released on any thread.
+public protocol ProjectSnapshot: AnyObject, Sendable {}
 
 /// Sliced G-code. It stays valid when the project is gone. Safe to use from any thread, like `sc_result`.
 public protocol SliceResult: AnyObject, Sendable {

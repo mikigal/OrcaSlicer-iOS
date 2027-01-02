@@ -43,7 +43,7 @@ struct sc_painting
     uint64_t          object_id;
     sc_paint_kind     kind;
     std::vector<Part> parts;
-    uint64_t          filament_removals = 0; // of the engine, when it was opened
+    size_t            removed_filaments = 0; // of the engine, when it was opened
     int               last_value        = 0; // then
 };
 
@@ -80,7 +80,7 @@ static std::vector<ModelVolume *> volumes_of(const sc_painting &painting)
 {
     const sc_engine &engine = painting.project.engine;
     if (painting.kind == SC_PAINT_FILAMENTS &&
-        (painting.filament_removals != engine.filament_removals || last_value(engine, painting.kind) < painting.last_value))
+        (painting.removed_filaments != engine.removed_filaments.size() || last_value(engine, painting.kind) < painting.last_value))
         throw Error(SC_INVALID_ARGUMENT, "A filament has been removed since this painting was opened.");
     std::vector<ModelVolume *> volumes;
     for (ModelVolume *volume : core::find_object(painting.project, painting.object_id).volumes)
@@ -98,7 +98,7 @@ sc_status sc_painting_open(sc_project *project, uint64_t object_id, sc_paint_kin
         require(__func__, project, painting);
         const auto         highest   = EnforcerBlockerType(last_value(project->engine, kind));
         const ModelObject &object    = core::find_object(*project, object_id);
-        auto               opened    = std::make_unique<sc_painting>(sc_painting{*project, object_id, kind, {}, project->engine.filament_removals, int(highest)});
+        auto               opened    = std::make_unique<sc_painting>(sc_painting{*project, object_id, kind, {}, project->engine.removed_filaments.size(), int(highest)});
         size_t             triangles = 0;
         for (const ModelVolume *volume : object.volumes) {
             if (!volume->is_model_part())

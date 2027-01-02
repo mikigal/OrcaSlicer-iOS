@@ -193,22 +193,26 @@ static void renumber_filaments(ModelConfig &config, int removed, int instead)
 }
 
 // As Plater::on_filaments_delete(). That one leaves out the filaments of walls, infill and the prime tower, and ranges of layers.
-void core::forget_filament(sc_engine &engine, int32_t slot)
+void core::forget_filament(ModelObject &object, const RemovedFilament &filament)
 {
-    const int                         removed = slot + 1, left = int(engine.presets.filament_presets.size()) - 1;
-    const std::vector<unsigned char> &mixed   = engine.presets.project_config.option<ConfigOptionBools>("filament_is_mixed", true)->values;
-    for (sc_project *project : engine.projects)
-        for (ModelObject *object : project->model.objects) {
-            for (ModelVolume *part : object->volumes) {
-                if (!part->mmu_segmentation_facets.empty())
-                    part->update_extruder_count_when_delete_filament(size_t(left), size_t(removed), 0, mixed);
-                renumber_filaments(part->config, removed, 1);
-            }
-            renumber_filaments(object->config, removed, 1);
-            for (auto &[layers, config] : object->layer_config_ranges)
-                renumber_filaments(config, removed, 0);
-        }
+    const int removed = filament.slot + 1;
+    for (ModelVolume *part : object.volumes) {
+        if (!part->mmu_segmentation_facets.empty())
+            part->update_extruder_count_when_delete_filament(filament.left, size_t(removed), 0, {});
+        renumber_filaments(part->config, removed, 1);
+    }
+    renumber_filaments(object.config, removed, 1);
+    for (auto &[layers, config] : object.layer_config_ranges)
+        renumber_filaments(config, removed, 0);
+}
 
+void core::forget_filament(sc_engine &engine, const RemovedFilament &filament)
+{
+    for (sc_project *project : engine.projects)
+        for (ModelObject *object : project->model.objects)
+            forget_filament(*object, filament);
+
+    const int                removed = filament.slot + 1;
     const DynamicPrintConfig process = current_config(engine, SC_PRESET_PROCESS, 0);
     std::vector<std::string> keys    = FILAMENT_KEYS;
     keys.push_back("wipe_tower_filament");

@@ -1,6 +1,7 @@
 // Settings and filaments of single objects and parts, which replace those of the process.
 #pragma once
 
+#include "engine.hpp"
 #include "project.hpp"
 
 #include <set>
@@ -25,6 +26,8 @@ void fit_filaments(Slic3r::ModelObject &object, size_t count);
 
 // Call before a filament slot is removed. In all projects and in the process, the later filaments get their new numbers, and
 // the filament itself is replaced.
-void forget_filament(sc_engine &engine, int32_t slot);
+void forget_filament(sc_engine &engine, const RemovedFilament &filament);
+// Only in this object.
+void forget_filament(Slic3r::ModelObject &object, const RemovedFilament &filament);
 
 } // namespace core

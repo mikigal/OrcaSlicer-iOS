@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 17
+#define SC_CONTRACT_VERSION 18
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -391,8 +391,25 @@ sc_status sc_project_setting_rules_json(sc_project *project, uint64_t object_id,
 // SC_INVALID_ARGUMENT when there is no such slot, and for -1 with an object.
 sc_status sc_project_filament_set(sc_project *project, uint64_t object_id, uint64_t part_id, int32_t slot, sc_error *error);
 
+// The objects of a project at one moment: their shapes, parts and settings, how they stand, and their IDs. For undo, take one
+// before each change and restore it. That works for every change of the objects, also for removed ones and for tools that
+// make new objects. Presets and their settings are not in it: after a filament slot was removed, the restored objects follow
+// that, like those that were in the project then.
+// It shares the triangles with the project, so it costs little. As long as it exists, it keeps those of removed objects.
+typedef struct sc_snapshot sc_snapshot;
+
+sc_status sc_project_snapshot_take(sc_project *project, sc_snapshot **snapshot, sc_error *error);
+
+// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. The snapshot stays
+// as it is and can be restored again. It does not need the project it was taken from. Open sc_painting again afterwards: one that
+// was open before can still have what is undone now, and would put it back.
+sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *snapshot, sc_error *error);
+
+// Safe from any thread, unless the same snapshot is being restored.
+void sc_snapshot_destroy(sc_snapshot *snapshot);
+
 // The next two change only how objects stand on the plate, and work like the buttons of the desktop app. Read the objects
-// again afterwards. To undo, place the objects as they stood before.
+// again afterwards.
 // They take `count` IDs of objects, or all objects when `count` is 0. SC_INVALID_ARGUMENT for an ID the project does not
 // have; nothing is changed then.
 
@@ -419,8 +436,7 @@ sc_status sc_project_arrange(sc_project *project, const uint64_t *object_ids, si
                              char **json, sc_error *error);
 
 // Makes do with fewer triangles for an object, like "Simplify model" in the desktop app. It looks nearly the same then, and
-// drawing, slicing and saving take less time and memory. It stays where it is. This cannot be
-// undone yet.
+// drawing, slicing and saving take less time and memory. It stays where it is. Undo needs a snapshot from before.
 //
 // It stops at whichever comes first:
 // - `max_error`: how far the surface may move, squared, in the object's own coordinates without its scale. 0 sets no limit.
@@ -433,6 +449,29 @@ sc_status sc_project_arrange(sc_project *project, const uint64_t *object_ids, si
 // `triangle_count` is how many it has now, and can be NULL. A million triangles take about 2.5 seconds on a Mac, without progress.
 sc_status sc_project_simplify(sc_project *project, uint64_t object_id, double max_error, double keep, size_t *triangle_count,
                               sc_error *error);
+
+// The next ones turn one object into others, like the tools of the desktop app. SC_INVALID_ARGUMENT when the project does not
+// have it. Undo needs a snapshot from before. Settings and instances go along to what comes out of the object. A million
+// triangles take up to 3 seconds on a Mac, without progress, and up to 100 MB of memory more than the open project.
+
+// Makes an object of each piece of an object: of each part, or when it has a single part, of each of its pieces that do not hang
+// together.
+//
+// {"objects": [13, 14], "dropped": [14]}
+// "objects" has the IDs of the new objects, which take the place of the old one. It is empty when there is only one piece, and
+// then nothing has changed. They look as before on the plate, with the same rotation and scale, but for those in "dropped":
+// they would float, so they are down on the plate now. Objects can overlap then, and sc_project_arrange() gives them free places.
+//
+// As in the desktop app, a cavity inside an object is a piece too and becomes solid, modifiers are lost, and loose
+// triangles that enclose nothing are left out. What was painted on a part goes along, unless the part itself is split. Ranges of
+// layers are lost, and the file of the object has nothing more to take over.
+// The names are those of the parts, or "<name>_1", "<name>_2" and so on.
+sc_status sc_project_split_to_objects(sc_project *project, uint64_t object_id, char **json, sc_error *error);
+
+// Makes a part of each piece of an object that does not hang together with the rest. The object keeps its ID, its place and its
+// looks. A cavity, loose triangles, painting and the file are treated as above, and ranges of layers stay.
+// `part_count` is how many parts the object has now, or 0 when there was nothing to split. Then nothing has changed.
+sc_status sc_project_split_to_parts(sc_project *project, uint64_t object_id, size_t *part_count, sc_error *error);
 
 // Pictures of the plate in files. Programs read numbers from the "flat" ones. There, each pixel of an object has exactly the
 // four numbers of its `color`, also the alpha: no light, no smooth edges, no blending.

@@ -156,6 +156,14 @@ struct MockEngineTests {
         try await checkArrangeRules(MockEngine(behavior: .instant))
     }
 
+    @Test func splittingFollowsTheContract() async throws {
+        try await checkSplitRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func snapshotsFollowTheContract() async throws {
+        try await checkSnapshotRules(MockEngine(behavior: .instant))
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(MockEngine(behavior: .instant))
     }

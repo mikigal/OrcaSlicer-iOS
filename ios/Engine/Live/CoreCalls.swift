@@ -55,6 +55,12 @@ final class MeasuringHandle {
     deinit { sc_measuring_destroy(pointer) }
 }
 
+final class SnapshotHandle: ProjectSnapshot, @unchecked Sendable {
+    let pointer: OpaquePointer
+    init(_ pointer: OpaquePointer) { self.pointer = pointer }
+    deinit { sc_snapshot_destroy(pointer) }
+}
+
 /// A job that another thread can cancel while the engine destroys it.
 final class JobHandle: @unchecked Sendable {
     private let lock = NSLock()

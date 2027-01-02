@@ -15,6 +15,13 @@
 #include <utility>
 #include <vector>
 
+// After it, the later slots are other filaments.
+struct RemovedFilament
+{
+    int32_t slot;
+    size_t  left; // how many slots there were then
+};
+
 struct sc_engine
 {
     Slic3r::AppConfig       app_config;
@@ -29,7 +36,7 @@ struct sc_engine
     std::map<std::string, Slic3r::BedType> plate_types; // chosen by a person, by printer name
     std::atomic<bool>       slicing{false};
     std::set<sc_project *>  projects; // their objects name the filaments by slot
-    uint64_t                filament_removals = 0; // after one, the later slots are other filaments
+    std::vector<RemovedFilament> removed_filaments; // all since the start, for paintings and snapshots from before
 };
 
 namespace core {

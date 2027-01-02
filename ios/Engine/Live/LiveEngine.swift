@@ -242,6 +242,21 @@ public actor LiveEngine: SlicerEngine {
         try check { sc_project_remove_object(project.pointer, object, $0) }
     }
 
+    public func snapshot(of project: ProjectID) throws(EngineError) -> any ProjectSnapshot {
+        let project = try handle(project)
+        var pointer: OpaquePointer?
+        try check { sc_project_snapshot_take(project.pointer, &pointer, $0) }
+        return SnapshotHandle(pointer!)
+    }
+
+    public func restore(_ snapshot: any ProjectSnapshot, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        guard let snapshot = snapshot as? SnapshotHandle else {
+            throw EngineError(.invalidArgument, "The snapshot is from another engine.")
+        }
+        try check { sc_project_snapshot_restore(project.pointer, snapshot.pointer, $0) }
+    }
+
     public func orient(_ objects: [ObjectID]?, in project: ProjectID) throws(EngineError) {
         let project = try handle(project)
         if let objects, objects.isEmpty { return } // the core takes no IDs for all objects
@@ -255,6 +270,20 @@ public actor LiveEngine: SlicerEngine {
         return try decode(ArrangeResult.self, "sc_project_arrange") {
             sc_project_arrange(project.pointer, objects, objects?.count ?? 0, &options, $0, $1)
         }.outside
+    }
+
+    public func splitIntoObjects(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> SplitResult {
+        let project = try handle(project)
+        return try decode(SplitResult.self, "sc_project_split_to_objects") {
+            sc_project_split_to_objects(project.pointer, object, $0, $1)
+        }
+    }
+
+    public func splitIntoParts(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> Int? {
+        let project = try handle(project)
+        var count = 0
+        try check { sc_project_split_to_parts(project.pointer, object, &count, $0) }
+        return count == 0 ? nil : count
     }
 
     public func simplify(_ object: ObjectID, in project: ProjectID, to limit: SimplifyLimit) throws(EngineError) -> Int {

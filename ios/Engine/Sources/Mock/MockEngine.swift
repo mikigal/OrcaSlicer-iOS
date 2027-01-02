@@ -49,6 +49,8 @@ public actor MockEngine: SlicerEngine {
     private var measurings: [MeasuringID: MockMeasuring] = [:]
     private var nextMeasuringID: UInt64 = 1
     private var nextObjectID: ObjectID = 1
+    /// All since the start, for snapshots from before.
+    private var removedFilaments: [Int] = []
     private var isSlicing = false
 
     public init(behavior: MockBehavior = MockBehavior()) throws(EngineError) {
@@ -129,6 +131,7 @@ public actor MockEngine: SlicerEngine {
             throw EngineError(.invalidArgument, "This printer needs all its filament slots.")
         }
         selected.filaments.remove(at: slot)
+        removedFilaments.append(slot)
         dropChanges()
         paintings = paintings.filter { $0.value.kind != .filaments } // their values mean other filaments now
         for (project, objects) in projects {
@@ -514,18 +517,16 @@ public actor MockEngine: SlicerEngine {
         for (object, box) in zip(found, boxes) {
             let center = (box.min + box.max) / 2, place = center - (first + last) / 2 + middle
             let parts = object.allParts.map { part in
-                nextObjectID += 1
-                return MockPart(id: nextObjectID, name: part.name, type: part.type, positions: part.mesh.positions.map { SIMD3<Double>($0) - center },
+                MockPart(id: newID(), name: part.name, type: part.type, positions: part.mesh.positions.map { SIMD3<Double>($0) - center },
                                 indices: part.indices)
             }
-            nextObjectID += 1
             var source: MockFileObject?
             if file != nil {
                 source = MockFileObject(own: object.own ?? .init(filament: 0), parts: object.allParts.map { ($0.type, $0.own ?? .init()) },
                                         layerRanges: object.layerRanges ?? [], painted: MockPaint(named: object.painted ?? [:]),
                                         position: SIMD3(center.x, center.y, box.min.z) - fileMiddle + middle)
             }
-            projects[project, default: []].append(MockObject(id: nextObjectID, name: object.name, parts: parts, center: [place.x, place.y], source: source))
+            projects[project, default: []].append(MockObject(id: newID(), name: object.name, parts: parts, center: [place.x, place.y], source: source))
         }
     }
 
@@ -560,6 +561,60 @@ public actor MockEngine: SlicerEngine {
     public func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError) {
         let index = try index(of: object, in: project)
         projects[project]?.remove(at: index)
+    }
+
+    public func snapshot(of project: ProjectID) throws(EngineError) -> any ProjectSnapshot {
+        MockSnapshot(objects: try objectsOf(project), removedFilaments: removedFilaments.count)
+    }
+
+    public func restore(_ snapshot: any ProjectSnapshot, in project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        guard let snapshot = snapshot as? MockSnapshot else { throw EngineError(.invalidArgument, "The snapshot is from another engine.") }
+        let removed = removedFilaments.dropFirst(snapshot.removedFilaments)
+        projects[project] = snapshot.objects.map { object in
+            var object = object
+            for slot in removed { object.forgetFilament(slot) }
+            return object.fitting(selected.filaments.count)
+        }
+    }
+
+    public func splitIntoObjects(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> SplitResult {
+        let index = try index(of: object, in: project), old = projects[project]![index]
+        let pieces = old.parts.count == 1 ? old.parts[0].pieces : old.parts.filter { $0.type == .part }
+        var new: [MockObject] = [], dropped: [ObjectID] = []
+        for (number, piece) in pieces.enumerated() where pieces.count > 1 {
+            let name = old.parts.count == 1 ? "\(old.name)_\(number + 1)" : piece.name
+            new.append(MockObject(id: newID(), name: name, piece: piece, part: newID(), of: old))
+            if old.height(of: piece) > 0.05 { dropped.append(new.last!.id) }
+        }
+        if !new.isEmpty {
+            projects[project]!.remove(at: index)
+            projects[project]! += new
+        }
+        return try ContractJSON.decode(SplitResult.self, from: ContractJSON.encode(["objects": new.map(\.id), "dropped": dropped]),
+                                       function: "sc_project_split_to_objects")
+    }
+
+    public func splitIntoParts(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> Int? {
+        let index = try index(of: object, in: project), old = projects[project]![index].parts
+        var new: [MockPart] = []
+        for part in old {
+            let pieces = part.type == .part ? part.pieces : []
+            guard pieces.count > 1 else { new.append(part); continue }
+            for (number, piece) in pieces.enumerated() {
+                new.append(MockPart(id: newID(), name: "\(part.name)_\(number + 1)", type: .part, positions: piece.positions, indices: piece.indices,
+                                    own: part.own))
+            }
+        }
+        guard new.count > old.count else { return nil }
+        projects[project]![index].replaceParts(new)
+        return new.count { $0.type == .part }
+    }
+
+    /// For objects and their parts.
+    private func newID() -> UInt64 {
+        nextObjectID += 1
+        return nextObjectID
     }
 
     public func orient(_ objects: [ObjectID]?, in project: ProjectID) throws(EngineError) {
@@ -1114,7 +1169,7 @@ struct MockObject: Sendable {
     private(set) var positions: [SIMD3<Double>] = []
     private(set) var indices: [UInt32] = []
     var parts: [MockPart]
-    var own = MockOwnSettings(filament: 0)
+    var own: MockOwnSettings
     var layerRanges: [MockLayerRange] = []
     var painted: MockPaint = [:]
     /// What its file says about it.
@@ -1125,11 +1180,13 @@ struct MockObject: Sendable {
     private(set) var box = (min: SIMD3<Double>.zero, max: SIMD3<Double>.zero)
 
     init(id: ObjectID, name: String, parts: [MockPart], center: SIMD2<Double>, source: MockFileObject? = nil) {
-        self.id = id
-        self.name = name
-        self.parts = parts
+        self.init(id: id, name: name, parts: parts, own: MockOwnSettings(filament: 0), placement: ObjectPlacement(position: [center.x, center.y, 0]))
         self.source = source
-        placement = ObjectPlacement(position: [center.x, center.y, 0])
+    }
+
+    /// From parts that are around the object's centre.
+    init(id: ObjectID, name: String, parts: [MockPart], own: MockOwnSettings, placement: ObjectPlacement) {
+        (self.id, self.name, self.parts, self.own, self.placement) = (id, name, parts, own, placement)
         joinParts()
         place(placement)
     }
@@ -1143,18 +1200,22 @@ struct MockObject: Sendable {
         }.list
     }
 
-    /// What was painted, and what the file says, belongs to the old triangles.
-    mutating func simplify(to limit: SimplifyLimit) {
-        var changed = false
-        for (index, part) in parts.enumerated() where part.type == .part {
-            guard let mesh = MockSimplify.simplify((part.positions, part.indices), to: limit) else { continue }
-            (parts[index].positions, parts[index].indices) = mesh
-            changed = true
-        }
-        guard changed else { return }
+    /// In the same place. What was painted, and what the file says, belongs to the old triangles.
+    mutating func replaceParts(_ new: [MockPart]) {
+        parts = new
         (painted, source) = ([:], nil)
         joinParts()
         place(placement)
+    }
+
+    mutating func simplify(to limit: SimplifyLimit) {
+        var simpler = parts, changed = false
+        for (index, part) in parts.enumerated() where part.type == .part {
+            guard let mesh = MockSimplify.simplify((part.positions, part.indices), to: limit) else { continue }
+            (simpler[index].positions, simpler[index].indices) = mesh
+            changed = true
+        }
+        if changed { replaceParts(simpler) }
     }
 
     mutating func place(_ wanted: ObjectPlacement) {

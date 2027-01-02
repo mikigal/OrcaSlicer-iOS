@@ -19,6 +19,7 @@ add_library(slicer_core STATIC
     src/settings.cpp src/settings.hpp
     src/simplify.cpp
     src/sliced_3mf.cpp src/sliced_3mf.hpp
+    src/split.cpp
     src/user_presets.cpp src/user_presets.hpp
 )
 include(upstream_rules.cmake)

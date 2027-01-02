@@ -84,6 +84,14 @@ import Testing
         try await checkArrangeRules(engine())
     }
 
+    @Test func splittingFollowsTheContract() async throws {
+        try await checkSplitRules(engine())
+    }
+
+    @Test func snapshotsFollowTheContract() async throws {
+        try await checkSnapshotRules(engine())
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(engine())
     }

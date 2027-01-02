@@ -152,9 +152,22 @@ void core::turn_object(ModelObject &object, const Matrix3d &rotation)
     pose_object(object, turned.get_matrix(), placement.position);
 }
 
-ModelObject &core::find_object(sc_project &project, uint64_t id)
+bool core::put_on_plate(ModelObject &object)
 {
-    for (ModelObject *object : project.model.objects)
+    bool floated = false;
+    for (size_t i = 0; i < object.instances.size(); ++i) {
+        const double lowest = object.get_instance_min_z(i);
+        if (lowest > 0. || object.get_instance_max_z(i) <= 0.)
+            object.instances[i]->set_offset(Z, object.instances[i]->get_offset(Z) - lowest);
+        floated |= lowest > SINKING_MIN_Z_THRESHOLD; // less is not worth telling
+    }
+    object.invalidate_bounding_box();
+    return floated;
+}
+
+ModelObject &core::find_object(const Model &model, uint64_t id)
+{
+    for (ModelObject *object : model.objects)
         if (object->id().id == id)
             return *object;
     throw Error(SC_INVALID_ARGUMENT, "There is no object " + std::to_string(id) + " in this project.");
@@ -176,6 +189,11 @@ sc_project::sc_project(sc_engine &engine) : engine(engine)
 sc_project::~sc_project()
 {
     engine.projects.erase(this);
+}
+
+ModelObject &core::find_object(sc_project &project, uint64_t id)
+{
+    return find_object(project.model, id);
 }
 
 sc_status sc_project_create(sc_engine *engine, sc_project **project, sc_error *error)
@@ -210,7 +228,7 @@ sc_status sc_project_add_file(sc_project *project, const char *path, int32_t pla
         for (size_t i = 0; i < loaded.objects.size(); ++i) {
             const ModelObject *added = project->model.add_object(*loaded.objects[i]);
             if (i < files.size())
-                project->files.emplace(added->id().id, std::move(files[i]));
+                project->files.emplace(added->id().id, std::make_shared<const core::FileObject>(std::move(files[i])));
         }
     });
 }
@@ -287,6 +305,38 @@ void core::write_mesh(const indexed_triangle_set &its, sc_mesh &mesh)
     mesh.index_count  = its.indices.size() * 3;
     mesh.positions    = static_cast<float *>(positions.release());
     mesh.indices      = static_cast<uint32_t *>(indices.release());
+}
+
+// Copies of a model have the same IDs and share the meshes.
+
+sc_status sc_project_snapshot_take(sc_project *project, sc_snapshot **snapshot, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, project, snapshot);
+        *snapshot = new sc_snapshot{project->model, project->files, project->engine.removed_filaments.size()};
+    });
+}
+
+sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *snapshot, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, project, snapshot);
+        const sc_engine &engine = project->engine;
+        Model            model  = snapshot->model;
+        auto             files  = snapshot->files;
+        for (ModelObject *object : model.objects) {
+            for (size_t i = snapshot->removed_filaments; i < engine.removed_filaments.size(); ++i)
+                core::forget_filament(*object, engine.removed_filaments[i]);
+            core::fit_filaments(*object, engine.presets.filament_presets.size());
+        }
+        project->model = std::move(model); // cannot fail halfway
+        project->files = std::move(files);
+    });
+}
+
+void sc_snapshot_destroy(sc_snapshot *snapshot)
+{
+    delete snapshot;
 }
 
 sc_status sc_project_object_mesh(sc_project *project, uint64_t object_id, sc_mesh *mesh, sc_error *error)

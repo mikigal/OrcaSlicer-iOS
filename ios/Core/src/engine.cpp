@@ -523,8 +523,9 @@ sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error)
         const size_t needed      = one_for_all ? 1 : std::max(presets.get_printer_extruder_count(), 1);
         if (count <= needed)
             throw Error(SC_INVALID_ARGUMENT, "This printer needs all its filament slots.");
-        core::forget_filament(*engine, slot);
-        ++engine->filament_removals;
+        const RemovedFilament removed{slot, count - 1};
+        core::forget_filament(*engine, removed);
+        engine->removed_filaments.push_back(removed);
         presets.update_num_filaments((unsigned int) slot);
         presets.filaments.select_preset_by_name(presets.filament_presets.front(), true); // as in select_filament()
         presets.update_compatible(PresetSelectCompatibleType::Never);

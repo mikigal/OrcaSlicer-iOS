@@ -326,6 +326,14 @@ public struct FilePlate: Decodable, Sendable, Equatable, Identifiable {
     public var id: Int { number }
 }
 
+/// `sc_project_split_to_objects`
+public struct SplitResult: Decodable, Sendable, Equatable {
+    /// The new objects. Empty when the object is in one piece; nothing has changed then.
+    public let objects: [ObjectID]
+    /// Those of them that would float. They are down on the plate now, and can overlap others: `arrange` finds free places.
+    public let dropped: [ObjectID]
+}
+
 /// `sc_project_objects_json`
 public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
     public let id: ObjectID

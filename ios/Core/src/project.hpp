@@ -5,6 +5,7 @@
 #include <libslic3r/Model.hpp>
 
 #include <map>
+#include <memory>
 
 namespace core {
 
@@ -18,6 +19,8 @@ struct FileObject
 
 } // namespace core
 
+using FileObjects = std::map<uint64_t, std::shared_ptr<const core::FileObject>>; // by ID of the object
+
 struct sc_project
 {
     explicit sc_project(sc_engine &engine);
@@ -25,13 +28,21 @@ struct sc_project
     sc_project(const sc_project &)            = delete;
     sc_project &operator=(const sc_project &) = delete;
 
-    sc_engine                           &engine;
-    Slic3r::Model                        model;
-    std::map<uint64_t, core::FileObject> files; // by ID of the object
+    sc_engine    &engine;
+    Slic3r::Model model;
+    FileObjects   files;
+};
+
+struct sc_snapshot
+{
+    const Slic3r::Model model; // shares the meshes, which nobody changes
+    const FileObjects   files;
+    const size_t        removed_filaments; // how many the engine had removed by then
 };
 
 namespace core {
 
+Slic3r::ModelObject &find_object(const Slic3r::Model &model, uint64_t id);
 Slic3r::ModelObject &find_object(sc_project &project, uint64_t id);
 Slic3r::ModelVolume &find_part(const Slic3r::ModelObject &object, uint64_t id);
 
@@ -45,5 +56,9 @@ bool has_usable_coordinates(const Slic3r::Model &model);
 void turn_object(Slic3r::ModelObject &object, const Slic3r::Matrix3d &rotation);
 
 void write_mesh(const indexed_triangle_set &its, sc_mesh &mesh);
+
+// Puts down an object that floats, and lifts one that is below the plate. One that is sunk into the plate stays. Returns
+// whether it floated.
+bool put_on_plate(Slic3r::ModelObject &object);
 
 } // namespace core
