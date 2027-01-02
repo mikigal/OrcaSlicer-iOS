@@ -102,7 +102,7 @@ ios/scripts/app/run.sh --screenshot out.png       # build, install, launch, save
 ios/scripts/app/test.sh --quick                   # unit tests; run before every push
 ios/scripts/app/test.sh                           # unit and UI tests
 ios/scripts/app/screenshots.sh                    # UI tests on all three simulators, screenshots in ios/build/Screenshots; about 90 minutes
-ios/scripts/app/test-printer.sh                   # the app's client for Bambu Lab's printers against a pretended printer on this Mac
+ios/scripts/app/test-printer.sh                   # the app's clients against a pretended Bambu Lab printer, OctoPrint and Moonraker on this Mac
 ios/scripts/app/sim.sh open                       # show the project simulator in Simulator.app
 ios/scripts/app/benchmark-device.sh               # preview speed and memory on a real iPhone; needs its owner's approval, see the script
 ios/scripts/app/extract_settings.py --check       # which settings are on which page, and which are missing; run after an upgrade
