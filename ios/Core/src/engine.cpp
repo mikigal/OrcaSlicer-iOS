@@ -7,10 +7,12 @@
 
 #include <libslic3r_version.h>
 #include <libslic3r/Model.hpp>
+#include <libslic3r/Thread.hpp>
 #include <libslic3r/Utils.hpp>
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/nowide/fstream.hpp>
+#include <tbb/task_arena.h>
 
 #include <algorithm>
 #include <memory>
@@ -383,6 +385,11 @@ sc_status sc_engine_create(const sc_engine_options *options, sc_engine **engine,
             set_local_dir((fs::path(options->resources_dir) / "i18n").string());
             set_data_dir(options->data_dir);
             set_temporary_dir(options->temp_dir);
+
+            // The first slice would wait here until all threads of the pool have come, to give them names. Now and then one
+            // does not come, and the slice never ends. In an arena for one thread there is nobody to wait for, and the engine
+            // does this only once. It also sets the locale "C", which is the one an app has anyway.
+            tbb::task_arena(1).execute([] { name_tbb_thread_pool_threads_set_locale(); });
 
             auto created           = std::make_unique<sc_engine>();
             created->resources_dir = options->resources_dir;

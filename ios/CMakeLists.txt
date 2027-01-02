@@ -89,6 +89,24 @@ target_sources(libslic3r PRIVATE
     ${REPO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp # used by FlushVolCalc.cpp
 )
 
+# Upstream never sets the pointer to the layer that this class knows the walls of. When the address of an earlier layer
+# is left in that memory, the first layer with the same address counts as known, without any walls, and gets retractions
+# it does not need: the same slice gives different G-code now and then. No walls means that the layer is not known yet.
+set(_retract GCode/RetractWhenCrossingPerimeters.cpp)
+set(_retract_dir ${REPO_DIR}/src/libslic3r/GCode)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${REPO_DIR}/src/libslic3r/${_retract})
+file(READ ${REPO_DIR}/src/libslic3r/${_retract} _source)
+string(REPLACE "if (m_layer != &layer) {" "if (m_layer != &layer || m_internal_islands.empty()) {" _fixed "${_source}")
+get_target_property(_sources libslic3r SOURCES)
+if (_fixed STREQUAL _source OR NOT _retract IN_LIST _sources)
+    message(FATAL_ERROR "${_retract} has changed. Look whether it still needs the correction in ios/CMakeLists.txt.")
+endif ()
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimeters.cpp CONTENT "${_fixed}" @ONLY)
+list(REMOVE_ITEM _sources ${_retract})
+set_property(TARGET libslic3r PROPERTY SOURCES ${_sources} ${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimeters.cpp)
+set_source_files_properties(${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimeters.cpp TARGET_DIRECTORY libslic3r
+    PROPERTIES INCLUDE_DIRECTORIES ${_retract_dir})
+
 # --- Our core --------------------------------------------------------------------------------------------------------
 
 add_subdirectory(Core)

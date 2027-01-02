@@ -13,11 +13,12 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - Height ranges and modifiers
-- Not run yet with contract versions 10 to 12: the UI tests on the small iPhone and the iPad. Passed: all 60 UI tests for the iPhone with the real core (8 more are only for the iPad), all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
+- Not run yet with contract versions 13 to 16: UI tests, `compare-simulator.sh` and `compare-app.sh`. Passed: all 155 core tests in four parts, all 199 unit tests in the simulator, and the Swift tests on the Mac with `MockEngine` (59) and with the real core (89). Earlier counts of core tests that ran in parts may have been too high: without `--order decl` each part has another order, and some tests are never run.
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
 
 ## Done
 
+- **Two faults of the engine that showed now and then**, corrected without changing upstream's files. A slice could wait forever at "Preparing" for a thread that never came (3 of 1,600 tries on the Mac); the engine now takes that step when it is created, with one thread. And the same slice could have some retractions more, because the engine compares a pointer that it never sets (`RetractWhenCrossingPerimeters`); `ios/CMakeLists.txt` compiles a corrected copy, and stops when upstream changes that line. The desktop app has both faults. Tests: `test_engine_faults.cpp`.
 - Base moved to OrcaSlicer v2.5.5
 - C0.1 42 static libraries for macOS, simulator and device: `ios/scripts/core/build-deps.sh`
 - C0.2 `libslic3r` builds for all three platforms without any upstream edit. Replacements are in `ios/compat`.
