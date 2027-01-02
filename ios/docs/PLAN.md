@@ -76,7 +76,7 @@ src/libslic3r  OrcaSlicer's engine, unchanged                    upstream
 
 - Metal for the plate and the preview. OpenGL ES has been deprecated since iOS 12, and the ES shaders in libvgcode read positions at low precision, which a real iPhone may turn into visible errors.
 - The preview uses libvgcode's data model where it can run without OpenGL. Spike A0.3 decides how much of it is usable.
-- Preview memory needs a budget: upstream's structures take 108 bytes per G-code move and 84 bytes per preview vertex, so 10 million moves need about 2 GB if both are kept. The core must hand over compact buffers and release the originals.
+- Preview memory needs a budget: upstream's structures take 96 bytes per G-code move and 84 bytes per preview vertex, so 10 million moves need about 2 GB if both are kept. The core must hand over compact buffers and release the originals.
 
 **Left out**
 
