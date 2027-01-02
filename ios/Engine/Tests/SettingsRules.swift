@@ -77,6 +77,21 @@ func checkSettingsRules(_ engine: any SlicerEngine) async throws {
         await #expect { try await engine.removeFilament(slot: slot) } throws: { ($0 as? EngineError)?.kind == .invalidArgument }
     }
 
+    // Any preset can be read as it is stored, selected or not, to compare it with another one.
+    #expect(try await engine.presetSettings(.process, name: original.preset) == original)
+    let changed = try await engine.settings(.filament, slot: 0), storedPETG = try await engine.presetSettings(.filament, name: petg)
+    #expect(storedPETG.preset == petg)
+    #expect(storedPETG.changed.isEmpty)
+    #expect(storedPETG.variants == changed.variants)
+    #expect(storedPETG.values == changed.values.merging(changed.changed) { $1 })
+    let storedPLA = try await engine.presetSettings(.filament, name: "Bambu PLA Basic @BBL X1C")
+    #expect(storedPLA.values["filament_type"] == .list(["PLA"]))
+    #expect(storedPLA.values.keys.sorted() == storedPETG.values.keys.sorted())
+    #expect(try await engine.settings(.filament, slot: 0) == changed)
+    for name in ["No such preset", "", original.preset] {
+        await #expect { try await engine.presetSettings(.filament, name: name) } throws: { ($0 as? EngineError)?.kind == .presetError }
+    }
+
     // Another preset starts without changes, and so does this one when it comes back.
     try await engine.selectPreset(.filament, slot: 0, name: "Bambu PLA Basic @BBL X1C")
     try await engine.selectPreset(.filament, slot: 0, name: petg)

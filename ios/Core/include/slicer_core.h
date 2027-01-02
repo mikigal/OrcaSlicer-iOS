@@ -157,6 +157,10 @@ sc_status sc_setting_definitions_json(sc_engine *engine, char **json, sc_error *
 // "extruder".
 sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, char **json, sc_error *error);
 
+// The same for any preset in sc_presets_json(), selected or not, to compare it with another one. It has the values as they
+// are stored: "changed" is always empty, also for a selected preset with changes.
+sc_status sc_preset_settings_json(sc_engine *engine, sc_preset_kind kind, const char *name, char **json, sc_error *error);
+
 // Changes one setting of a selected preset. `value` is JSON: a text, or an array of texts for a list.
 // The preset itself stays as it is, and the next slice uses the change. Filament slots with the same preset share it.
 // Changes are not remembered between launches, unless sc_preset_save() saves them.

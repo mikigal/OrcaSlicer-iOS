@@ -114,6 +114,11 @@ public actor LiveEngine: SlicerEngine {
         return try decode(PresetSettings.self, "sc_settings_json") { sc_settings_json(engine, kind.cValue, slot, $0, $1) }
     }
 
+    public func presetSettings(_ kind: PresetKind, name: String) throws(EngineError) -> PresetSettings {
+        let engine = try engine()
+        return try decode(PresetSettings.self, "sc_preset_settings_json") { sc_preset_settings_json(engine, kind.cValue, name, $0, $1) }
+    }
+
     public func settingRules(_ kind: PresetKind, slot: Int) throws(EngineError) -> [SettingRule] {
         let engine = try engine(), slot = try cSlot(slot)
         return try decode([SettingRule].self, "sc_setting_rules_json") { sc_setting_rules_json(engine, kind.cValue, slot, $0, $1) }

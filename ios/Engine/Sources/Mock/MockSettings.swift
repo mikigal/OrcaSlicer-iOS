@@ -125,6 +125,13 @@ struct MockSettings {
         changes[PresetID(kind: kind, name: name)] = nil
     }
 
+    /// The settings without the changes.
+    func stored(_ kind: PresetKind, _ name: String) throws(EngineError) -> PresetSettings {
+        var stored = self
+        try stored.reset(nil, kind, name)
+        return try stored.settings(kind, name)
+    }
+
     /// What a preset with its changes has different from `base` as it is stored. That can be the preset itself.
     func differences(_ kind: PresetKind, _ name: String, from base: String) throws(EngineError) -> [String: SettingValue] {
         let base = stored[PresetID(kind: kind, name: base)]?.values ?? [:]

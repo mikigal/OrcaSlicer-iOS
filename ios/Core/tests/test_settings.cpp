@@ -231,3 +231,68 @@ TEST_CASE("Each filament slot has its own changes", "[settings]")
     CHECK(sc_filament_remove(engine.handle, 1, engine.error.out()) == SC_INVALID_ARGUMENT);
     CHECK(sc_filament_remove(engine.handle, -1, engine.error.out()) == SC_INVALID_ARGUMENT);
 }
+
+static json preset_settings(Engine &engine, sc_preset_kind kind, const std::string &name)
+{
+    return engine.json([&](char **out, sc_error *e) { return sc_preset_settings_json(engine.handle, kind, name.c_str(), out, e); });
+}
+
+TEST_CASE("The settings of any preset can be read to compare it", "[settings]")
+{
+    Engine            engine;
+    const std::string fine = "0.12mm Fine @BBL X1C", a1 = "0.20mm Standard @BBL A1";
+    const json        standard = engine.settings(PROCESS);
+
+    // What it says of a preset is what selecting that preset gives, also for one that does not fit the printer.
+    const json stored = preset_settings(engine, PROCESS, fine), other = preset_settings(engine, PROCESS, a1);
+    CHECK(other["preset"] == a1);
+    CHECK(other["values"]["outer_wall_speed"] != standard["values"]["outer_wall_speed"]);
+    CHECK(engine.selection()["process"] == standard["preset"]);
+    REQUIRE(engine.select(PROCESS, fine.c_str()) == SC_OK);
+    CHECK(engine.settings(PROCESS) == stored);
+    CHECK(stored["values"]["layer_height"] == "0.12");
+    for (const sc_preset_kind kind : {PRINTER, FILAMENT, PROCESS}) {
+        const json selected = engine.settings(kind);
+        CHECK(preset_settings(engine, kind, selected["preset"]) == selected);
+    }
+
+    // Changes that are not saved stay out of it, and stay.
+    REQUIRE(engine.set(PROCESS, "layer_height", "0.1") == SC_OK);
+    REQUIRE(engine.set(FILAMENT, "filament_flow_ratio", json::array({"0.9", "0.9"})) == SC_OK);
+    CHECK(preset_settings(engine, PROCESS, fine) == stored);
+    CHECK(preset_settings(engine, FILAMENT, engine.settings(FILAMENT)["preset"])["changed"] == json::object());
+    CHECK(engine.settings(PROCESS)["values"]["layer_height"] == "0.1");
+    CHECK(engine.settings(PROCESS)["changed"] == json({{"layer_height", "0.12"}}));
+
+    // Saved ones are in it.
+    REQUIRE(sc_preset_save(engine.handle, PROCESS, 0, "Finest", false, engine.error.out()) == SC_OK);
+    REQUIRE(engine.select(PROCESS, "0.20mm Standard @BBL X1C") == SC_OK);
+    CHECK(preset_settings(engine, PROCESS, "Finest")["values"]["layer_height"] == "0.1");
+    CHECK(preset_settings(engine, PROCESS, fine) == stored);
+
+    // The printer's secrets are not among the values.
+    const json printer = preset_settings(engine, PRINTER, X1C);
+    for (const char *key : {"print_host", "printhost_apikey", "printhost_password", "printhost_user"})
+        CHECK_FALSE(printer["values"].contains(key));
+
+    // Every preset the app is shown can be read, and no other.
+    for (const sc_preset_kind kind : {PRINTER, FILAMENT, PROCESS})
+        for (const json &item : engine.json([&](char **out, sc_error *e) { return sc_presets_json(engine.handle, kind, out, e); }))
+            CHECK(preset_settings(engine, kind, item["name"])["values"].size() > 100);
+    const auto refuses = [&](sc_preset_kind kind, const char *name, sc_status status = SC_PRESET_ERROR) {
+        INFO((name == nullptr ? "null" : name));
+        char *out = nullptr;
+        CHECK(sc_preset_settings_json(engine.handle, kind, name, &out, engine.error.out()) == status);
+        CHECK(out == nullptr);
+    };
+    refuses(PROCESS, "No such preset");
+    CHECK(engine.error.message() == "There is no preset named \"No such preset\".");
+    refuses(PROCESS, "");
+    refuses(FILAMENT, fine.c_str());
+    refuses(PROCESS, "Default Setting"); // the engine's own, which the app is not shown
+    refuses(PRINTER, "Default Printer");
+    refuses(FILAMENT, "Default Filament");
+    refuses(sc_preset_kind(7), fine.c_str(), SC_INVALID_ARGUMENT);
+    refuses(PROCESS, nullptr, SC_INVALID_ARGUMENT);
+    CHECK(engine.settings(PROCESS) == standard);
+}

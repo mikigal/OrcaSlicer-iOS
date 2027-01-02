@@ -538,17 +538,22 @@ sc_status sc_setting_definitions_json(sc_engine *engine, char **out, sc_error *e
     });
 }
 
+static json stored_values(sc_preset_kind kind, const DynamicPrintConfig &stored)
+{
+    json values = json::object();
+    for (const std::string &key : setting_keys(kind))
+        if (const ConfigOption *option = stored.option(key))
+            values[key] = to_json(*option);
+    return values;
+}
+
 sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, char **out, sc_error *error)
 {
     return guard(error, SC_PRESET_ERROR, [&] {
         require(__func__, engine, out);
-        const std::set<std::string> &keys   = setting_keys(kind);
-        const std::string            name   = selected_name(*engine, kind, slot);
-        const DynamicPrintConfig    &stored = stored_preset(*engine, kind, name).config;
-        json                         values = json::object(), changed = json::object();
-        for (const std::string &key : keys)
-            if (const ConfigOption *option = stored.option(key))
-                values[key] = to_json(*option);
+        const std::string         name   = selected_name(*engine, kind, slot);
+        const DynamicPrintConfig &stored = stored_preset(*engine, kind, name).config;
+        json                      values = stored_values(kind, stored), changed = json::object();
         const auto &changes = engine->changes[kind];
         if (const auto found = changes.find(name); found != changes.end())
             for (const std::string &key : found->second.keys()) {
@@ -559,6 +564,20 @@ sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot,
                                 {"values", std::move(values)},
                                 {"changed", std::move(changed)},
                                 {"variants", core::variants_json(kind, stored)}});
+    });
+}
+
+sc_status sc_preset_settings_json(sc_engine *engine, sc_preset_kind kind, const char *name, char **out, sc_error *error)
+{
+    return guard(error, SC_PRESET_ERROR, [&] {
+        require(__func__, engine, name, out);
+        const Preset &preset = stored_preset(*engine, kind, name);
+        if (!core::is_usable(preset, kind)) // one that sc_presets_json() leaves out
+            throw Error(SC_PRESET_ERROR, std::string("There is no preset named \"") + name + "\".");
+        *out = core::to_c_json({{"preset", name},
+                                {"values", stored_values(kind, preset.config)},
+                                {"changed", json::object()},
+                                {"variants", core::variants_json(kind, preset.config)}});
     });
 }
 

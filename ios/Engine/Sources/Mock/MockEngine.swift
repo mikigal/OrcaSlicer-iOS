@@ -194,6 +194,13 @@ public actor MockEngine: SlicerEngine {
         try settings.settings(kind, selectedName(kind, slot))
     }
 
+    public func presetSettings(_ kind: PresetKind, name: String) throws(EngineError) -> PresetSettings {
+        guard offered(kind).contains(where: { $0.name == name }) else {
+            throw EngineError(.presetError, "There is no preset named \"\(name)\".")
+        }
+        return try settings.stored(kind, name)
+    }
+
     public func settingRules(_ kind: PresetKind, slot: Int) throws(EngineError) -> [SettingRule] {
         let rules = MockSettingRules.rules(for: kind, try settings(kind, slot: slot).values, definitions: settings.definitions)
         return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_setting_rules_json")

@@ -38,6 +38,9 @@ public protocol SlicerEngine: Actor {
     func settingDefinitions() throws(EngineError) -> [SettingDefinition]
     /// The settings of a selected preset. `slot` as in `selectPreset`.
     func settings(_ kind: PresetKind, slot: Int) throws(EngineError) -> PresetSettings
+    /// Those of any preset in `presets`, selected or not, to compare it with another one. They are as stored in the preset, so
+    /// `changed` is always empty.
+    func presetSettings(_ kind: PresetKind, name: String) throws(EngineError) -> PresetSettings
     /// Changes a setting for the next slices and leaves the preset as it is. Filament slots with the same preset share
     /// the change, and it is lost when the preset is no longer selected and when the app ends, unless `savePreset` saves it.
     /// A value the engine cannot use fails with `.validationError` and a message for the user; the old value stays.
