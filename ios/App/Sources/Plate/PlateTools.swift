@@ -12,7 +12,7 @@ struct PlateTools: View {
             if workspace.picksSide { question }
             if let points = workspace.measured { measuring(points) }
             if let tool = workspace.runningTool {
-                ProgressView(tool == .orient ? "Orienting" : "Arranging").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
+                ProgressView(tool == .orient ? "Orienting" : tool == .arrange ? "Arranging" : "Simplifying").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
         }
     }
@@ -59,6 +59,11 @@ struct PlateTools: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// For `SimplifyLimit.levels`, with upstream's names.
+    private static var levels: [String] {
+        [String(localized: "Extra High Detail"), String(localized: "High Detail"), String(localized: "Medium Detail"), String(localized: "Low Detail"), String(localized: "Extra Low Detail")]
+    }
+
     private var menu: some View {
         Menu {
             if let selected = workspace.selected, workspace.models.count > 1 {
@@ -78,6 +83,14 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Paint.menu)
                 Button("Settings of the Model", systemImage: "slider.horizontal.3") { Task { await workspace.openSettings(of: model.id) } }
                     .accessibilityIdentifier(AccessibilityID.ObjectSettings.open)
+                Menu("Simplify", systemImage: "triangle") {
+                    Section(model.object.painted.isEmpty ? "\(model.object.triangles) triangles" : "Its paint gets lost") {
+                        ForEach(Array(zip(SimplifyLimit.levels, Self.levels)), id: \.1) { limit, name in
+                            Button(name) { Task { await workspace.simplify(model.id, to: limit) } }
+                        }
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityID.Plate.simplify)
             }
             ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { workspace.measured = [] }

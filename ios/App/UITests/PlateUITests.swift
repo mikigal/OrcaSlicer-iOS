@@ -383,6 +383,31 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(app.staticTexts["40 × 30 × 4 mm"].waitForExistence(timeout: 3) || element(AccessibilityID.Placement.size("Z")).value as? String == "4")
     }
 
+    func testChoosingAPlateAndSimplifying() {
+        launch(screen: "plate", "-open", "mock-parts.3mf")
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        capture("plate-choice")
+        app.alerts.buttons["1: Box and lid"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.buttons["Use Settings"].firstMatch.waitForExistence(timeout: 10))
+        app.alerts.buttons["Use Settings"].firstMatch.tap()
+        assertModels(["Box", "Lid"])
+        sleep(2)
+        if app.alerts.buttons["OK"].exists { app.alerts.buttons["OK"].firstMatch.tap() }
+        capture("plate-of-a-project")
+
+        launch(screen: "plate", "-open", "cylinder-ascii.stl")
+        assertModels(["cylinder-ascii.stl"])
+        element(AccessibilityID.Plate.tools).tap()
+        capture("plate-tools-all")
+        app.buttons["Simplify"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Low Detail"].firstMatch.waitForExistence(timeout: 5))
+        capture("plate-simplify")
+        app.buttons["Extra Low Detail"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.buttons["OK"].firstMatch.waitForExistence(timeout: 20))
+        capture("plate-simplified")
+        app.alerts.buttons["OK"].firstMatch.tap()
+    }
+
     func testAProjectBringsItsSettings() {
         launch(screen: "plate", "-open", "mock-project.3mf")
         let alert = app.alerts.firstMatch
@@ -489,6 +514,21 @@ final class PlateUITests: AppUITestCase {
         element(AccessibilityID.Placement.done).tap()
         slice(timeout: 120)
         capture("paint-sliced")
+
+        // The paint is still there after undo and redo, and after iOS has ended the app.
+        tab("Plate").tap()
+        element(AccessibilityID.Plate.undo).tap()
+        element(AccessibilityID.Plate.redo).tap()
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.terminate()
+        launch(screen: "plate", realEngine: true, "-remembers", "yes")
+        XCTAssertTrue(element(isWide ? AccessibilityID.Models.model("Sphere.stl") : AccessibilityID.Plate.models).waitForExistence(timeout: 60))
+        openModels()
+        let model = element(AccessibilityID.Models.model("Sphere.stl"))
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        XCTAssertTrue(model.label.contains("painted"), model.label)
     }
 
     /// Orienting, arranging and duplicating with the real core when it is linked.

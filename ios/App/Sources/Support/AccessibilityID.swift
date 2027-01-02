@@ -30,6 +30,7 @@ nonisolated enum AccessibilityID {
         static let orient = "plate.tools.orient"
         static let arrange = "plate.tools.arrange"
         static let measure = "plate.tools.measure"
+        static let simplify = "plate.tools.simplify"
         static let shapes = "plate.shapes"
         static func shape(_ name: String) -> String { "plate.shapes.\(name)" }
         static let measured = "plate.measured"

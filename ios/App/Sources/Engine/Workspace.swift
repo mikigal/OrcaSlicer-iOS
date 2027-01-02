@@ -70,6 +70,8 @@ final class Workspace {
     fileprivate struct Source: Equatable {
         let file: URL
         let index: Int
+        /// Of a project with several plates; nil for everything in the file.
+        var plate: Int?
         /// What to take from the file besides the shape: it is our own 3MF of a model that was painted or changed.
         var content: FileContent = []
     }
@@ -89,7 +91,7 @@ final class Workspace {
     }
 
     /// A tool of the engine that changes how models stand.
-    enum PlateTool { case orient, arrange }
+    enum PlateTool { case orient, arrange, simplify }
 
     /// A 3MF project that was opened has presets and settings of its own.
     struct ProjectSettings: Identifiable {
@@ -97,6 +99,18 @@ final class Workspace {
         /// Our copy.
         let file: URL
         let saved: FileSettings
+        var name: String { file.lastPathComponent }
+        /// The models that came from it.
+        fileprivate let keys: [Int]
+        /// Nothing else was on the plate, so they can have the places they have in the file.
+        fileprivate let hasPlaces: Bool
+    }
+
+    /// A 3MF project with several plates. The app has one.
+    struct PlateChoice: Identifiable {
+        let id = UUID()
+        let file: URL
+        let plates: [FilePlate]
         var name: String { file.lastPathComponent }
     }
 
@@ -138,6 +152,8 @@ final class Workspace {
     var failure: String?
     /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
     private(set) var offeredSettings: [ProjectSettings] = []
+    /// Projects that are not open yet, because a person has to choose one of their plates.
+    private(set) var offeredPlates: [PlateChoice] = []
     /// The screen shows them one after another.
     private(set) var notices: [Notice] = []
     var notice: Notice? { notices.first }
@@ -499,19 +515,45 @@ final class Workspace {
                 throw EngineError(.fileError, String(localized: "\(url.lastPathComponent) cannot be read."))
             }
         }.value
-        let known = Set(models.map(\.id))
         files.insert(file)
+        let plates = (try? await engine.filePlates(file)) ?? []
+        if plates.count > 1 {
+            offeredPlates.append(PlateChoice(file: file, plates: plates))
+        } else {
+            try await add(file, plate: nil)
+        }
+    }
+
+    /// Opens one plate of a project, or everything in it. nil for `choice` opens nothing.
+    func open(_ project: PlateChoice, plate choice: Int??) async {
+        guard offeredPlates.contains(where: { $0.id == project.id }) else { return }
+        offeredPlates.removeAll { $0.id == project.id }
+        guard let plate = choice else { return forgetUnused() }
+        openings += 1
+        defer { openings -= 1 }
+        await perform { [self] in
+            let before = items
+            try await add(project.file, plate: plate)
+            history.record(before)
+        }
+    }
+
+    /// - Parameter file: our copy.
+    private func add(_ file: URL, plate: Int?) async throws {
+        let known = Set(models.map(\.id)), folder = file.deletingLastPathComponent()
         do {
-            try await engine.addFile(file, to: project)
+            try await engine.addFile(file, plate: plate, to: project)
             revision += 1
+            var added: [Int] = []
             for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
                 keys[object.id] = nextKey
-                sources[nextKey] = Source(file: file, index: index)
+                sources[nextKey] = Source(file: file, index: index, plate: plate)
+                added.append(nextKey)
                 nextKey += 1
             }
             try await reloadModels()
             try await spread(models.filter { !known.contains($0.id) })
-            await offerSettings(of: file)
+            await offerSettings(of: file, added, hasPlaces: known.isEmpty)
         } catch {
             // Nothing may stay in the engine that is not on the screen: it would be sliced too.
             for object in (try? await engine.objects(in: project)) ?? [] where !known.contains(object.id) {
@@ -524,13 +566,16 @@ final class Workspace {
     }
 
     /// The settings of a project replace everything a person has chosen, so they are only offered.
-    private func offerSettings(of file: URL) async {
+    private func offerSettings(of file: URL, _ keys: [Int], hasPlaces: Bool) async {
         do {
-            guard let saved = try await engine.fileSettings(file) else { return }
+            guard let saved = try await engine.fileSettings(file) else {
+                // Paint belongs to the model, and needs no settings.
+                return try await takeOver(.painting, keys)
+            }
             if saved.vendor == nil {
                 tell(Notice(title: Self.projectTitle, text: String(localized: "The settings of “\(file.lastPathComponent)” are for the printer “\(saved.printer)”, which this app does not know. Only its models were opened.")))
             } else {
-                offeredSettings.append(ProjectSettings(file: file, saved: saved))
+                offeredSettings.append(ProjectSettings(file: file, saved: saved, keys: keys, hasPlaces: hasPlaces))
             }
         } catch {
             report(error)
@@ -547,7 +592,25 @@ final class Workspace {
         await changeSelection { [self] in
             let applied = try await engine.applyFileSettings(offer.file)
             if let text = text(about: applied) { tell(Notice(title: Self.projectTitle, text: text)) }
+            // First to the plate of the project, and then to the places there.
+            let middle = plateBox.center
+            plate = try await engine.plate()
+            try await moveModels(by: plateBox.center - middle)
+            try await takeOver(offer.hasPlaces ? [.settings, .painting, .places] : [.settings, .painting], offer.keys)
         }
+    }
+
+    /// Gives models what their file says about them besides the shape.
+    private func takeOver(_ content: FileContent, _ wanted: [Int]) async throws {
+        var warnings: [String] = []
+        for object in try await engine.objects(in: project) {
+            guard let key = keys[object.id], wanted.contains(key), !object.fileContent.intersection(content).isEmpty else { continue }
+            warnings += try await engine.takeOver(object.fileContent.intersection(content), for: object.id, in: project).map(\.text.translated)
+            sources[key]?.content = content
+            revision += 1
+        }
+        if !warnings.isEmpty { tell(Notice(title: Self.projectTitle, text: Array(NSOrderedSet(array: warnings)).compactMap { $0 as? String }.joined(separator: "\n\n"))) }
+        try await reloadModels()
     }
 
     private static var projectTitle: String { String(localized: "Settings of the Project") }
@@ -646,7 +709,7 @@ final class Workspace {
         plate.models = models.compactMap { model in
             sources[model.key].map {
                 let file = $0.file.deletingLastPathComponent().lastPathComponent + "/" + $0.file.lastPathComponent
-                return .init(file: file, index: $0.index, placement: model.object.placement, content: $0.content)
+                return .init(file: file, index: $0.index, placement: model.object.placement, content: $0.content, plate: $0.plate)
             }
         }
         plate.settings = changedSettings
@@ -690,14 +753,14 @@ final class Workspace {
             plate = try await engine.plate()
             var left: [Int: PlateStore.Model] = [:]
             for model in saved.models {
-                sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index, content: FileContent(rawValue: model.content ?? 0))
+                sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index, plate: model.plate, content: FileContent(rawValue: model.content ?? 0))
                 left[nextKey] = model
                 nextKey += 1
             }
             var placements: [Int: ObjectPlacement] = left.mapValues(\.placement)
             while let first = left.min(by: { $0.key < $1.key }) {
                 // Copies of one object need the file once for each.
-                let same = left.filter { $0.value.file == first.value.file }
+                let same = left.filter { $0.value.file == first.value.file && $0.value.plate == first.value.plate }
                 let round = Dictionary(grouping: same, by: \.value.index).compactMap { $0.value.map(\.key).min() }
                 for key in round { left[key] = nil }
                 do { try await load(plateStore.url(of: first.value), sources.filter { round.contains($0.key) }) } catch { for key in round { placements[key] = nil } }
@@ -733,6 +796,30 @@ final class Workspace {
         } else {
             let area = plateBox
             focus = .init(min: SIMD3(Float(area.min.x), Float(area.min.y), 0), max: SIMD3(Float(area.max.x), Float(area.max.y), 0))
+        }
+    }
+
+    // MARK: Simplifying
+
+    /// Fewer triangles for a model that looks nearly the same. What is painted on it gets lost.
+    func simplify(_ id: ObjectID, to limit: SimplifyLimit) async {
+        guard !isBusy, let old = models.first(where: { $0.id == id }) else { return }
+        runningTool = .simplify
+        defer { runningTool = nil }
+        await perform { [self] in
+            let before = items, triangles = try await engine.simplify(id, in: project, to: limit)
+            guard triangles < old.object.triangles else {
+                return tell(Notice(title: String(localized: "Nothing to Simplify"), text: String(localized: "“\(old.object.name)” has \(old.object.triangles) triangles and needs them for this level.")))
+            }
+            revision += 1
+            // Its mesh is another one.
+            let wasSelected = selected == id
+            models.removeAll { $0.id == id }
+            try await reloadModels()
+            if wasSelected { selected = id }
+            try await keep(id)
+            history.record(before)
+            tell(Notice(title: String(localized: "Simplified"), text: String(localized: "“\(old.object.name)” has \(triangles) triangles now, before \(old.object.triangles).")))
         }
     }
 
@@ -881,17 +968,18 @@ final class Workspace {
 
     /// Loads removed models again from our copies. A file brings all its objects, so the ones not wanted go again.
     private func bringBack(_ missing: [Item]) async throws {
-        for (file, items) in Dictionary(grouping: missing, by: \.source.file) {
+        for items in Dictionary(grouping: missing, by: { [$0.source.file.path, "\($0.source.plate ?? 0)"] }).values {
+            let file = items[0].source.file
             // No step brings back two copies of the same object.
             for item in items { sources[item.key] = item.source }
             try await load(file, Dictionary(uniqueKeysWithValues: items.map { ($0.key, $0.source) }))
         }
     }
 
-    /// Adds a file and keeps only the objects that are wanted, by their keys.
+    /// Adds a file and keeps only the objects that are wanted, by their keys. All have to be from the same plate of the file.
     private func load(_ file: URL, _ wanted: [Int: Source]) async throws {
         let known = Set(try await engine.objects(in: project).map(\.id))
-        try await engine.addFile(file, to: project)
+        try await engine.addFile(file, plate: wanted.first?.value.plate, to: project)
         for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
             if let (key, source) = wanted.first(where: { $0.value.index == index }) {
                 keys[object.id] = key
@@ -907,7 +995,7 @@ final class Workspace {
         let items = history.states.joined(), used = Set(models.map(\.key)).union(items.map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
-        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file))
+        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(offeredPlates.map(\.file))
         for file in files.subtracting(needed) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         files = needed
     }
@@ -970,6 +1058,7 @@ final class Workspace {
             switch tool {
             case .orient: try await engine.orient(ids, in: project)
             case .arrange: outside = try await engine.arrange(ids, in: project)
+            case .simplify: break // has its own way, see `simplify`
             }
             try await reloadModels()
             if items != before {

@@ -20,10 +20,18 @@ private struct WorkspaceNotices: ViewModifier {
     private var isBlocked: Bool { isCovered || !AppNavigation.shared.dialogs.isEmpty || workspace.failure != nil }
     private var isFree: Bool { isReady && !isBlocked && !workspace.isBusy }
     private var notice: Workspace.Notice? { isFree ? workspace.notice : nil }
-    private var offer: Workspace.ProjectSettings? { isFree && workspace.notice == nil ? workspace.offeredSettings.first : nil }
+    private var choice: Workspace.PlateChoice? { isFree && workspace.notice == nil ? workspace.offeredPlates.first : nil }
+    private var offer: Workspace.ProjectSettings? { isFree && workspace.notice == nil && choice == nil ? workspace.offeredSettings.first : nil }
 
     func body(content: Content) -> some View {
         content
+            .alert("Which Plate?", isPresented: .constant(choice != nil), presenting: choice) { choice in
+                ForEach(choice.plates) { plate in Button(plate.name.isEmpty ? String(localized: "Plate \(plate.number)") : "\(plate.number): \(plate.name)") { open(choice, .some(plate.number)) } }
+                Button("All Plates on One") { open(choice, .some(nil)) }
+                Button("Cancel", role: .cancel) { open(choice, nil) }
+            } message: { choice in
+                Text("“\(choice.name)” has \(choice.plates.count) plates.")
+            }
             .alert("Use the Settings of the Project?", isPresented: .constant(offer != nil), presenting: offer) { offer in
                 Button("Use Settings") {
                     // At once, or the closing alert would open again.
@@ -51,6 +59,11 @@ private struct WorkspaceNotices: ViewModifier {
             } message: {
                 Text(notice?.text ?? "")
             }
+    }
+
+    private func open(_ choice: Workspace.PlateChoice, _ plate: Int??) {
+        close()
+        Task { await workspace.open(choice, plate: plate) }
     }
 
     private func close() {

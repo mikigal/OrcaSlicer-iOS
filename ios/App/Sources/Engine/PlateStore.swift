@@ -20,8 +20,11 @@ struct PlateStore {
         var scale: SIMD3<Double>
         /// A raw value of FileContent: what else comes from the file. Missing in the first versions.
         var content: UInt32?
+        /// Of a project with several plates.
+        var plate: Int?
 
-        init(file: String, index: Int, placement: ObjectPlacement, content: FileContent = []) {
+        init(file: String, index: Int, placement: ObjectPlacement, content: FileContent = [], plate: Int? = nil) {
+            self.plate = plate
             self.content = content.rawValue
             self.file = file
             self.index = index

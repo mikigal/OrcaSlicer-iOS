@@ -121,6 +121,52 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: What a project says about its models
+
+    @Test func aProjectKeepsItsPlacesPaintAndSettings() async throws {
+        let suite = "test-\(UUID().uuidString)", store = plateStore(), selection = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite); store.clear() }
+        let w = try await launch(store, selection)
+        await w.open([try model("mock-parts.3mf")])
+        #expect(w.models.isEmpty && w.failure == nil, "a person chooses the plate first")
+        let choice = try #require(w.offeredPlates.first)
+        #expect(choice.plates.map(\.name) == ["Box and lid", "Second lid"])
+        await w.open(choice, plate: .some(1))
+        #expect(w.models.map(\.object.name) == ["Box", "Lid"] && w.offeredPlates.isEmpty && w.failure == nil)
+        #expect(w.models.allSatisfy { $0.object.painted.isEmpty && $0.object.changed.isEmpty }, "only the shapes until somebody wants more")
+        await w.useSettings(of: try #require(w.offeredSettings.first))
+        let box = w.models[0].object
+        #expect(w.selection.filaments.count == 3 && !box.painted.isEmpty && w.failure == nil)
+        let all = state(w), filaments = w.models.map(\.object.filament), changed = w.models.map(\.object.changed)
+
+        // Undo, and the next launch.
+        await w.remove(w.models[0].id)
+        await w.undo()
+        #expect(state(w) == all && w.models[0].object.painted == box.painted && w.models.map(\.object.filament) == filaments)
+        w.savePlate()
+        let next = try await launch(store, selection)
+        #expect(state(next) == all && next.models.map(\.object.changed) == changed && next.models[0].object.painted == box.painted)
+
+        // Nothing is opened, and its file does not stay.
+        await w.open([try model("mock-parts.3mf")])
+        await w.open(try #require(w.offeredPlates.first), plate: nil)
+        #expect(w.models.count == 2 && w.offeredPlates.isEmpty)
+    }
+
+    @Test func aSimplifiedModelCanComeBack() async throws {
+        let w = try await workspace()
+        await w.add(.sphere)
+        let before = try #require(w.models.first).object.triangles
+        w.selected = w.models[0].id
+        await w.simplify(w.models[0].id, to: SimplifyLimit(keep: 0.25))
+        let after = try #require(w.models.first).object.triangles
+        #expect(after < before && w.notice != nil && w.selected == w.models[0].id && w.failure == nil)
+        await w.undo()
+        #expect(w.models.first?.object.triangles == before)
+        await w.redo()
+        #expect(w.models.first?.object.triangles == after)
+    }
+
     // MARK: Settings of one model
 
     @Test func aModelCanHaveSettingsAndAFilamentOfItsOwn() async throws {
@@ -230,9 +276,9 @@ struct WorkspaceTests {
 
     private func plateStore() -> PlateStore { PlateStore(folder: .temporaryDirectory.appending(path: "PlateStore-\(UUID().uuidString)")) }
 
-    private func launch(_ store: PlateStore) async throws -> Workspace {
+    private func launch(_ store: PlateStore, _ selection: SelectionStore? = nil) async throws -> Workspace {
         store.removeUnused()
-        let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: nil, plateStore: store)
+        let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: selection, plateStore: store, firstRun: false)
         await w.restorePlate()
         return w
     }

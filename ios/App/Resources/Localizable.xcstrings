@@ -4,6 +4,54 @@
     "" : {
       "shouldTranslate" : false
     },
+    "“%@” has %lld plates." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” has %2$lld plates."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liczba płyt w „%1$@”: %2$lld."
+          }
+        }
+      }
+    },
+    "“%@” has %lld triangles and needs them for this level." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” has %2$lld triangles and needs them for this level."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trójkąty w „%1$@”: %2$lld. Na tym poziomie wszystkie są potrzebne."
+          }
+        }
+      }
+    },
+    "“%@” has %lld triangles now, before %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” has %2$lld triangles now, before %3$lld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trójkąty w „%1$@”: teraz %2$lld, wcześniej %3$lld."
+          }
+        }
+      }
+    },
     "“%@” is not in this app. “%@” is selected instead, with the settings that differ." : {
       "localizations" : {
         "en" : {
@@ -320,6 +368,58 @@
         }
       }
     },
+    "%lld triangles" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld triangle"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld triangles"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trójkąt"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trójkąty"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trójkątów"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trójkąty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld: %@" : {
       "localizations" : {
         "en" : {
@@ -536,6 +636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Całość"
+          }
+        }
+      }
+    },
+    "All Plates on One" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystkie na jednej"
           }
         }
       }
@@ -1060,6 +1170,26 @@
         }
       }
     },
+    "Extra High Detail" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bardzo dużo szczegółów"
+          }
+        }
+      }
+    },
+    "Extra Low Detail" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bardzo mało szczegółów"
+          }
+        }
+      }
+    },
     "Extruder %lld" : {
       "localizations" : {
         "pl" : {
@@ -1314,6 +1444,16 @@
         }
       }
     },
+    "High Detail" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dużo szczegółów"
+          }
+        }
+      }
+    },
     "If it needs one" : {
       "localizations" : {
         "pl" : {
@@ -1427,6 +1567,16 @@
     "It uses Open CASCADE Technology." : {
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
+    },
+    "Its paint gets lost" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Malowanie zostanie usunięte"
+          }
+        }
+      }
     },
     "Jerk" : {
       "localizations" : {
@@ -1604,6 +1754,16 @@
         }
       }
     },
+    "Low Detail" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mało szczegółów"
+          }
+        }
+      }
+    },
     "Manufacturer" : {
       "localizations" : {
         "pl" : {
@@ -1630,6 +1790,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmierz"
+          }
+        }
+      }
+    },
+    "Medium Detail" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Średnio szczegółów"
           }
         }
       }
@@ -1859,6 +2029,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nic jeszcze nie pocięto"
+          }
+        }
+      }
+    },
+    "Nothing to Simplify" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie ma czego upraszczać"
           }
         }
       }
@@ -2149,6 +2329,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Płyta"
+          }
+        }
+      }
+    },
+    "Plate %lld" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płyta %lld"
           }
         }
       }
@@ -2577,12 +2767,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmianę w tym modelu"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2593,6 +2777,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Cofnij %lld zmian w tym modelu"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmianę w tym modelu"
                 }
               },
               "other" : {
@@ -3160,6 +3350,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Proste"
+          }
+        }
+      }
+    },
+    "Simplified" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uproszczono"
+          }
+        }
+      }
+    },
+    "Simplify" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uprość"
+          }
+        }
+      }
+    },
+    "Simplifying" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upraszczanie"
           }
         }
       }
@@ -3876,6 +4096,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmiany tutaj dotyczą tylko tego modelu. Cała reszta idzie za procesem."
+          }
+        }
+      }
+    },
+    "Which Plate?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Która płyta?"
           }
         }
       }
