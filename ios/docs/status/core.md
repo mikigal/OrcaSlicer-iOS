@@ -14,7 +14,7 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - Painting supports and seams
-- Not run yet with contract versions 10 to 12: all UI tests on the three simulators. Passed: all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
+- Not run yet with contract versions 10 to 12: the UI tests on the small iPhone and the iPad. Passed: all 60 UI tests for the iPhone with the real core (8 more are only for the iPad), all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 
 ## Done
