@@ -2655,12 +2655,12 @@
         }
       }
     },
-    "The app was ended while it opened the plate of the last time, so it did not try again." : {
+    "The app was ended twice while it opened the plate of the last time, so it did not try again." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aplikacja została zamknięta podczas otwierania ostatniej płyty, więc nie otwiera jej ponownie."
+            "value" : "Aplikacja została dwa razy zamknięta podczas otwierania ostatniej płyty, więc nie otwiera jej ponownie."
           }
         }
       }

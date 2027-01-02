@@ -137,8 +137,15 @@ public actor MockEngine: SlicerEngine {
     }
 
     public func plate() throws(EngineError) -> BuildPlate {
-        guard let plate = plates[selected.printer] else {
+        guard var plate = plates[selected.printer] else {
             throw EngineError(.internalError, "The selected printer has no plate.")
+        }
+        let printer = try settings.settings(.printer, selected.printer)
+        if printer.changed["printable_area"] != nil {
+            plate.shape = (printer.values["printable_area"]?.texts ?? []).compactMap { text in
+                let numbers = text.split(separator: "x").compactMap { Double($0) }
+                return numbers.count == 2 ? PlatePoint(x: numbers[0], y: numbers[1]) : nil
+            }
         }
         return plate
     }

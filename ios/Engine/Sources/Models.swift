@@ -128,7 +128,7 @@ public struct PlateType: Decodable, Sendable, Equatable, Identifiable {
 
 /// `sc_plate_json`, in plate coordinates.
 public struct BuildPlate: Decodable, Sendable, Equatable {
-    public let shape: [PlatePoint]
+    public internal(set) var shape: [PlatePoint]
     public let exclude: [PlatePoint]
     public let height: Double
     /// The ID of the plate type on the bed.

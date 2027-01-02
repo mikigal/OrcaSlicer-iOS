@@ -119,8 +119,11 @@ final class Workspace {
     var failure: String?
     /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
     private(set) var offeredSettings: [ProjectSettings] = []
-    /// The screen shows it once.
-    var notice: Notice?
+    /// The screen shows them one after another.
+    private(set) var notices: [Notice] = []
+    var notice: Notice? { notices.first }
+    func closeNotice() { if !notices.isEmpty { notices.removeFirst() } }
+    private func tell(_ notice: Notice) { if !notices.contains(notice) { notices.append(notice) } }
     /// The tool at work. Orienting a large model takes seconds.
     private(set) var runningTool: PlateTool?
     /// How many changes of the plate wait or run.
@@ -174,7 +177,8 @@ final class Workspace {
         plate = try await engine.plate()
         printers = store?.loadPrinters() ?? []
         try await reload()
-        rememberPrinter()
+        // The changes of a known one come back with the plate, see `restorePlate`.
+        if !printers.contains(where: { $0.id == selection.printer }) { rememberPrinter() }
         settings.changed = { [weak self] kind in
             guard let self else { return }
             revision += 1
@@ -290,6 +294,12 @@ final class Workspace {
         store?.savePrinters(printers)
     }
 
+    /// Leaves the presets as they are stored.
+    private func resetChanges() async throws {
+        for kind in [PresetKind.printer, .process] { try await engine.resetSetting(nil, in: kind, slot: 0) }
+        for slot in try await engine.selection().filaments.indices { try await engine.resetSetting(nil, in: .filament, slot: slot) }
+    }
+
     /// Selects a printer. One of `printers` gets back what was chosen for it.
     private func selectPrinter(_ name: String) async {
         // A change on its way belongs to the printer from before.
@@ -297,6 +307,8 @@ final class Workspace {
         await changeSelection { [self] in
             rememberPrinter()
             try await engine.selectPreset(.printer, slot: 0, name: name)
+            // Presets that fit both printers keep their changes in the engine, and those belong to the printer from before.
+            try await resetChanges()
             guard let setup = printers.first(where: { $0.id == name }) else { return }
             let saved = setup.selection
             // A preset can be gone after an update. The engine has then chosen one that fits.
@@ -306,6 +318,7 @@ final class Workspace {
                 try? await engine.removeFilament(slot: slot)
             }
             if let type = saved.plateType { try? await engine.selectPlateType(type) }
+            try await resetChanges()
             var lost: [String] = []
             for entry in setup.settings { lost += await restore(entry) }
             tellLost(lost)
@@ -438,7 +451,7 @@ final class Workspace {
         do {
             guard let saved = try await engine.fileSettings(file) else { return }
             if saved.vendor == nil {
-                notice = Notice(title: Self.projectTitle, text: String(localized: "The settings of “\(file.lastPathComponent)” are for the printer “\(saved.printer)”, which this app does not know. Only its models were opened."))
+                tell(Notice(title: Self.projectTitle, text: String(localized: "The settings of “\(file.lastPathComponent)” are for the printer “\(saved.printer)”, which this app does not know. Only its models were opened.")))
             } else {
                 offeredSettings.append(ProjectSettings(file: file, saved: saved))
             }
@@ -456,7 +469,7 @@ final class Workspace {
         await settings.finishChanges()
         await changeSelection { [self] in
             let applied = try await engine.applyFileSettings(offer.file)
-            notice = text(about: applied).map { Notice(title: Self.projectTitle, text: $0) }
+            if let text = text(about: applied) { tell(Notice(title: Self.projectTitle, text: text)) }
         }
     }
 
@@ -574,19 +587,21 @@ final class Workspace {
 
     private func tellLost(_ names: [String]) {
         guard !names.isEmpty else { return }
-        notice = Notice(title: String(localized: "Not Everything Came Back"), text: String(localized: "Missing since the last time: \(names.formatted(.list(type: .and)))."))
+        tell(Notice(title: String(localized: "Not Everything Came Back"), text: String(localized: "Missing since the last time: \(names.formatted(.list(type: .and))).")))
     }
 
-    /// Opens the plate of the last launch again. A plate that has ended the app before is not tried twice.
+    /// Opens the plate of the last launch again, with the changed settings. A plate that keeps ending the app is given up.
     func restorePlate() async {
         guard let plateStore else { return }
-        if plateStore.wasInterrupted {
-            notice = Notice(title: String(localized: "The Plate Is Empty"),
-                            text: String(localized: "The app was ended while it opened the plate of the last time, so it did not try again."))
+        var saved = plateStore.load() ?? PlateStore.Plate()
+        if plateStore.isGivenUp {
+            tell(Notice(title: String(localized: "The Plate Is Empty"),
+                        text: String(localized: "The app was ended twice while it opened the plate of the last time, so it did not try again.")))
             plateStore.clear()
-            return
         }
-        guard let saved = plateStore.load(), saved != PlateStore.Plate() else { return }
+        // The same settings are kept for the printer, in case the plate is gone.
+        if saved.settings.isEmpty { saved.settings = printers.first { $0.id == selection.printer }?.settings ?? [] }
+        guard saved != PlateStore.Plate() else { return }
         openings += 1
         defer { openings -= 1 }
         await perform { [self] in
@@ -594,6 +609,8 @@ final class Workspace {
             defer { plateStore.endOpening() }
             var lost: [String] = []
             for entry in saved.settings { lost += await restore(entry) }
+            // The models were saved on this plate, and its size can be one of the changes. So they have nothing to follow.
+            plate = try await engine.plate()
             var left: [Int: PlateStore.Model] = [:]
             for model in saved.models {
                 sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index)
@@ -718,18 +735,18 @@ final class Workspace {
     /// The engine puts new models in the middle, on top of the ones that are there. Moves them to free spots.
     private func spread(_ added: [Model]) async throws {
         let others = models.filter { m in !added.contains { $0.id == m.id } }
-        guard !others.isEmpty, let first = added.first?.footprint else { return }
-        if added.count == 1 {
+        guard !others.isEmpty, !added.isEmpty else { return }
+        // The objects of one file stay together when there is room for all of them.
+        let boxes = added.compactMap(\.footprint)
+        let group = boxes.dropFirst().reduce(boxes.first) { .init(min: simd_min($0!.min, $1.min), max: simd_max($0!.max, $1.max)) }
+        guard added.count > 1, let group, let spot = PlateLayout.freeSpot(size: group.max - group.min, occupied: others.compactMap(\.footprint), plate: plateBox) else {
             // The engine knows the outlines and what the printer needs around them.
-            let outside = try await engine.arrange([added[0].id], in: project)
+            let outside = try await engine.arrange(added.map(\.id), in: project)
             revision += 1
             try await reloadModels()
             tellOutside(outside)
             return
         }
-        // The objects of one file stay together.
-        let group = added.dropFirst().compactMap(\.footprint).reduce(first) { .init(min: simd_min($0.min, $1.min), max: simd_max($0.max, $1.max)) }
-        guard let spot = PlateLayout.freeSpot(size: group.max - group.min, occupied: others.compactMap(\.footprint), plate: plateBox) else { return }
         let shift = spot - group.center
         for model in added {
             var placement = model.object.placement
@@ -765,8 +782,8 @@ final class Workspace {
     private func tellOutside(_ ids: [ObjectID]) {
         let names = models.filter { ids.contains($0.id) }.map(\.object.name)
         guard !names.isEmpty else { return }
-        notice = Notice(title: String(localized: "No Room on the Plate"),
-                        text: String(localized: "Outside the plate and not printed: \(names.formatted(.list(type: .and)))."))
+        tell(Notice(title: String(localized: "No Room on the Plate"),
+                    text: String(localized: "Outside the plate and not printed: \(names.formatted(.list(type: .and))).")))
     }
 
     /// Another printer can have another plate. The models keep their places around its middle, also in the steps to undo.
@@ -954,7 +971,9 @@ final class Workspace {
     }
 
     private func report(_ error: any Error) {
-        failure = (error as? EngineError)?.message.translated ?? error.localizedDescription
+        let text = (error as? EngineError)?.message.translated ?? error.localizedDescription
+        // Several files can fail before somebody has read about the first one.
+        failure = failure.map { $0.contains(text) ? $0 : $0 + "\n\n" + text } ?? text
     }
 }
 

@@ -40,14 +40,14 @@ struct PlateStore {
     let folder: URL
     var modelsFolder: URL { folder.appending(path: "Models") }
     private var file: URL { folder.appending(path: "plate.json") }
-    /// Exists while a plate is opened again. When it is there at the next launch, that plate has ended the app.
+    /// Exists while a plate is opened again, and counts how often that did not come to an end.
     private var marker: URL { folder.appending(path: "opening") }
 
     static let standard = PlateStore(folder: .applicationSupportDirectory.appending(path: "Plate"))
 
-    /// nil when there is none, or when opening it has ended the app before.
+    /// nil when there is none, or when it is better not to try again.
     func load() -> Plate? {
-        guard !wasInterrupted, let data = try? Data(contentsOf: file) else { return nil }
+        guard !isGivenUp, let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(Plate.self, from: data)
     }
 
@@ -59,8 +59,10 @@ struct PlateStore {
         try JSONEncoder().encode(plate).write(to: file, options: .atomic)
     }
 
-    var wasInterrupted: Bool { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) }
-    func beginOpening() { try? Data().write(to: marker) }
+    private var interruptions: Int { (try? String(contentsOf: marker, encoding: .utf8)).flatMap { Int($0) } ?? 0 }
+    /// Opening this plate has ended the app twice. Once can be an impatient person, or iOS while the app was in the background.
+    var isGivenUp: Bool { interruptions >= 2 }
+    func beginOpening() { try? String(interruptions + 1).write(to: marker, atomically: true, encoding: .utf8) }
     func endOpening() { try? FileManager.default.removeItem(at: marker) }
 
     func url(of model: Model) -> URL { modelsFolder.appending(path: model.file) }

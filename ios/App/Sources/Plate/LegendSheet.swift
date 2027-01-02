@@ -24,6 +24,7 @@ struct LegendSheet: View {
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         // Half-height sheets are translucent, and a bright model below makes the text hard to read.
         .presentationBackground(Color(.systemGroupedBackground))
+        .blocksMenuBar()
     }
 }
 

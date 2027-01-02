@@ -12,8 +12,13 @@ extension View {
 private struct WorkspaceNotices: ViewModifier {
     let workspace: Workspace
     let isCovered: Bool
+    /// SwiftUI drops an alert that comes while something else is open or still closing, so it waits a moment after that.
+    @State private var isReady = false
+    /// Grows with every alert that closes.
+    @State private var closed = 0
 
-    private var isFree: Bool { !isCovered && !workspace.isBusy && workspace.failure == nil }
+    private var isBlocked: Bool { isCovered || !AppNavigation.shared.dialogs.isEmpty || workspace.failure != nil }
+    private var isFree: Bool { isReady && !isBlocked && !workspace.isBusy }
     private var notice: Workspace.Notice? { isFree ? workspace.notice : nil }
     private var offer: Workspace.ProjectSettings? { isFree && workspace.notice == nil ? workspace.offeredSettings.first : nil }
 
@@ -23,19 +28,34 @@ private struct WorkspaceNotices: ViewModifier {
                 Button("Use Settings") {
                     // At once, or the closing alert would open again.
                     workspace.declineSettings(of: offer)
+                    close()
                     Task { await workspace.useSettings(of: offer) }
                 }
                     .accessibilityIdentifier(AccessibilityID.Plate.useSettings)
-                Button("Only the Models", role: .cancel) { workspace.declineSettings(of: offer) }
+                Button("Only the Models", role: .cancel) {
+                    workspace.declineSettings(of: offer)
+                    close()
+                }
                     .accessibilityIdentifier(AccessibilityID.Plate.keepSettings)
             } message: { offer in
                 Text("“\(offer.name)” was saved for \(offer.saved.printer) with \(presets(of: offer)). This replaces your presets and all settings you changed.")
             }
-            .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { workspace.notice = nil } })) {
+            .task(id: [isBlocked ? 1 : 0, closed]) {
+                isReady = false
+                guard !isBlocked else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                isReady = !Task.isCancelled
+            }
+            .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0, notice != nil { workspace.closeNotice(); close() } })) {
                 Button("OK") {}
             } message: {
                 Text(notice?.text ?? "")
             }
+    }
+
+    private func close() {
+        isReady = false
+        closed += 1
     }
 
     private func presets(of offer: Workspace.ProjectSettings) -> String {

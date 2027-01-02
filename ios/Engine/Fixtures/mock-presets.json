@@ -19,7 +19,7 @@
     { "name": "Bambu PETG HF @BBL A1M", "vendor": "BBL", "compatible_printers": ["Bambu Lab A1 mini 0.4 nozzle"] },
     { "name": "Generic PLA @Prusa MK4", "vendor": "Prusa", "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
     { "name": "Generic PETG @Prusa MK4", "vendor": "Prusa", "compatible_printers": ["Prusa MK4 0.4 nozzle"] },
-    { "name": "Generic PLA @System", "vendor": "OrcaFilamentLibrary", "compatible_printers": ["Voron 2.4 350 0.4 nozzle"] }
+    { "name": "Generic PLA @System", "vendor": "OrcaFilamentLibrary", "compatible_printers": ["Voron 2.4 350 0.4 nozzle", "Prusa MK4 0.4 nozzle"] }
   ],
   "processes": [
     { "name": "0.20mm Standard @BBL X1C", "vendor": "BBL", "compatible_printers": ["Bambu Lab X1 Carbon 0.4 nozzle"] },

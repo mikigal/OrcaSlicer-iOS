@@ -152,11 +152,53 @@ struct WorkspaceTests {
         let first = try await launch(store)
         await first.open([try model("cube-20mm.stl")])
         first.savePlate()
+        // Once can be a person who did not want to wait.
+        store.beginOpening()
+        #expect(try await launch(store).models.count == 1)
+        store.beginOpening()
         store.beginOpening()
         let second = try await launch(store)
         #expect(second.models.isEmpty && second.notice != nil)
         let third = try await launch(store)
         #expect(third.models.isEmpty && third.notice == nil)
+    }
+
+    @Test func changedSettingsSurviveALostPlate() async throws {
+        let suite = "test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite)), store = plateStore()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite); store.clear() }
+        func launch() async throws -> Workspace {
+            store.removeUnused()
+            let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: SelectionStore(defaults: defaults), plateStore: store, firstRun: false)
+            await w.restorePlate()
+            return w
+        }
+        let first = try await launch()
+        await first.open([try model("cube-20mm.stl")])
+        await first.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        first.savePlate()
+        store.beginOpening()
+        store.beginOpening()
+        let second = try await launch()
+        #expect(second.models.isEmpty && second.settings.presets[.process]?.values["wall_loops"] == .text("7"))
+        #expect(second.printers.map(\.changeCount) == [1])
+    }
+
+    /// The size of the plate is a setting, which comes back after the presets.
+    @Test func modelsStayWhereTheyAreOnAPlateWithAnotherSize() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let first = try await launch(store)
+        let definition = try #require(first.settings.definitions["printable_area"])
+        await first.settings.replace(definition, in: .printer, with: ["0x0", "300x0", "300x300", "0x300"])
+        for _ in 0..<1000 where first.plate.bounds.max.x != 300 { try await Task.sleep(for: .milliseconds(5)) }
+        await first.open([try model("cube-20mm.stl")])
+        #expect(first.models.first?.object.placement.position.x == 150)
+        first.savePlate()
+        for _ in 0..<2 {
+            let next = try await launch(store)
+            #expect(next.plate.bounds.max.x == 300 && next.models.first?.object.placement.position.x == 150)
+            next.savePlate()
+        }
     }
 
     @Test func whatIsMissingIsNamed() async throws {
@@ -177,6 +219,28 @@ struct WorkspaceTests {
     }
 
     // MARK: My printers
+
+    /// The engine keeps the changes of a preset that fits the next printer too.
+    @Test func printersWithTheSameFilamentDoNotShareChanges() async throws {
+        let w = try await workspace(), voron = "Voron 2.4 350 0.4 nozzle", prusa = "Prusa MK4 0.4 nozzle", pla = "Generic PLA @System"
+        for vendor in ["Prusa", "Voron"] { await w.installVendor(vendor) }
+        await w.select(.printer, prusa)
+        await w.select(.filament, pla)
+        await w.select(.printer, voron)
+        #expect(w.selection.filaments == [pla])
+        await w.settings.change(.init(kind: .filament, key: "filament_cost", index: 0), to: "77")
+        #expect(w.settings.changeCount == 1)
+        await w.select(.printer, prusa)
+        #expect(w.selection.filaments == [pla] && w.settings.changeCount == 0)
+        #expect(w.printers.map(\.changeCount).reduce(0, +) == 1)
+        await w.select(.printer, voron)
+        #expect(w.settings.presets[.filament]?.values["filament_cost"]?.texts.first == "77")
+        // Also for a printer that is new here.
+        w.forgetPrinter(prusa)
+        await w.select(.printer, prusa)
+        #expect(w.settings.changeCount == 0)
+        #expect(w.failure == nil)
+    }
 
     @Test func everyPrinterKeepsWhatWasChosenForIt() async throws {
         let suite = "test-\(UUID().uuidString)", x1c = "Bambu Lab X1 Carbon 0.4 nozzle", mini = "Bambu Lab A1 mini 0.4 nozzle"
@@ -457,6 +521,11 @@ struct WorkspaceTests {
         await w.open([try model("plate-40x30x4mm.obj")])
         #expect(w.notice?.text.contains("plate-40x30x4mm.obj") == true)
         #expect(w.notice?.text.contains("cube") == false)
+        // Nobody has read the first one yet.
+        await w.open([try model("cylinder-ascii.stl")])
+        #expect(w.notices.count == 2)
+        w.closeNotice()
+        #expect(w.notice?.text.contains("cylinder-ascii.stl") == true)
     }
 
     /// Four turns by 90 degrees are no turn, so the sizes can be edited again.
