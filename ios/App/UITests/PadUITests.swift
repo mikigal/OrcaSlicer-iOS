@@ -72,7 +72,7 @@ final class PadUITests: AppUITestCase {
         XCTAssertTrue(element(AccessibilityID.Settings.page("process.quality")).waitForNonExistence(timeout: 5))
         element(AccessibilityID.Settings.link("process.quality")).tap()
         assertValue(field, "0.3")
-        XCTAssertTrue(element(AccessibilityID.Settings.resetAll("process")).waitForExistence(timeout: 5))
+        XCTAssertTrue(element(AccessibilityID.Settings.resetAll).waitForExistence(timeout: 5))
     }
 
     func testAnEditorClosesWithItsPage() {
@@ -87,7 +87,7 @@ final class PadUITests: AppUITestCase {
         assertVisible(AccessibilityID.Settings.page("process.quality"))
         XCTAssertFalse(editor.exists)
         // Nothing is lost.
-        XCTAssertTrue(element(AccessibilityID.Settings.resetAll("printer")).waitForExistence(timeout: 5))
+        XCTAssertTrue(element(AccessibilityID.Settings.resetAll).waitForExistence(timeout: 5))
     }
 
     func testSearchBesideTheList() {

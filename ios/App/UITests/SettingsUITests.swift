@@ -6,7 +6,7 @@ final class SettingsUITests: AppUITestCase {
         assertVisible(AccessibilityID.Settings.page(id))
     }
 
-    func testEditingASetting() {
+    func testEditingASetting() throws {
         launch(screen: "settings", "-settings-mode", "simple")
         element(AccessibilityID.Settings.link("process.quality")).tap()
         let field = element(AccessibilityID.Settings.control("layer_height"))
@@ -24,9 +24,21 @@ final class SettingsUITests: AppUITestCase {
         let name = element(AccessibilityID.Settings.name("layer_height"))
         assertValue(name, "Changed")
 
-        name.tap()
-        element(AccessibilityID.Settings.reset).tap()
+        // The page, the tab and the setting say that something is changed, and the arrow at the setting takes it back.
+        let revert = element(AccessibilityID.Settings.revert("layer_height"))
+        XCTAssertTrue(revert.exists)
+        capture("settings-revert")
+        try auditAccessibility(unclipped: [""])
+        closePage()
+        assertValue(element(AccessibilityID.Settings.link("process.quality")), "Changed")
+        XCTAssertNotEqual(element(AccessibilityID.Settings.link("process.strength")).value as? String, "Changed")
+        capture("settings-dots")
+        element(AccessibilityID.Settings.link("process.quality")).tap()
+        XCTAssertTrue(revert.waitForExistence(timeout: 5))
+        revert.tap()
         assertValue(field, "0.2")
+        XCTAssertTrue(revert.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element(AccessibilityID.SavePreset.openOnPage).exists)
     }
 
     /// The start G-code of one printer must never end up in another one.
@@ -78,10 +90,22 @@ final class SettingsUITests: AppUITestCase {
         tapKeyboardDone()
         assertValue(loops, "6")
         closePage()
-        element(AccessibilityID.SavePreset.open("process")).tap()
-        let name = element(AccessibilityID.SavePreset.name)
+        // Something in another preset too: one button saves everything.
+        launchFilamentChange()
+        element(AccessibilityID.SavePreset.open).tap()
+        let name = element(AccessibilityID.SavePreset.name("process"))
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         XCTAssertEqual(name.value as? String, "0.20mm Standard @BBL X1C - Copy")
+        XCTAssertTrue(element(AccessibilityID.SavePreset.change("wall_loops")).label.contains("2 → 6"), element(AccessibilityID.SavePreset.change("wall_loops")).label)
+        capture("preset-save-list")
+        // One of them goes back.
+        let filament = element(AccessibilityID.SavePreset.revert("filament_diameter"))
+        for _ in 0..<4 where !filament.isHittable { app.swipeUp() }
+        XCTAssertTrue(element(AccessibilityID.SavePreset.name("filament")).exists)
+        filament.tap()
+        XCTAssertTrue(filament.waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where !name.isHittable { app.swipeDown() }
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         name.typeText("?")
         assertVisible(AccessibilityID.SavePreset.problem)
         XCTAssertFalse(element(AccessibilityID.SavePreset.save).isEnabled)
@@ -92,7 +116,7 @@ final class SettingsUITests: AppUITestCase {
         // A field with one line scrolls when the text is large.
         try auditAccessibility(unclipped: [""])
         element(AccessibilityID.SavePreset.save).tap()
-        XCTAssertTrue(element(AccessibilityID.SavePreset.open("process")).waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(AccessibilityID.SavePreset.open).waitForNonExistence(timeout: 10))
 
         tab("Plate").tap()
         openPresets()
@@ -105,6 +129,19 @@ final class SettingsUITests: AppUITestCase {
         XCTAssertTrue(app.buttons["Delete Preset"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Delete Preset"].firstMatch.tap()
         XCTAssertTrue(own.waitForNonExistence(timeout: 5))
+    }
+
+    private func launchFilamentChange() {
+        let page = element(AccessibilityID.Settings.link("filament.filament"))
+        for _ in 0..<4 where !page.exists || !page.isHittable { element(AccessibilityID.Settings.list).swipeUp() }
+        page.tap()
+        let diameter = element(AccessibilityID.Settings.control("filament_diameter"))
+        for _ in 0..<8 where !diameter.exists || !diameter.isHittable { app.swipeUp() }
+        diameter.tap()
+        diameter.typeText("1.8")
+        tapKeyboardDone()
+        closePage()
+        for _ in 0..<4 where !element(AccessibilityID.SavePreset.open).isHittable { element(AccessibilityID.Settings.list).swipeDown() }
     }
 
     /// A file of the desktop app, with the real core when it is linked.
@@ -159,11 +196,11 @@ final class SettingsUITests: AppUITestCase {
         let precise = element(AccessibilityID.Settings.control("precise_outer_wall"))
         precise.switches.firstMatch.tap()
         closePage()
-        let reset = element(AccessibilityID.Settings.resetAll("process"))
+        let reset = element(AccessibilityID.Settings.resetAll)
         XCTAssertTrue(reset.waitForExistence(timeout: 5))
         capture("settings-changes")
         reset.tap()
-        app.buttons["Reset Process"].tap()
+        app.buttons["Reset Changes"].tap()
         XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
     }
 

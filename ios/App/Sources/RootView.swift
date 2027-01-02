@@ -10,6 +10,7 @@ enum AppTab: String, CaseIterable, Hashable {
 struct RootView: View {
     private let session = EngineSession.shared
     @State private var navigation = AppNavigation.shared
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -31,6 +32,7 @@ struct RootView: View {
             Tab("Settings", systemImage: "slider.horizontal.3", value: AppTab.settings) {
                 SettingsScreen(session: session)
             }
+            .badge(session.workspace?.settings.changeCount ?? 0 > 0 ? Text(verbatim: " ") : nil)
             .accessibilityIdentifier(AccessibilityID.Tab.settings)
         }
         .sheet(isPresented: .constant(session.workspace?.isFirstRun == true)) {
@@ -40,6 +42,8 @@ struct RootView: View {
             if let workspace = session.workspace { ImportPresetsSheet(workspace: workspace, file: file) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in session.workspace?.dropHiddenSlices() }
+        // Printers that were added on another device.
+        .onChange(of: phase) { if phase == .active { PrinterStore.shared?.sync() } }
         // "Open with" in Files and other apps.
         .onOpenURL { url in
             navigation.tab = .plate

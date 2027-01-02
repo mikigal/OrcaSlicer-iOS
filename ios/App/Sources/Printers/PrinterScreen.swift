@@ -14,6 +14,7 @@ struct PrinterScreen: View {
     /// Made once for each printer, because it holds a connection.
     @State private var camera: (any PrinterCamera)?
     @State private var isLarge = false
+    @State private var isAllowing = false
     @State private var isStopping = false
     @State private var isRemoving = false
     @State private var isEditing = false
@@ -29,11 +30,12 @@ struct PrinterScreen: View {
                     // How to stop a print comes before everything else.
                     status(printer, state)
                     picture
-                    temperatures(state)
+                    if state.controls.isEmpty { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state) }
                     if !state.trays.isEmpty { trays(state.trays) }
                 } else if !printer.abilities.contains(.status) {
                     Text("This printer can receive files. What it is doing is shown on its own page.")
                 }
+                if printer.link == .bambuLAN, !store.isSimulated { starting }
                 details(printer)
             }
             .navigationTitle(printer.name)
@@ -59,6 +61,18 @@ struct PrinterScreen: View {
                     dismiss()
                 }
             }
+        }
+    }
+
+    private var starting: some View {
+        Section {
+            Toggle("Start Prints from This App", isOn: Binding(get: { store.allowsPrints }, set: { if $0 { isAllowing = true } else { store.allowsPrints = false } }))
+                .accessibilityIdentifier(AccessibilityID.Printers.allowPrints)
+        } footer: {
+            Text("This is new and has hardly met real printers. Stay at the printer when you try it.").foregroundStyle(Color.subdued)
+        }
+        .confirmationDialog("Only for prints that you watch: check that the plate is empty, and be ready to stop the printer on its screen.", isPresented: $isAllowing, titleVisibility: .visible) {
+            Button("Allow") { store.allowsPrints = true }
         }
     }
 

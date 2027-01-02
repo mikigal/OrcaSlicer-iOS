@@ -41,9 +41,10 @@ enum MenuCommand: CaseIterable {
                 }
             }
         case .undo:
-            if navigation.isTyping { UIResponder.first?.undoManager?.undo() } else { Task { await workspace.undo() } }
+            // A number that was only just typed is a step too, and it may not be there yet.
+            if navigation.isTyping { UIResponder.first?.undoManager?.undo() } else { navigation.finishTyping { Task { await workspace.undo() } } }
         case .redo:
-            if navigation.isTyping { UIResponder.first?.undoManager?.redo() } else { Task { await workspace.redo() } }
+            if navigation.isTyping { UIResponder.first?.undoManager?.redo() } else { navigation.finishTyping { Task { await workspace.redo() } } }
         case .remove:
             if let id = workspace.selected { Task { await workspace.remove(id) } }
         case .slice:

@@ -223,6 +223,7 @@ private struct PreviewView: View {
                     .accessibilityIdentifier(AccessibilityID.Preview.filament)
             }
             .font(.subheadline)
+            if let store = PrinterStore.shared, !store.printers.isEmpty { PrinterBar(store: store, workspace: workspace) { isPrinting = true } }
         }
         // The 3D view gives way when the text grows.
         .fixedSize(horizontal: false, vertical: true)

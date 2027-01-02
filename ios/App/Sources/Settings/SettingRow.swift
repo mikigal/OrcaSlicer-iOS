@@ -74,11 +74,18 @@ private struct SettingName: View {
 
     var body: some View {
         let isChanged = model.isChanged(definition, in: kind)
+        HStack(spacing: 2) {
+            help(isChanged)
+            if isChanged {
+                RevertButton(title: title, identifier: AccessibilityID.Settings.revert(definition.key)) { await model.reset(definition, in: kind) }
+            }
+        }
+    }
+
+    private func help(_ isChanged: Bool) -> some View {
         Button { showsHelp = true } label: {
             HStack(spacing: 6) {
-                if isChanged {
-                    Circle().fill(.orange).frame(width: 8, height: 8).accessibilityHidden(true)
-                }
+                if isChanged { ChangedDot() }
                 Text(title).multilineTextAlignment(.leading).foregroundStyle(reason == nil ? Color.primary : Color.subdued)
             }
             .frame(minHeight: 44)

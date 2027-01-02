@@ -329,7 +329,9 @@ private struct OwnSettings<Middle: View>: View {
         if case .success(let layout) = SettingsLayout.bundled, let process = layout.presets.first(where: { $0.kind == .process }) {
             Section {
                 ForEach(process.pages.filter { !SettingsPageScreen.content($0, .process, settings, .develop).groups.isEmpty }) { page in
-                    NavigationLink(page.title.translated) { SettingsPageScreen(page: page, kind: .process, model: settings, mode: $mode) }
+                    NavigationLink { SettingsPageScreen(page: page, kind: .process, model: settings, mode: $mode) } label: {
+                        SettingsPageLabel(page: page, changed: Set(settings.presets[.process]?.changed.keys.map { $0 } ?? []))
+                    }
                         .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))
                 }
             }

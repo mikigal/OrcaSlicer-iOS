@@ -167,6 +167,14 @@ public struct PrinterState: Sendable, Equatable {
     public var bed: Temperature?
     public var chamber: Temperature?
     public var trays: [Tray] = []
+    /// The size and kind of the nozzle, for people, for example "0.4 mm, hardened steel".
+    public var nozzleKind: String?
+    /// 0 to 1, for each fan the printer tells about.
+    public var fans: [PrinterFan: Double] = [:]
+    public var isLightOn: Bool?
+    public var speed: PrintSpeed?
+    /// What can be set by hand now. Empty while nobody knows, and then the app shows no controls.
+    public var controls = PrinterControls()
 
     public init(_ activity: Activity) { self.activity = activity }
 
@@ -177,6 +185,60 @@ public struct PrinterState: Sendable, Equatable {
         case .connecting, .offline, .preparing, .printing, .paused: false
         }
     }
+}
+
+public enum PrinterFan: String, Sendable, CaseIterable {
+    /// On the toolhead, for the print itself.
+    case part
+    /// Beside the plate.
+    case auxiliary
+    /// Blows the air out of the chamber.
+    case chamber
+}
+
+/// How fast a print goes on, as the printers of Bambu Lab name it. The raw values are theirs.
+public enum PrintSpeed: Int, Sendable, CaseIterable {
+    case silent = 1, standard, sport, ludicrous
+}
+
+public enum PrinterAxis: Sendable, CaseIterable { case x, y, z }
+
+/// What a person can do with a printer by hand, and the limits. The client knows the model, so the app asks nobody else.
+public struct PrinterControls: Sendable, Equatable {
+    /// The highest temperature in degrees. nil when it cannot be set.
+    public var nozzle: Double?
+    public var bed: Double?
+    public var chamber: Double?
+    public var fans: Set<PrinterFan> = []
+    public var hasLight = false
+    /// Only while it prints.
+    public var hasSpeed = false
+    /// Moving and homing. False while it prints, because that would ruin the print.
+    public var canMove = false
+    /// Pushing and pulling filament. Also false while the nozzle is too cold for that.
+    public var canExtrude = false
+
+    public init() {}
+    public var isEmpty: Bool { self == PrinterControls() }
+}
+
+/// An order for the hands-on controls. Each is checked by the client once more: what `PrinterState.controls` does not allow fails with
+/// `.notAllowed`, and nothing is sent.
+public enum PrinterCommand: Sendable, Equatable {
+    /// Degrees; 0 turns the heater off.
+    case nozzleTemperature(Double)
+    case bedTemperature(Double)
+    case chamberTemperature(Double)
+    /// 0 to 1.
+    case fan(PrinterFan, Double)
+    case light(Bool)
+    case speed(PrintSpeed)
+    /// All axes.
+    case home
+    /// Millimetres from where it is now. Up is more Z: the distance between nozzle and plate grows.
+    case move(PrinterAxis, Double)
+    /// Millimetres of filament; less than 0 pulls it back.
+    case extrude(Double)
 }
 
 public struct PrinterError: Error, Sendable, Equatable {
@@ -231,6 +293,15 @@ public protocol PrinterConnection: Actor {
     func pause() async throws(PrinterError)
     func resume() async throws(PrinterError)
     func stop() async throws(PrinterError)
+    /// An order from the hands-on controls. Returns when the printer has taken it. The effect comes with `states()`.
+    func perform(_ command: PrinterCommand) async throws(PrinterError)
+}
+
+extension PrinterConnection {
+    /// For clients without these controls. Their states have no `controls`, so the app never asks.
+    public func perform(_ command: PrinterCommand) async throws(PrinterError) {
+        throw PrinterError(.notAllowed, "This app cannot control this printer by hand.")
+    }
 }
 
 /// Makes connections. The app has one.

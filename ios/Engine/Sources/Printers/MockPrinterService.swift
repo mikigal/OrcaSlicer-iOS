@@ -47,6 +47,11 @@ actor MockPrinter {
         state.nozzle = .init(current: 26, target: 0)
         state.bed = .init(current: 24, target: 0)
         if hasTrays {
+            state.chamber = .init(current: 27, target: 0)
+            state.nozzleKind = "0.4 mm, hardened steel"
+            state.fans = [.part: 0, .auxiliary: 0, .chamber: 0.3]
+            state.isLightOn = true
+            state.speed = .standard
             state.trays = [.init(id: 0, label: "A1", material: "PLA", color: "1E90FF"), .init(id: 1, label: "A2", material: "PLA", color: "FFFFFF"),
                            .init(id: 2, label: "A3", material: "PETG", color: "222222"), .init(id: 3, label: "A4", material: nil, color: nil)]
         }
@@ -54,6 +59,7 @@ actor MockPrinter {
 
     func listen() -> AsyncStream<PrinterState> {
         let id = UUID()
+        if state.isLightOn != nil { state.controls = controls }
         let (stream, continuation) = AsyncStream.makeStream(of: PrinterState.self, bufferingPolicy: .bufferingNewest(1))
         continuation.yield(state)
         listeners[id] = continuation
@@ -65,6 +71,7 @@ actor MockPrinter {
 
     private func change(_ change: (inout PrinterState) -> Void) {
         change(&state)
+        if state.isLightOn != nil { state.controls = controls }
         for listener in listeners.values { listener.yield(state) }
     }
 
@@ -91,6 +98,72 @@ actor MockPrinter {
                 change { $0.progress = Double(percent) / 100; $0.layer = percent; $0.remaining = Double(100 - percent) * 6 }
             }
             change { $0.activity = .finished; $0.nozzle = .init(current: 180, target: 0); $0.bed = .init(current: 50, target: 0); $0.remaining = 0 }
+        }
+    }
+
+    /// Where the toolhead is, for tests. nil before it was homed.
+    private(set) var position: SIMD3<Double>?
+    private var heating: Task<Void, Never>?
+
+    private var controls: PrinterControls {
+        var controls = PrinterControls()
+        controls.nozzle = 300
+        controls.bed = 110
+        controls.fans = Set(PrinterFan.allCases)
+        controls.hasLight = true
+        controls.hasSpeed = !state.isFree
+        controls.canMove = state.isFree
+        controls.canExtrude = state.isFree && (state.nozzle?.current ?? 0) >= 170
+        return controls
+    }
+
+    /// False when it is not possible now.
+    func perform(_ command: PrinterCommand) -> Bool {
+        let controls = controls
+        switch command {
+        case .nozzleTemperature(let degrees):
+            guard degrees >= 0, degrees <= controls.nozzle ?? 0 else { return false }
+            change { $0.nozzle = .init(current: $0.nozzle?.current ?? 0, target: degrees) }
+        case .bedTemperature(let degrees):
+            guard degrees >= 0, degrees <= controls.bed ?? 0 else { return false }
+            change { $0.bed = .init(current: $0.bed?.current ?? 0, target: degrees) }
+        case .chamberTemperature: return false
+        case .fan(let fan, let part):
+            guard controls.fans.contains(fan), (0...1).contains(part) else { return false }
+            change { $0.fans[fan] = part }
+        case .light(let isOn): change { $0.isLightOn = isOn }
+        case .speed(let speed):
+            guard controls.hasSpeed else { return false }
+            change { $0.speed = speed }
+        case .home:
+            guard controls.canMove else { return false }
+            position = .zero
+        case .move(let axis, let distance):
+            guard controls.canMove else { return false }
+            position = position ?? .zero
+            switch axis {
+            case .x: position!.x += distance
+            case .y: position!.y += distance
+            case .z: position!.z += distance
+            }
+        case .extrude: return controls.canExtrude
+        }
+        heat()
+        return true
+    }
+
+    private func heat() {
+        heating?.cancel()
+        heating = Task { [step] in
+            while !Task.isCancelled {
+                func next(_ t: PrinterState.Temperature?) -> PrinterState.Temperature? {
+                    t.map { .init(current: $0.current + max(-10, min(10, max($0.target, 25) - $0.current)), target: $0.target) }
+                }
+                let (nozzle, bed) = (next(state.nozzle), next(state.bed))
+                guard nozzle != state.nozzle || bed != state.bed else { return }
+                change { $0.nozzle = nozzle; $0.bed = bed }
+                try? await Task.sleep(for: step)
+            }
         }
     }
 
@@ -188,6 +261,11 @@ actor MockPrinterConnection: PrinterConnection {
     func pause() async throws(PrinterError) { try await control { await $0.pause() } }
     func resume() async throws(PrinterError) { try await control { await $0.resume() } }
     func stop() async throws(PrinterError) { try await control { await $0.stop() } }
+
+    func perform(_ command: PrinterCommand) async throws(PrinterError) {
+        try await check()
+        guard await machine().perform(command) else { throw PrinterError(.notAllowed, "The printer cannot do that now.") }
+    }
 
     private func control(_ action: (MockPrinter) async -> Bool) async throws(PrinterError) {
         try await check()

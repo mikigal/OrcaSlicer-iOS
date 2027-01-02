@@ -226,13 +226,14 @@ final class SettingsModel {
     }
 
     /// Goes back to the preset's value, for all settings of the preset when `definition` is nil.
-    func reset(_ definition: SettingDefinition?, in kind: PresetKind) async {
+    /// - Parameter slot: of a filament; nil is the one that is shown.
+    func reset(_ definition: SettingDefinition?, in kind: PresetKind, slot: Int? = nil) async {
         refusals = refusals.filter { $0.key.kind != kind || (definition != nil && $0.key.key != definition?.key) }
         await enqueue { [self] in
             if let object {
                 try? await engine.resetSetting(definition?.key, of: object.id, part: object.part, in: object.project)
             } else {
-                try? await engine.resetSetting(definition?.key, in: kind, slot: slot(kind))
+                try? await engine.resetSetting(definition?.key, in: kind, slot: slot ?? self.slot(kind))
             }
             try? await read(kind)
             await readRules()

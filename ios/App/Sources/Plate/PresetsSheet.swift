@@ -130,7 +130,9 @@ private struct PresetLink<Name: View>: View {
             }
             .sheet(isPresented: Binding(get: { savingBefore != nil }, set: { if !$0 { savingBefore = nil } })) {
                 let next = savingBefore
-                SavePresetSheet(workspace: workspace, kind: kind, slot: slot) { if let next { Task { await workspace.select(kind, slot: slot, next) } } }
+                SaveChangesSheet(workspace: workspace, only: (kind, slot), next: next) { decision in
+                    if let next { Task { await workspace.select(kind, slot: slot, next, transferring: decision == .transferred) } }
+                }
             }
         } else {
             NavigationLink { PresetPicker(workspace: workspace, kind: kind, slot: slot) } label: { name }
@@ -143,12 +145,11 @@ private struct PresetPicker: View {
     let workspace: Workspace
     let kind: PresetKind
     let slot: Int
-    /// Opens the form elsewhere. nil opens it on the next screen.
+    /// Asks elsewhere what becomes of changed settings. nil asks here.
     var saveFirst: ((String) -> Void)?
     @State private var search = ""
-    @State private var confirming: String?
     @State private var deleting: Preset?
-    /// Where to go after the changes are saved.
+    /// The preset that waits for a decision about the changed settings.
     @State private var savingBefore: String?
     /// With the selected one.
     @State private var comparing: String?
@@ -188,15 +189,11 @@ private struct PresetPicker: View {
         .searchable(text: $search)
         .navigationTitle(kind == .printer ? "Printer" : kind == .filament ? "Filament" : "Process")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Your changed settings of the current presets will be lost.", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                            titleVisibility: .visible, presenting: confirming) { preset in
-            Button("Save Changes First…") { if let saveFirst { saveFirst(preset) } else { savingBefore = preset } }
-                .accessibilityIdentifier(AccessibilityID.Presets.saveFirst)
-            Button("Change Preset", role: .destructive) { select(preset) }
-        }
-        .navigationDestination(isPresented: Binding(get: { savingBefore != nil }, set: { if !$0 { savingBefore = nil } })) {
+        .sheet(isPresented: Binding(get: { savingBefore != nil }, set: { if !$0 { savingBefore = nil } })) {
             let next = savingBefore
-            SavePresetForm(workspace: workspace, kind: kind, slot: slot) { if let next { select(next) } }
+            SaveChangesSheet(workspace: workspace, only: (kind, slot), next: next) { decision in
+                if let next { select(next, transferring: decision == .transferred) }
+            }
         }
         .navigationDestination(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
             if let comparing, let current { ComparePresets(workspace: workspace, kind: kind, first: current, second: comparing) }
@@ -278,15 +275,15 @@ private struct PresetPicker: View {
     private func choose(_ preset: String) {
         guard preset != current else { return dismiss() }
         if workspace.settings.losesChanges(kind, slot: slot) {
-            confirming = preset
+            if let saveFirst { saveFirst(preset) } else { savingBefore = preset }
         } else {
             select(preset)
         }
     }
 
-    private func select(_ preset: String) {
+    private func select(_ preset: String, transferring: Bool = false) {
         Task {
-            await workspace.select(kind, slot: slot, preset)
+            await workspace.select(kind, slot: slot, preset, transferring: transferring)
             if workspace.failure == nil { dismiss() }
         }
     }

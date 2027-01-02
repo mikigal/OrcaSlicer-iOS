@@ -287,16 +287,38 @@ final class PlateUITests: AppUITestCase {
         let process = element(AccessibilityID.Presets.process)
         process.tap()
         element(AccessibilityID.Presets.preset("0.16mm Optimal @BBL X1C")).tap()
-        XCTAssertTrue(element(AccessibilityID.Presets.saveFirst).waitForExistence(timeout: 5))
-        capture("presets-save-first")
-        element(AccessibilityID.Presets.saveFirst).tap()
         XCTAssertTrue(element(AccessibilityID.SavePreset.save).waitForExistence(timeout: 5))
+        XCTAssertTrue(element(AccessibilityID.SavePreset.discard).exists && element(AccessibilityID.SavePreset.change("wall_loops")).exists)
+        capture("presets-save-first")
         XCTAssertTrue(element(AccessibilityID.SavePreset.save).wait(for: \.isEnabled, toEqual: true, timeout: 5))
         element(AccessibilityID.SavePreset.save).tap()
         let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '0.16mm Optimal'"), object: process)
         XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 10), .completed, process.label)
         process.tap()
         XCTAssertTrue(element(AccessibilityID.Presets.preset("0.20mm Standard @BBL X1C - Copy")).waitForExistence(timeout: 5))
+    }
+
+    /// Changed settings can move to the next preset, as in the desktop app.
+    func testTakingChangesAlong() {
+        launch(screen: "settings", "-settings-page", "process.strength", "-settings-mode", "simple")
+        let loops = element(AccessibilityID.Settings.control("wall_loops"))
+        XCTAssertTrue(loops.waitForExistence(timeout: 10))
+        loops.tap()
+        loops.typeText("6")
+        tapKeyboardDone()
+        tab("Plate").tap()
+        openPresets()
+        let process = element(AccessibilityID.Presets.process)
+        process.tap()
+        element(AccessibilityID.Presets.preset("0.16mm Optimal @BBL X1C")).tap()
+        XCTAssertTrue(element(AccessibilityID.SavePreset.transfer).waitForExistence(timeout: 5))
+        element(AccessibilityID.SavePreset.transfer).tap()
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '0.16mm Optimal'"), object: process)
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 10), .completed, process.label)
+        closePresets()
+        XCTAssertTrue(presetSummary.contains("1 change"), presetSummary)
+        tab("Settings").tap()
+        assertValue(loops, "6")
     }
 
     func testMyPrintersKeepTheirPresets() {

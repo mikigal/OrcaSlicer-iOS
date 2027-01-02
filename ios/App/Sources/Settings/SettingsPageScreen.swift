@@ -7,6 +7,8 @@ struct SettingsPageScreen: View {
     let kind: PresetKind
     let model: SettingsModel
     @Binding var mode: SettingDefinition.Mode
+    /// Opens the list of all changes. nil where they are not saved in a preset.
+    var save: (() -> Void)?
     /// Also the settings that do not fit the others now.
     @State private var showsAll = false
 
@@ -48,6 +50,12 @@ struct SettingsPageScreen: View {
         .navigationTitle(page.title.translated)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let save, model.changeCount > 0 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Save Changes", systemImage: "square.and.arrow.down") { AppNavigation.shared.finishTyping(then: save) }
+                        .accessibilityIdentifier(AccessibilityID.SavePreset.openOnPage)
+                }
+            }
             ModeMenu(mode: $mode)
             KeyboardDone()
         }

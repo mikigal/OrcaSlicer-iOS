@@ -34,6 +34,9 @@ final class ShortcutUITests: AppUITestCase {
         x.tap()
         x.typeText("60\n")
         assertValue(x, "60")
+        // While the field still has the keyboard, undo is about its text.
+        let left = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == false"), object: x)
+        XCTAssertEqual(XCTWaiter().wait(for: [left], timeout: 10), .completed)
         app.typeKey("z", modifierFlags: .command)
         assertValue(x, "128")
         app.typeKey("z", modifierFlags: [.command, .shift])

@@ -226,13 +226,13 @@ private struct PlateView: View {
 
     private var undoButtons: some View {
         HStack(spacing: 0) {
-            Button { Task { await workspace.undo() } } label: {
+            Button { navigation.finishTyping { Task { await workspace.undo() } } } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: 48, height: 44).contentShape(.rect)
             }
             .disabled(!workspace.canUndo)
             .accessibilityLabel("Undo")
             .accessibilityIdentifier(AccessibilityID.Plate.undo)
-            Button { Task { await workspace.redo() } } label: {
+            Button { navigation.finishTyping { Task { await workspace.redo() } } } label: {
                 Image(systemName: "arrow.uturn.forward").frame(width: 48, height: 44).contentShape(.rect)
             }
             .disabled(!workspace.canRedo)

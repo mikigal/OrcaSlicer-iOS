@@ -55,6 +55,8 @@ nonisolated enum AccessibilityID {
         static let shareGCode = "preview.share.gcode"
         static let outdated = "preview.outdated"
         static let print = "preview.print"
+        static let printer = "preview.printer"
+        static let printHere = "preview.printHere"
         static let legend = "preview.legend"
         static let legendDone = "preview.legend.done"
         static let coloring = "preview.legend.coloring"
@@ -109,7 +111,6 @@ nonisolated enum AccessibilityID {
         static let done = "presets.done"
         static func filament(_ slot: Int) -> String { "presets.filament.\(slot)" }
         static func preset(_ name: String) -> String { "presets.preset.\(name)" }
-        static let saveFirst = "presets.saveFirst"
         static func myPrinter(_ name: String) -> String { "presets.myPrinter.\(name)" }
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
@@ -188,18 +189,25 @@ nonisolated enum AccessibilityID {
     }
 
     enum SavePreset {
-        static let name = "savePreset.name"
+        static let open = "savePreset.openAll"
+        static let openOnPage = "savePreset.openOnPage"
         static let problem = "savePreset.problem"
         static let save = "savePreset.save"
         static let cancel = "savePreset.cancel"
-        /// `section` is process, filament or printer.
-        static func open(_ section: String) -> String { "savePreset.open.\(section)" }
+        static let discard = "savePreset.discard"
+        static let transfer = "savePreset.transfer"
+        /// `kind` is process, filament or printer.
+        static func name(_ kind: String) -> String { "savePreset.name.\(kind)" }
+        static func change(_ key: String) -> String { "savePreset.change.\(key)" }
+        static func revert(_ key: String) -> String { "savePreset.revert.\(key)" }
     }
 
     enum Printers {
         static let screen = "printers.screen"
         static let emptyState = "printers.emptyState"
         static let add = "printers.add"
+        static let sync = "printers.sync"
+        static let allowPrints = "printers.allowPrints"
         static let addFirst = "printers.addFirst"
         static let detail = "printers.detail"
         static let picture = "printers.picture"
@@ -227,6 +235,22 @@ nonisolated enum AccessibilityID {
         static func printer(_ name: String) -> String { "printers.printer.\(name)" }
         /// A raw value of PrinterLink.
         static func link(_ link: String) -> String { "printers.link.\(link)" }
+    }
+
+    enum Control {
+        static let light = "control.light"
+        static let speed = "control.speed"
+        static let distance = "control.distance"
+        static let home = "control.home"
+        static let homeConfirm = "control.home.confirm"
+        static let problem = "control.problem"
+        static let target = "control.target"
+        static let set = "control.set"
+        static let off = "control.off"
+        /// nozzle, bed or chamber
+        static func heater(_ kind: String) -> String { "control.heater.\(kind)" }
+        static func fan(_ fan: String) -> String { "control.fan.\(fan)" }
+        static func move(_ direction: String) -> String { "control.move.\(direction)" }
     }
 
     enum Print {
@@ -282,8 +306,8 @@ nonisolated enum AccessibilityID {
         /// `index` is the item of a list with a value for each nozzle or extruder.
         static func control(_ key: String, index: Int = 0) -> String { index == 0 ? "setting.\(key)" : "setting.\(key).\(index)" }
         static func override(_ key: String) -> String { "setting.\(key).override" }
-        /// `section` is process, filament or printer.
-        static func resetAll(_ section: String) -> String { "settings.resetAll.\(section)" }
+        static let resetAll = "settings.resetEverything"
+        static func revert(_ key: String) -> String { "setting.\(key).revert" }
         static func problem(_ key: String) -> String { "setting.\(key).problem" }
     }
 

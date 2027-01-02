@@ -14,10 +14,12 @@ private struct WorkspaceNotices: ViewModifier {
     let isCovered: Bool
     /// SwiftUI drops an alert that comes while something else is open or still closing, so it waits a moment after that.
     @State private var isReady = false
+    /// Its settings replace changes that are not saved, so a person decides about these first.
+    @State private var waiting: Workspace.ProjectSettings?
     /// Grows with every alert that closes.
     @State private var closed = 0
 
-    private var isBlocked: Bool { isCovered || !AppNavigation.shared.dialogs.isEmpty || workspace.failure != nil }
+    private var isBlocked: Bool { isCovered || waiting != nil || !AppNavigation.shared.dialogs.isEmpty || workspace.failure != nil }
     private var isFree: Bool { isReady && !isBlocked && !workspace.isBusy }
     private var notice: Workspace.Notice? { isFree ? workspace.notice : nil }
     private var choice: Workspace.PlateChoice? { isFree && workspace.notice == nil ? workspace.offeredPlates.first : nil }
@@ -41,7 +43,8 @@ private struct WorkspaceNotices: ViewModifier {
                     // At once, or the closing alert would open again.
                     workspace.declineSettings(of: offer)
                     close()
-                    Task { await workspace.useSettings(of: offer) }
+                    // As in the desktop app: changes that nobody has saved are not thrown away without asking.
+                    if workspace.settings.changeCount > 0 { waiting = offer } else { Task { await workspace.useSettings(of: offer) } }
                 }
                     .accessibilityIdentifier(AccessibilityID.Plate.useSettings)
                 Button("Only the Models", role: .cancel) {
@@ -52,6 +55,7 @@ private struct WorkspaceNotices: ViewModifier {
             } message: { offer in
                 Text("“\(offer.name)” was saved for \(offer.saved.printer) with \(presets(of: offer)). This replaces your presets and all settings you changed.")
             }
+            .sheet(item: $waiting) { offer in SaveChangesSheet(workspace: workspace) { _ in Task { await workspace.useSettings(of: offer) } } }
             .task(id: [isBlocked ? 1 : 0, closed]) {
                 isReady = false
                 guard !isBlocked else { return }

@@ -35,31 +35,6 @@ struct SettingsSection: Decodable, Identifiable {
         }
     }
 
-    /// Whole sentences: inside of one, the title would need another form in many languages.
-    func resetTitle(changes: Int) -> String {
-        switch kind {
-        case .process: String(localized: "Reset \(changes) Changes in Process")
-        case .filament: String(localized: "Reset \(changes) Changes in Filament")
-        case .printer: String(localized: "Reset \(changes) Changes in Printer")
-        }
-    }
-
-    func saveTitle(changes: Int) -> String {
-        switch kind {
-        case .process: String(localized: "Save \(changes) Changes in Process…")
-        case .filament: String(localized: "Save \(changes) Changes in Filament…")
-        case .printer: String(localized: "Save \(changes) Changes in Printer…")
-        }
-    }
-
-    var resetTitle: String {
-        switch kind {
-        case .process: String(localized: "Reset Process")
-        case .filament: String(localized: "Reset Filament")
-        case .printer: String(localized: "Reset Printer")
-        }
-    }
-
     var preset: PresetKind {
         switch kind {
         case .process: .process

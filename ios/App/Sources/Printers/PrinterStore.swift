@@ -13,6 +13,14 @@ struct PrinterServices: PrinterService {
     }
 }
 
+private extension Printer {
+    func isSamePrinter(as other: Printer) -> Bool {
+        guard link == other.link else { return false }
+        if let serialNumber, let number = other.serialNumber { return serialNumber == number }
+        return address.lowercased() == other.address.lowercased() && unit == other.unit
+    }
+}
+
 extension PrinterLink {
     /// It starts to print whatever arrives, so sending is starting.
     nonisolated var printsEveryFile: Bool { self == .ultimaker }
@@ -39,7 +47,8 @@ final class PrinterStore {
         if let video = LaunchOptions.current.printerVideoPort { ports.video = video }
         let bambu = BambuPrinterService(errorTexts: texts.map(BambuErrorTexts.init(contentsOf:)) ?? BambuErrorTexts(), ports: ports), hosts = Engines.printHosts()
         let links = PrinterLink.allCases.filter { $0 == .bambuLAN || hosts != nil && !$0.printsEveryFile }
-        let store = PrinterStore(service: PrinterServices(bambu: bambu, hosts: hosts ?? bambu), links: links, defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: false)
+        let store = PrinterStore(service: PrinterServices(bambu: bambu, hosts: hosts ?? bambu), links: links, defaults: LaunchOptions.current.usesMockEngine ? nil : .standard,
+                                 cloud: LaunchOptions.current.usesMockEngine ? nil : KeychainCloud(), isSimulated: false)
         store.cameras = { printer, secret in printer.link == .bambuLAN ? bambu.camera(of: printer, secret: secret) : nil }
         return store
     }()
@@ -63,29 +72,101 @@ final class PrinterStore {
     /// Starting a print moves and heats the printer. No real one has met this app yet; the list in ios/Printers/Bambu/README.md
     /// comes first, with the owner at the printer. Before this is true for real ones, `shared` leaves out printers that print
     /// every file.
-    var canStartPrints: Bool { isSimulated }
+    /// So a person has to allow it first, at the printer. Only for the client that has met a real printer.
+    func canStartPrints(on printer: Printer) -> Bool { isSimulated || allowsPrints && printer.link == .bambuLAN }
+    var allowsPrints = false { didSet { defaults?.set(allowsPrints, forKey: Self.allowsKey) } }
+    /// The printer that another screen wants to see.
+    var wanted: UUID?
 
     /// The camera of a printer, when the app can show it.
     private var cameras: (Printer, PrinterSecret) -> (any PrinterCamera)? = { _, _ in nil }
     private let service: any PrinterService
     private let defaults: UserDefaults?
     private let keychain: Keychain
+    /// nil when nothing is shared.
+    private let cloud: (any PrinterCloud)?
+    /// When each printer was changed or removed here. The newest change counts on all devices.
+    private var changes: [UUID: Date] = [:]
     private var transfer: Task<Void, Never>?
     private static let key = "networkPrinters"
     private static let pictureKey = "showsLivePicture"
+    private static let changesKey = "networkPrinterChanges"
+    private static let syncKey = "syncsPrinters"
+    private static let allowsKey = "startsPrints"
 
     /// - Parameter defaults: where the list is kept; nil forgets it.
-    init(service: any PrinterService, links: [PrinterLink] = PrinterLink.allCases, defaults: UserDefaults?, keychain: Keychain = Keychain(), isSimulated: Bool) {
+    init(service: any PrinterService, links: [PrinterLink] = PrinterLink.allCases, defaults: UserDefaults?, keychain: Keychain = Keychain(), cloud: (any PrinterCloud)? = nil, isSimulated: Bool) {
         self.links = links
         self.service = service
         self.defaults = defaults
         self.keychain = keychain
+        self.cloud = cloud
+        syncs = defaults?.object(forKey: Self.syncKey) as? Bool ?? true
         self.isSimulated = isSimulated
         showsPicture = defaults?.bool(forKey: Self.pictureKey) ?? false
+        allowsPrints = defaults?.bool(forKey: Self.allowsKey) ?? false
         if let data = defaults?.data(forKey: Self.key) { printers = (try? JSONDecoder().decode([Printer].self, from: data)) ?? [] }
+        if let data = defaults?.data(forKey: Self.changesKey) { changes = (try? JSONDecoder().decode([UUID: Date].self, from: data)) ?? [:] }
+        sync()
     }
 
-    private func save() { defaults?.set(try? JSONEncoder().encode(printers), forKey: Self.key) }
+    private func save() {
+        defaults?.set(try? JSONEncoder().encode(printers), forKey: Self.key)
+        defaults?.set(try? JSONEncoder().encode(changes), forKey: Self.changesKey)
+    }
+
+    // MARK: Other devices
+
+    var canSync: Bool { cloud != nil }
+    /// Whether this device shares its printers with the others of the same person.
+    var syncs: Bool {
+        didSet {
+            defaults?.set(syncs, forKey: Self.syncKey)
+            sync()
+        }
+    }
+
+    /// Takes over what has changed on other devices, and hands on what has changed here. Nobody tells when something arrives, so call
+    /// it when the app comes to the front, and now and then while the printers are on the screen.
+    func sync() {
+        guard syncs, let cloud else { return }
+        var theirs = cloud.all(), hasChanged = false
+        for (id, item) in theirs where item.changed > changes[id] ?? .distantPast {
+            if let printer = item.printer {
+                guard keychain.save(PrinterSecret(item.secret), for: id) else { continue }
+                if let i = printers.firstIndex(where: { $0.id == id }) { printers[i] = printer } else { printers.append(printer) }
+            } else {
+                printers.removeAll { $0.id == id }
+                states[id] = nil
+                keychain.delete(id)
+            }
+            changes[id] = item.changed
+            hasChanged = true
+        }
+        func share(_ id: UUID, _ printer: Printer?) {
+            let item = SyncedPrinter(printer: printer, secret: printer == nil ? "" : keychain.secret(for: id).value, changed: changes[id] ?? .distantPast)
+            cloud.save(item, for: id)
+            theirs[id] = item
+        }
+        // The same printer, added on two devices: every device keeps the one that was changed last.
+        for printer in printers {
+            guard let other = printers.first(where: { $0.id != printer.id && $0.isSamePrinter(as: printer) }) else { continue }
+            let (a, b) = (changes[printer.id] ?? .distantPast, changes[other.id] ?? .distantPast)
+            guard a < b || a == b && printer.id.uuidString > other.id.uuidString else { continue }
+            printers.removeAll { $0.id == printer.id }
+            states[printer.id] = nil
+            keychain.delete(printer.id)
+            changes[printer.id] = .now
+            share(printer.id, nil)
+            hasChanged = true
+        }
+        for printer in printers where theirs[printer.id] == nil || theirs[printer.id]!.changed < changes[printer.id] ?? .distantPast { share(printer.id, printer) }
+        for (id, date) in changes where !printers.contains(where: { $0.id == id }) && theirs[id].map({ $0.changed < date }) == true { share(id, nil) }
+        if hasChanged {
+            saves += 1
+            save()
+        }
+    }
 
     private func addDemo() {
         let demo = Printer(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Workshop", link: .bambuLAN, address: "192.168.0.20", serialNumber: "00M00A000000000", model: "Bambu Lab X1 Carbon",
@@ -97,6 +178,10 @@ final class PrinterStore {
 
     /// Connects without saving anything. Returns the printer with what it told about itself.
     func check(_ printer: Printer, _ secret: PrinterSecret) async throws(PrinterError) -> Printer {
+        // Printers of Bambu Lab are always encrypted.
+        guard printer.link == .bambuLAN || !LocalAddress.needsEncryption(printer.address) else {
+            throw PrinterError(.notAllowed, String(localized: "This address is not in your network or VPN, so the connection has to be encrypted. Use an address that begins with https://."))
+        }
         let identity = try await service.connection(to: printer, secret: secret).identify()
         var known = printer
         known.model = identity.model
@@ -110,14 +195,18 @@ final class PrinterStore {
         }
         if let i = printers.firstIndex(where: { $0.id == printer.id }) { printers[i] = printer } else { printers.append(printer) }
         saves += 1
+        changes[printer.id] = .now
         save()
+        sync()
     }
 
     func remove(_ id: UUID) {
         printers.removeAll { $0.id == id }
         states[id] = nil
         keychain.delete(id)
+        changes[id] = .now
         save()
+        sync()
     }
 
     func savedSecret(_ id: UUID) -> PrinterSecret { keychain.secret(for: id) }
@@ -139,6 +228,7 @@ final class PrinterStore {
         }
     }
 
+    func perform(_ command: PrinterCommand, on printer: Printer) async throws(PrinterError) { try await connection(printer).perform(command) }
     func pause(_ printer: Printer) async throws(PrinterError) { try await connection(printer).pause() }
     func resume(_ printer: Printer) async throws(PrinterError) { try await connection(printer).resume() }
     func stop(_ printer: Printer) async throws(PrinterError) { try await connection(printer).stop() }
@@ -151,13 +241,13 @@ final class PrinterStore {
     /// - Parameter file: makes the file, or says where it is.
     func send(_ file: @escaping @Sendable () async throws -> URL, as name: String, to printer: Printer, options: PrintOptions, finished: @escaping () -> Void) {
         guard !isSending else { return }
-        guard canStartPrints || !printer.link.printsEveryFile else {
+        guard canStartPrints(on: printer) || !printer.link.printsEveryFile else {
             sending = .failed(PrinterError(.notAllowed, String(localized: "This printer prints every file it gets, and the app does not start prints yet.")))
             return
         }
         var options = options
         // Also when a screen forgets to ask.
-        if !canStartPrints { options.startsPrinting = false }
+        if !canStartPrints(on: printer) { options.startsPrinting = false }
         sending = .running(printer: printer.id, progress: 0)
         // A little extra time when the app goes to the background. iOS decides how much; a large file may need longer.
         let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.cancelSending() }

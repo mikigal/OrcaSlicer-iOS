@@ -13,6 +13,9 @@ extension Color {
 
     /// For removing things, and for problems. The system's red is too light for text on white.
     static let warningText = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.55, blue: 0.51, alpha: 1) : UIColor(red: 0.76, green: 0.07, blue: 0.05, alpha: 1) })
+
+    /// For the dot and the arrow at changed settings.
+    static let changed = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.65, blue: 0.25, alpha: 1) : UIColor(red: 0.75, green: 0.34, blue: 0, alpha: 1) })
 }
 
 /// A screen with nothing to show yet.

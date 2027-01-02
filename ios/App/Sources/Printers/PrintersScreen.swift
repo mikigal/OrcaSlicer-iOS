@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PrintersScreen: View {
     let store: PrinterStore
+    @Environment(\.scenePhase) private var phase
     @State private var isAdding = false
     @State private var shown: UUID?
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -31,6 +32,17 @@ struct PrintersScreen: View {
             if let id = shown, !store.printers.contains(where: { $0.id == id }) { shown = nil }
             // Two columns with an empty one look broken.
             if isWide, shown == nil { shown = store.printers.first?.id }
+        }
+        .onChange(of: store.wanted, initial: true) {
+            guard let id = store.wanted else { return }
+            shown = id
+            store.wanted = nil
+        }
+        .task(id: phase) {
+            while phase == .active, !Task.isCancelled {
+                store.sync()
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
         // Only while the list is there: every connection costs the printer and the battery.
         .task(id: store.printers) {
@@ -71,9 +83,18 @@ struct PrintersScreen: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.action)
                 .accessibilityIdentifier(AccessibilityID.Printers.addFirst)
+            if store.canSync { syncing.frame(maxWidth: 480) }
             if store.isSimulated { SimulatedNote() }
         }
         .padding()
+    }
+
+    private var syncing: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Same Printers on All My Devices", isOn: Binding(get: { store.syncs }, set: { store.syncs = $0 }))
+                .accessibilityIdentifier(AccessibilityID.Printers.sync)
+            Text("With their access codes, over your iCloud Keychain. A new one needs a moment to appear.").font(.footnote).foregroundStyle(Color.subdued)
+        }
     }
 
     private var list: some View {
@@ -83,6 +104,7 @@ struct PrintersScreen: View {
                 NavigationLink(value: printer.id) { PrinterRow(printer: printer, state: store.states[printer.id], isSelected: isWide && printer.id == shown) }
                     .accessibilityIdentifier(AccessibilityID.Printers.printer(printer.name))
             }
+            if store.canSync { Section { syncing } }
         }
         .tint(isWide ? .action : nil)
         .inSidebar(isWide)

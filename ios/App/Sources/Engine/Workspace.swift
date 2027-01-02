@@ -551,9 +551,16 @@ final class Workspace {
         }
     }
 
-    func select(_ kind: PresetKind, slot: Int = 0, _ name: String) async {
+    /// - Parameter transferring: the new preset takes over the changed settings of the one before.
+    func select(_ kind: PresetKind, slot: Int = 0, _ name: String, transferring: Bool = false) async {
         if kind == .printer { return await selectPrinter(name) }
-        await changeSelection { [self] in try await engine.selectPreset(kind, slot: slot, name: name) }
+        await settings.finishChanges()
+        let old = selectedName(kind, slot: slot), changes = transferring ? settings.unsaved.first { $0.kind == kind && $0.preset == old }?.values ?? [:] : [:]
+        await changeSelection { [self] in
+            try await engine.selectPreset(kind, slot: slot, name: name)
+            // It can have fewer values, or do without a setting.
+            if !changes.isEmpty { tellLost(await restore(.init(kind: Int(kind.rawValue), slot: slot, preset: name, changes: changes))) }
+        }
     }
 
     /// Adds a slot with the filament of the last one.
@@ -2018,6 +2025,8 @@ final class Workspace {
     }
 
     private func go(to target: State) async throws {
+        // A person goes on with the same model, when it is still there.
+        let chosen = models.first { $0.id == selected }?.key
         leave()
         let known = Dictionary(uniqueKeysWithValues: beds.map { ($0.id, $0) })
         beds = target.beds.map { old in
@@ -2031,6 +2040,7 @@ final class Workspace {
             return bed
         }
         try await enter(beds.firstIndex { $0.id == target.shown } ?? 0)
+        if let chosen { selected = models.first { $0.key == chosen }?.id }
     }
 
     /// Adds a file and keeps only the objects that are wanted, by their keys. All have to be from the same plate of the file.
@@ -2403,7 +2413,7 @@ final class Workspace {
         let continued = ContinuedWork(title: String(localized: "Slicing"), subtitle: name) { [weak self] in self?.cancelSlicing() }
         self.continued = continued
         job = Task {
-            defer { continued.finish(success: output != nil) }
+            defer { continued.finish(sliceResult) }
             do {
                 await settings.finishChanges()
                 await finishChanges()
@@ -2432,6 +2442,14 @@ final class Workspace {
                 }
             }
         }
+    }
+
+    /// What to say about the slice that has just ended.
+    private var sliceResult: ContinuedWork.Result {
+        if case .failed(let error) = slicing { return .failed(error.message.translated) }
+        guard let output else { return .stopped }
+        // It has worked, but the engine says that this must not be printed.
+        return output.blockingWarnings.first.map { .failed($0.text.translated) } ?? .done
     }
 
     /// Files can be large, so only this and the one before stay: that one may still be on its way to another app.

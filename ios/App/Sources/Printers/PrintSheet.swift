@@ -80,8 +80,8 @@ struct PrintSheet: View {
             }
         }
         .disabled(store.isSending)
-        if store.canStartPrints, let printer, printer.abilities.contains(.filamentMapping), let trays = state?.trays, !trays.isEmpty { mapping(trays) }
-        if store.canStartPrints, let printer, printer.abilities.contains(.preparation) {
+        if let printer, store.canStartPrints(on: printer), printer.abilities.contains(.filamentMapping), let trays = state?.trays, !trays.isEmpty { mapping(trays) }
+        if let printer, store.canStartPrints(on: printer), printer.abilities.contains(.preparation) {
             Section {
                 Toggle("Level the Bed", isOn: $options.levelsBed)
                 Toggle("Calibrate the Flow", isOn: $options.calibratesFlow)
@@ -139,8 +139,8 @@ struct PrintSheet: View {
             }
             Text("Keep the app open until the file is sent.").font(.footnote)
         } else if let printer {
-            if !store.canStartPrints {
-                Text("Start the print at the printer. From here it comes after tests with real printers.").font(.footnote)
+            if !store.canStartPrints(on: printer) {
+                Text(printer.link == .bambuLAN ? "Start the print at the printer, or allow starting from here on the printer's page." : "Start the print at the printer. From here it comes after tests with real printers.").font(.footnote)
             } else if printer.abilities.contains(.startAfterSending) {
                 Button { isConfirming = true } label: { Label("Print", systemImage: "printer").frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent)
@@ -148,7 +148,7 @@ struct PrintSheet: View {
                     .disabled(!canStart)
                     .accessibilityIdentifier(AccessibilityID.Print.start)
             }
-            Button { send(starts: false) } label: { Text(store.canStartPrints ? "Only Send the File" : "Send the File").frame(maxWidth: .infinity, minHeight: 34) }
+            Button { send(starts: false) } label: { Text(store.canStartPrints(on: printer) ? "Only Send the File" : "Send the File").frame(maxWidth: .infinity, minHeight: 34) }
                 .buttonStyle(.bordered)
                 .tint(.actionText)
                 .disabled(!canSend)

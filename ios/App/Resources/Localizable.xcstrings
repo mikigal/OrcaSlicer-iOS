@@ -127,6 +127,17 @@
     "%@ (%lld)" : {
       "shouldTranslate" : false
     },
+    "%@ → %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ → %2$@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
     "%@ 90°" : {
       "shouldTranslate" : false
     },
@@ -227,6 +238,17 @@
           }
         }
       }
+    },
+    "%@, %lld °C" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$lld °C"
+          }
+        }
+      },
+      "shouldTranslate" : false
     },
     "%@: %@" : {
       "localizations" : {
@@ -466,6 +488,9 @@
         }
       }
     },
+    "%lld mm" : {
+      "shouldTranslate" : false
+    },
     "%lld models" : {
       "localizations" : {
         "en" : {
@@ -616,16 +641,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Łącznik wystawałby z modelu."
-          }
-        }
-      }
-    },
-    "A new preset with these settings. “%@” stays as it is." : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Powstanie nowy profil z tymi ustawieniami. „%@” zostanie bez zmian."
           }
         }
       }
@@ -909,6 +924,16 @@
         }
       }
     },
+    "Allow" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zezwól"
+          }
+        }
+      }
+    },
     "Also adds the presets of %@." : {
       "localizations" : {
         "pl" : {
@@ -925,16 +950,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kąt: %@°"
-          }
-        }
-      }
-    },
-    "Another preset of yours has this name." : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masz już profil o tej nazwie."
           }
         }
       }
@@ -1119,12 +1134,12 @@
         }
       }
     },
-    "Change Preset" : {
+    "Chamber Fan" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zmień profil"
+            "value" : "Wentylator komory"
           }
         }
       }
@@ -1265,6 +1280,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Łączniki są zbyt blisko siebie."
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalej"
+          }
+        }
+      }
+    },
+    "Control" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sterowanie"
           }
         }
       }
@@ -1449,6 +1484,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Krążek"
+          }
+        }
+      }
+    },
+    "Discard Changes" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odrzuć zmiany"
+          }
+        }
+      }
+    },
+    "Distance" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odległość"
           }
         }
       }
@@ -1693,6 +1748,16 @@
         }
       }
     },
+    "Filament can only be moved with a warm nozzle." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filament można przesuwać tylko przy ciepłej dyszy."
+          }
+        }
+      }
+    },
     "Filaments" : {
       "localizations" : {
         "pl" : {
@@ -1869,12 +1934,12 @@
         }
       }
     },
-    "Go back to the values of the preset?" : {
+    "Go back to the values of the presets?" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Przywrócić wartości z profilu?"
+            "value" : "Wrócić do wartości z presetów?"
           }
         }
       }
@@ -1957,6 +2022,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dużo szczegółów"
+          }
+        }
+      }
+    },
+    "Home" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozycja domowa"
           }
         }
       }
@@ -2331,6 +2406,16 @@
         }
       }
     },
+    "Light" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Światło"
+          }
+        }
+      }
+    },
     "Like the Model (%lld)" : {
       "localizations" : {
         "pl" : {
@@ -2407,6 +2492,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dolna"
+          }
+        }
+      }
+    },
+    "Ludicrous" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ludicrous"
           }
         }
       }
@@ -2730,6 +2825,16 @@
         }
       }
     },
+    "Nothing is changed any more." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie ma już żadnych zmian."
+          }
+        }
+      }
+    },
     "Nothing Sliced Yet" : {
       "localizations" : {
         "pl" : {
@@ -2766,6 +2871,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dysza"
+          }
+        }
+      }
+    },
+    "Nozzle and plate apart" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oddal dyszę od płyty"
+          }
+        }
+      }
+    },
+    "Nozzle and plate together" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zbliż dyszę do płyty"
           }
         }
       }
@@ -2816,6 +2941,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Na drukarce"
+          }
+        }
+      }
+    },
+    "Only for prints that you watch: check that the plate is empty, and be ready to stop the printer on its screen." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko do wydruków, których pilnujesz: sprawdź, czy płyta jest pusta, i miej pod ręką przycisk stop na ekranie drukarki."
           }
         }
       }
@@ -3026,6 +3161,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Część %@"
+          }
+        }
+      }
+    },
+    "Part Fan" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chłodzenie wydruku"
           }
         }
       }
@@ -3290,6 +3435,26 @@
         }
       }
     },
+    "Pull the filament back" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnij filament"
+          }
+        }
+      }
+    },
+    "Push the filament" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysuń filament"
+          }
+        }
+      }
+    },
     "Qhull is available from www.qhull.org." : {
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
@@ -3527,22 +3692,22 @@
         }
       }
     },
-    "Replace It" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zastąp"
-          }
-        }
-      }
-    },
     "Replace the one you have" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zastąp ten, który masz"
+          }
+        }
+      }
+    },
+    "Replace Them" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zastąp je"
           }
         }
       }
@@ -3619,198 +3784,12 @@
         }
       }
     },
-    "Reset %lld Changes in Filament" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Change in Filament"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Changes in Filament"
-                }
-              }
-            }
-          }
-        },
-        "pl" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w filamencie"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmian w filamencie"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmianę w filamencie"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w filamencie"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Reset %lld Changes in Printer" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Change in Printer"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Changes in Printer"
-                }
-              }
-            }
-          }
-        },
-        "pl" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w drukarce"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmian w drukarce"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmianę w drukarce"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w drukarce"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Reset %lld Changes in Process" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Change in Process"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Reset %lld Changes in Process"
-                }
-              }
-            }
-          }
-        },
-        "pl" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w procesie"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmian w procesie"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmianę w procesie"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Cofnij %lld zmiany w procesie"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Reset Changes" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij zmiany"
-          }
-        }
-      }
-    },
-    "Reset Filament" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cofnij zmiany w filamencie"
-          }
-        }
-      }
-    },
-    "Reset Printer" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cofnij zmiany w drukarce"
-          }
-        }
-      }
-    },
-    "Reset Process" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cofnij zmiany w procesie"
           }
         }
       }
@@ -3831,6 +3810,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wznów"
+          }
+        }
+      }
+    },
+    "Revert %@" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnij: %@"
           }
         }
       }
@@ -3875,6 +3864,16 @@
         }
       }
     },
+    "Same Printers on All My Devices" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te same drukarki na wszystkich moich urządzeniach"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "pl" : {
@@ -3885,7 +3884,7 @@
         }
       }
     },
-    "Save %lld Changes in Filament…" : {
+    "Save %lld Changes…" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -3893,13 +3892,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Save %lld Change in Filament…"
+                  "value" : "Save %lld Change…"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Save %lld Changes in Filament…"
+                  "value" : "Save %lld Changes…"
                 }
               }
             }
@@ -3911,129 +3910,25 @@
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Zapisz %lld zmiany w filamencie…"
+                  "value" : "Zapisz %lld zmiany…"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Zapisz %lld zmian w filamencie…"
+                  "value" : "Zapisz %lld zmian…"
                 }
               },
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Zapisz %lld zmianę w filamencie…"
+                  "value" : "Zapisz %lld zmianę…"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Zapisz %lld zmiany w filamencie…"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Save %lld Changes in Printer…" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Save %lld Change in Printer…"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Save %lld Changes in Printer…"
-                }
-              }
-            }
-          }
-        },
-        "pl" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmiany w drukarce…"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmian w drukarce…"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmianę w drukarce…"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmiany w drukarce…"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Save %lld Changes in Process…" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Save %lld Change in Process…"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Save %lld Changes in Process…"
-                }
-              }
-            }
-          }
-        },
-        "pl" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmiany w procesie…"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmian w procesie…"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmianę w procesie…"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmiany w procesie…"
+                  "value" : "Zapisz %lld zmiany…"
                 }
               }
             }
@@ -4051,32 +3946,32 @@
         }
       }
     },
+    "Save as" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisz jako"
+          }
+        }
+      }
+    },
+    "Save Changes" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisz zmiany"
+          }
+        }
+      }
+    },
     "Save changes as a preset, or they are lost when you choose another filament or process." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zapisz zmiany jako profil, inaczej znikną, gdy wybierzesz inny filament lub proces."
-          }
-        }
-      }
-    },
-    "Save Changes First…" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Najpierw zapisz zmiany…"
-          }
-        }
-      }
-    },
-    "Save Preset" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zapisz profil"
           }
         }
       }
@@ -4131,6 +4026,16 @@
         }
       }
     },
+    "Send" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyślij"
+          }
+        }
+      }
+    },
     "Send the File" : {
       "localizations" : {
         "pl" : {
@@ -4157,6 +4062,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Numer seryjny"
+          }
+        }
+      }
+    },
+    "Set" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustaw"
           }
         }
       }
@@ -4363,6 +4278,16 @@
         }
       }
     },
+    "Side Fan" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wentylator boczny"
+          }
+        }
+      }
+    },
     "Silent" : {
       "localizations" : {
         "pl" : {
@@ -4503,6 +4428,16 @@
         }
       }
     },
+    "Slicing Failed" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cięcie nie powiodło się"
+          }
+        }
+      }
+    },
     "Smallest" : {
       "localizations" : {
         "pl" : {
@@ -4613,12 +4548,52 @@
         }
       }
     },
+    "Sport" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sport"
+          }
+        }
+      }
+    },
+    "Standard" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardowy"
+          }
+        }
+      }
+    },
     "Start Print" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rozpocznij drukowanie"
+          }
+        }
+      }
+    },
+    "Start Prints from This App" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoczynanie druku z tej aplikacji"
+          }
+        }
+      }
+    },
+    "Start the print at the printer, or allow starting from here on the printer's page." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zacznij druk przy drukarce albo zezwól na to stąd na stronie drukarki."
           }
         }
       }
@@ -4813,6 +4788,16 @@
         }
       }
     },
+    "Target" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cel"
+          }
+        }
+      }
+    },
     "Temperature" : {
       "localizations" : {
         "pl" : {
@@ -4899,16 +4884,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmienione ustawienia tego filamentu zostaną utracone."
-          }
-        }
-      }
-    },
-    "The changes go into your preset." : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zmiany trafią do Twojego profilu."
           }
         }
       }
@@ -5003,6 +4978,16 @@
         }
       }
     },
+    "The printer can only be moved while it does not print." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drukarką można ruszać tylko wtedy, gdy nie drukuje."
+          }
+        }
+      }
+    },
     "The Printer Did Not Do That" : {
       "localizations" : {
         "pl" : {
@@ -5049,12 +5034,42 @@
         }
       }
     },
+    "The toolhead and the plate move to their start. Is nothing in their way?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Głowica i płyta pojadą do pozycji początkowej. Czy nic im nie przeszkadza?"
+          }
+        }
+      }
+    },
     "There is no room above the last height range." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nad ostatnim zakresem wysokości nie ma już miejsca."
+          }
+        }
+      }
+    },
+    "These changes get lost unless you save them or take them along." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te zmiany przepadną, jeśli ich nie zapiszesz albo nie przeniesiesz."
+          }
+        }
+      }
+    },
+    "These changes get lost unless you save them." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te zmiany przepadną, jeśli ich nie zapiszesz."
           }
         }
       }
@@ -5099,12 +5114,32 @@
         }
       }
     },
+    "This address is not in your network or VPN, so the connection has to be encrypted. Use an address that begins with https://." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten adres nie jest w Twojej sieci ani w VPN, więc połączenie musi być szyfrowane. Użyj adresu zaczynającego się od https://."
+          }
+        }
+      }
+    },
     "This app is free software. You may use, study, share and change it under the GNU Affero General Public License, version 3. It comes without any warranty." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ta aplikacja jest wolnym oprogramowaniem. Możesz jej używać, badać jej działanie, rozpowszechniać ją i zmieniać na warunkach GNU Affero General Public License w wersji 3. Nie jest objęta żadną gwarancją."
+          }
+        }
+      }
+    },
+    "This is new and has hardly met real printers. Stay at the printer when you try it." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To nowość, prawie niesprawdzona z prawdziwymi drukarkami. Bądź przy drukarce, gdy próbujesz."
           }
         }
       }
@@ -5219,6 +5254,16 @@
         }
       }
     },
+    "Transfer Them to “%@”" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przenieś je do „%@”"
+          }
+        }
+      }
+    },
     "Trust This Printer" : {
       "localizations" : {
         "pl" : {
@@ -5265,6 +5310,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij"
+          }
+        }
+      }
+    },
+    "Unsaved Changes" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niezapisane zmiany"
+          }
+        }
+      }
+    },
+    "Up to %lld °C. Now it has %lld °C." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Up to %1$lld °C. Now it has %2$lld °C."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do %1$lld °C. Teraz ma %2$lld °C."
           }
         }
       }
@@ -5399,6 +5470,16 @@
         }
       }
     },
+    "With their access codes, over your iCloud Keychain. A new one needs a moment to appear." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Razem z kodami dostępu, przez Twój Pęk kluczy iCloud. Nowa pojawia się po chwili."
+          }
+        }
+      }
+    },
     "Without printing" : {
       "localizations" : {
         "pl" : {
@@ -5419,12 +5500,12 @@
         }
       }
     },
-    "Your changed settings of the current presets will be lost." : {
+    "You have presets with these names already: %@." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zmienione ustawienia bieżących profili zostaną utracone."
+            "value" : "Masz już presety o tych nazwach: %@."
           }
         }
       }

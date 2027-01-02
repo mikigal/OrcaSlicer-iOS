@@ -65,8 +65,12 @@ struct PrinterStoreTests {
 
     /// Nobody has tried it with a real printer yet.
     @Test func onlyPretendedPrintersStartPrints() {
-        #expect(store().canStartPrints)
-        #expect(!PrinterStore(service: MockPrinterService(), links: [.bambuLAN], defaults: nil, isSimulated: false).canStartPrints)
+        #expect(store().canStartPrints(on: bambu()))
+        #expect(!PrinterStore(service: MockPrinterService(), links: [.bambuLAN], defaults: nil, isSimulated: false).canStartPrints(on: bambu()))
+        // A person allows it, and only for the client that has met a real printer.
+        let real = PrinterStore(service: MockPrinterService(), defaults: nil, isSimulated: false)
+        real.allowsPrints = true
+        #expect(real.canStartPrints(on: bambu()) && !real.canStartPrints(on: Printer(name: "Test", link: .moonraker, address: "a")))
     }
 
     /// Sending to an UltiMaker is starting a print.
@@ -121,6 +125,107 @@ struct PrinterStoreTests {
         store.cancelSending()
         await store.finishSending()
         #expect(store.sending == nil)
+    }
+
+    @Test(arguments: [
+        ("192.168.1.5", false), ("10.0.0.7:7125", false), ("172.20.1.1", false), ("172.33.1.1", true), ("127.0.0.1:80", false), ("169.254.3.4", false),
+        ("100.101.102.103", false), ("100.20.1.1", true), ("8.8.8.8", true), ("http://8.8.8.8:5000/octoprint", true), ("https://8.8.8.8", false), (" HTTPS://8.8.8.8 ", false),
+        ("fd7a:115c:a1e0::1", false), ("[fe80::1%en0]:80", false), ("::1", false), ("2001:4860:4860::8888", true), ("[2001:4860:4860::8888]:80", true),
+        ("octopi.local", false), ("printer.tail1234.ts.net", false), ("", false),
+    ]) func onlyTheNetworkAtHomeAndAVPNGoWithoutEncryption(address: String, needs: Bool) async throws {
+        #expect(LocalAddress.needsEncryption(address) == needs)
+        guard needs else { return }
+        await #expect(throws: PrinterError.self) { try await store().check(Printer(name: "Test", link: .octoprint, address: address), code) }
+    }
+
+    private final class SharedCloud: PrinterCloud {
+        var items: [UUID: SyncedPrinter] = [:]
+        func all() -> [UUID: SyncedPrinter] { items }
+        func save(_ printer: SyncedPrinter, for id: UUID) { items[id] = printer }
+    }
+
+    /// An iPhone and an iPad of one person.
+    @Test func printersAppearOnTheOtherDevice() async throws {
+        let cloud = SharedCloud(), suites = (0..<2).map { _ in "test-\(UUID().uuidString)" }, keychains = (0..<2).map { _ in Keychain(service: "test-\(UUID().uuidString)") }
+        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
+        func device(_ i: Int) throws -> PrinterStore {
+            PrinterStore(service: MockPrinterService(step: .milliseconds(1)), defaults: try #require(UserDefaults(suiteName: suites[i])), keychain: keychains[i], cloud: cloud, isSimulated: true)
+        }
+        let phone = try device(0), pad = try device(1)
+        var printer = bambu()
+        try phone.add(printer, code)
+        #expect(pad.printers.isEmpty)
+        pad.sync()
+        #expect(pad.printers == [printer] && pad.savedSecret(printer.id) == code)
+        // Changed on the one, and removed on the other.
+        printer.name = "Workshop"
+        try pad.add(printer, PrinterSecret("87654321"))
+        phone.sync()
+        #expect(phone.printers == [printer] && phone.savedSecret(printer.id).value == "87654321")
+        phone.remove(printer.id)
+        #expect(cloud.items[printer.id]?.printer == nil && cloud.items[printer.id]?.secret == "")
+        pad.sync()
+        #expect(pad.printers.isEmpty && pad.savedSecret(printer.id).value.isEmpty)
+        // It stays away after a launch.
+        #expect(try device(0).printers.isEmpty && device(1).printers.isEmpty)
+
+        // The same one on both before they know of each other.
+        pad.syncs = false
+        try phone.add(bambu(), code)
+        try pad.add(bambu(), code)
+        pad.syncs = true
+        phone.sync()
+        pad.sync()
+        #expect(phone.printers.count == 1 && phone.printers == pad.printers)
+        // Who does not share keeps to himself.
+        phone.syncs = false
+        phone.remove(phone.printers[0].id)
+        pad.sync()
+        #expect(pad.printers.count == 1)
+        for id in cloud.items.keys { keychains.forEach { $0.delete(id) } }
+    }
+
+    @Test func theICloudKeychainKeepsWhatItGets() {
+        let cloud = KeychainCloud(service: "test-\(UUID().uuidString)"), id = UUID()
+        let item = SyncedPrinter(printer: bambu(), secret: "12345678", changed: Date(timeIntervalSince1970: 1_000))
+        cloud.save(item, for: id)
+        #expect(cloud.all() == [id: item])
+        let gone = SyncedPrinter(printer: nil, changed: Date(timeIntervalSince1970: 2_000))
+        cloud.save(gone, for: id)
+        #expect(cloud.all() == [id: gone])
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: cloud.service, kSecAttrSynchronizable: true] as CFDictionary)
+    }
+
+    @Test func thePrinterObeysTheHand() async throws {
+        let store = store(), printer = bambu()
+        try store.add(printer, code)
+        let watching = Task { await store.watch(printer) }
+        defer { watching.cancel() }
+        func wait(_ isRight: (PrinterState) -> Bool) async throws -> Bool {
+            for _ in 0..<1000 {
+                if let state = store.states[printer.id], isRight(state) { return true }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return false
+        }
+        #expect(try await wait { $0.controls.canMove && !$0.controls.canExtrude && !$0.controls.hasSpeed })
+        try await store.perform(.nozzleTemperature(220), on: printer)
+        #expect(try await wait { $0.nozzle?.current == 220 && $0.controls.canExtrude })
+        try await store.perform(.extrude(10), on: printer)
+        try await store.perform(.fan(.part, 0.5), on: printer)
+        try await store.perform(.light(false), on: printer)
+        #expect(try await wait { $0.fans[.part] == 0.5 && $0.isLightOn == false })
+        await #expect(throws: PrinterError.self) { try await store.perform(.nozzleTemperature(400), on: printer) }
+        await #expect(throws: PrinterError.self) { try await store.perform(.speed(.sport), on: printer) }
+
+        // Nothing moves while it prints.
+        var options = PrintOptions()
+        options.startsPrinting = true
+        store.send({ [file = try file()] in file }, as: "cube", to: printer, options: options) {}
+        await store.finishSending()
+        #expect(try await wait { !$0.controls.canMove && $0.controls.hasSpeed })
+        await #expect(throws: PrinterError.self) { try await store.perform(.home, on: printer) }
+        try await store.stop(printer)
     }
 
     @Test func someModelsCanDoLess() {

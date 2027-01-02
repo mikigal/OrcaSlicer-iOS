@@ -15,8 +15,8 @@ struct SettingsScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var isWide: Bool { sizeClass == .regular }
     private var detail: Destination? { isWide && !query.isEmpty ? .results : shown }
-    @State private var resetting: SettingsSection?
-    @State private var saving: SettingsSection?
+    @State private var isResetting = false
+    @State private var isSaving = false
     @State private var isImporting = false
     @State private var query = ""
     /// Made once, when the engine is ready.
@@ -76,7 +76,7 @@ struct SettingsScreen: View {
                             KeyboardDone()
                         }
                 case .page(let id, let kind):
-                    if let page = layout.page(id: id) { SettingsPageScreen(page: page, kind: kind, model: model, mode: $mode).readableRows(isWide) }
+                    if let page = layout.page(id: id) { SettingsPageScreen(page: page, kind: kind, model: model, mode: $mode) { isSaving = true }.readableRows(isWide) }
                 case .about: AboutScreen(engineVersion: engineVersion).readableRows(isWide)
                 case nil: EmptyView()
                 }
@@ -91,9 +91,7 @@ struct SettingsScreen: View {
             }
         }
         .failureAlert(workspace, isVisible: AppNavigation.shared.tab == .settings && !workspace.isFirstRun && workspace.presetImport == nil)
-        .sheet(item: $saving) { section in
-            SavePresetSheet(workspace: workspace, kind: section.preset, slot: section.preset == .filament ? model.filamentSlot : 0)
-        }
+        .sheet(isPresented: $isSaving) { SaveChangesSheet(workspace: workspace) }
         .navigationSplitViewStyle(.balanced)
         // It keeps clear of the tabs itself. Without this an empty strip stays above the columns.
         .ignoresSafeArea(.container, edges: isWide ? .top : [])
@@ -131,14 +129,13 @@ struct SettingsScreen: View {
             Section {
                 Text("Save changes as a preset, or they are lost when you choose another filament or process.")
                     .font(.footnote)
-                ForEach(layout.presets) { section in
-                    if let count = model.presets[section.preset]?.changed.count, count > 0 {
-                        Button(section.saveTitle(changes: count)) { saving = section }
-                            .tint(.actionText)
-                            .accessibilityIdentifier(AccessibilityID.SavePreset.open(section.id))
-                        Button(section.resetTitle(changes: count), role: .destructive) { resetting = section }
-                            .accessibilityIdentifier(AccessibilityID.Settings.resetAll(section.id))
-                    }
+                if model.changeCount > 0 {
+                    Button("Save \(model.changeCount) Changes…") { isSaving = true }
+                        .foregroundStyle(Color.actionText)
+                        .accessibilityIdentifier(AccessibilityID.SavePreset.open)
+                    Button("Reset \(model.changeCount) Changes", role: .destructive) { isResetting = true }
+                        .foregroundStyle(Color.warningText)
+                        .accessibilityIdentifier(AccessibilityID.Settings.resetAll)
                 }
             }
             ForEach(layout.presets) { section in
@@ -151,7 +148,7 @@ struct SettingsScreen: View {
                         .accessibilityIdentifier(AccessibilityID.Settings.filamentSlot)
                     }
                     ForEach(section.pages) { page in
-                        NavigationLink(page.title.translated, value: Destination.page(page.id, section.preset))
+                        NavigationLink(value: Destination.page(page.id, section.preset)) { SettingsPageLabel(page: page, changed: Set(preset?.changed.keys.map { $0 } ?? [])) }
                             .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))
                     }
                 } header: {
@@ -174,9 +171,8 @@ struct SettingsScreen: View {
         .tint(isWide ? .action : nil)
         .inSidebar(isWide)
         .accessibilityIdentifier(AccessibilityID.Settings.list)
-        .confirmationDialog("Go back to the values of the preset?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
-                            titleVisibility: .visible, presenting: resetting) { section in
-            Button(section.resetTitle, role: .destructive) { Task { await model.reset(nil, in: section.preset) } }
+        .confirmationDialog("Go back to the values of the presets?", isPresented: $isResetting, titleVisibility: .visible) {
+            Button("Reset Changes", role: .destructive) { Task { for group in model.unsaved { await model.reset(nil, in: group.kind, slot: group.slot) } } }
         }
     }
 }

@@ -121,6 +121,34 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Changed settings
+
+    @Test func changesAreListedSavedAndTransferred() async throws {
+        let w = try await workspace(), standard = "0.20mm Standard @BBL X1C", optimal = "0.16mm Optimal @BBL X1C"
+        await w.addFilament()
+        #expect(w.settings.unsaved.isEmpty)
+        await w.settings.change(.init(kind: .filament, key: "filament_cost", index: 0), to: "9")
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        await w.settings.change(.init(kind: .process, key: "layer_height", index: 0), to: "0.22")
+        await w.settings.change(.init(kind: .printer, key: "machine_end_gcode", index: 0), to: "M84")
+        // Both slots have the same filament.
+        #expect(w.settings.unsaved.map(\.kind) == [.process, .filament, .printer] && w.settings.unsaved.map(\.changes.count) == [2, 1, 1])
+        let height = try #require(w.settings.unsaved[0].changes.first { $0.id == "layer_height" })
+        #expect(height.old == ["0.2"] && height.new == ["0.22"] && height.definition.title == "Layer height")
+        await w.settings.reset(height.definition, in: .process, slot: 0)
+        #expect(w.settings.unsaved[0].changes.map(\.id) == ["wall_loops"] && w.settings.changeCount == 3)
+
+        await w.select(.process, optimal, transferring: true)
+        #expect(w.selection.process == optimal && w.settings.unsaved[0].preset == optimal && w.settings.unsaved[0].values == ["wall_loops": .text("7")] && w.failure == nil)
+        await w.select(.process, standard)
+        #expect(!w.settings.unsaved.contains { $0.kind == .process })
+        // A filament in a slot that is not shown.
+        let filament = try #require(w.settings.unsaved.first { $0.kind == .filament })
+        w.settings.showFilament(1)
+        await w.settings.reset(filament.changes[0].definition, in: .filament, slot: filament.slot)
+        #expect(w.settings.unsaved.map(\.kind) == [.printer])
+    }
+
     // MARK: Plates
 
     @Test func platesHaveTheirOwnModelsAndSlices() async throws {
@@ -160,6 +188,20 @@ struct WorkspaceTests {
         #expect(next.failure == nil && next.notice == nil && next.beds.map(next.title) == ["Plate 1", "Lids"] && next.shown == 1 && state(next) == second)
         await next.show(next.beds[0].id)
         #expect(state(next) == first)
+    }
+
+    @Test func whoUndoesGoesOnWithTheSameModel() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        w.selected = w.models[0].id
+        var placement = w.models[0].object.placement
+        placement.position.x += 7
+        w.place(w.models[0].id, at: placement)
+        await w.finishPlacing()
+        await w.undo()
+        #expect(w.selected == w.models[0].id)
+        await w.redo()
+        #expect(w.selected == w.models[0].id)
     }
 
     @Test func plateStepsCanBeUndone() async throws {
