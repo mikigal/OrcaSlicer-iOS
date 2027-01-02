@@ -54,6 +54,7 @@ targets:
     dependencies:
       - target: SlicerEngine
       - target: SlicerRenderer
+      - target: SlicerPrinters
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -105,6 +106,26 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).engine.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
+
+  # Connections to printers, from the core lane. The protocols are in SlicerEngine.
+  SlicerPrinters:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Printers/Bambu
+        excludes: ["README.md"]
+      # bambu-errors.json, written by ios/scripts/core/printer_errors.py before XcodeGen runs.
+      - path: build/Generated/Printers
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: SlicerEngine
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).printers
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
 

@@ -1076,10 +1076,10 @@ struct SelectionStore {
     }
 
     func loadPrinters() -> [Workspace.PrinterSetup] {
-        defaults.data(forKey: "printers").flatMap { try? JSONDecoder().decode([Workspace.PrinterSetup].self, from: $0) } ?? []
+        defaults.data(forKey: "printerSetups").flatMap { try? JSONDecoder().decode([Workspace.PrinterSetup].self, from: $0) } ?? []
     }
 
     func savePrinters(_ printers: [Workspace.PrinterSetup]) {
-        defaults.set(try? JSONEncoder().encode(printers), forKey: "printers")
+        defaults.set(try? JSONEncoder().encode(printers), forKey: "printerSetups")
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SlicerEngine
+import SlicerPrinters
 import UIKit
 
 /// The printers a person has added, what they are doing, and the file on its way to one of them.
@@ -9,14 +10,18 @@ final class PrinterStore {
     /// nil when this build cannot reach printers. The screens are left out then.
     static let shared: PrinterStore? = {
         #if DEBUG
-        // There is no real connection yet. Release builds must not show pretended printers.
-        let store = PrinterStore(service: MockPrinterService(step: .milliseconds(LaunchOptions.current.usesFastPrinters ? 10 : 100)),
-                                 defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: true)
-        if LaunchOptions.current.hasDemoPrinter { store.addDemo() }
-        return store
-        #else
-        return nil
+        // Tests and screenshots never reach a real printer. Nothing of this is kept.
+        if LaunchOptions.current.usesMockEngine && !LaunchOptions.current.usesRealPrinters || LaunchOptions.current.hasDemoPrinter {
+            let store = PrinterStore(service: MockPrinterService(step: .milliseconds(LaunchOptions.current.usesFastPrinters ? 10 : 100)), defaults: nil, isSimulated: true)
+            if LaunchOptions.current.hasDemoPrinter { store.addDemo() }
+            return store
+        }
         #endif
+        let texts = Bundle(for: BambuPrinterService.self).url(forResource: "Printers", withExtension: nil)?.appending(path: "bambu-errors.json")
+        var ports = BambuPorts()
+        if let files = LaunchOptions.current.printerFilesPort { ports.files = files }
+        let service = BambuPrinterService(errorTexts: texts.map(BambuErrorTexts.init(contentsOf:)) ?? BambuErrorTexts(), ports: ports)
+        return PrinterStore(service: service, links: [.bambuLAN], defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: false)
     }()
 
     enum Sending {
@@ -29,15 +34,21 @@ final class PrinterStore {
     private(set) var sending: Sending?
     /// Nothing here is real.
     let isSimulated: Bool
+    /// The kinds of connection there are.
+    let links: [PrinterLink]
+    /// Starting a print moves and heats the printer. No real one has met this app yet; the list in ios/Printers/Bambu/README.md
+    /// comes first, with the owner at the printer.
+    var canStartPrints: Bool { isSimulated }
 
     private let service: any PrinterService
     private let defaults: UserDefaults?
     private let keychain: Keychain
     private var transfer: Task<Void, Never>?
-    private static let key = "printers"
+    private static let key = "networkPrinters"
 
     /// - Parameter defaults: where the list is kept; nil forgets it.
-    init(service: any PrinterService, defaults: UserDefaults?, keychain: Keychain = Keychain(), isSimulated: Bool) {
+    init(service: any PrinterService, links: [PrinterLink] = PrinterLink.allCases, defaults: UserDefaults?, keychain: Keychain = Keychain(), isSimulated: Bool) {
+        self.links = links
         self.service = service
         self.defaults = defaults
         self.keychain = keychain

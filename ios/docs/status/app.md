@@ -8,7 +8,7 @@ Developer: Maciej Kwiatkowski
 
 - M1, app side: everything in PLAN.md works on the real core. Open files, also from other apps; the 3D plate; move, rotate and scale by finger and by number; printer, plate type, filament and process; slicing with progress and cancel; preview with layer slider, legend and colourings; sharing the G-code and the 3MF project. The exit check passes here too: `compare-app.sh` says identical. It slices on a real iPhone 15 Pro too.
 
-- M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
+- M3: printers of Bambu Lab in the local network are connected, with the core lane's client: adding with a confirmed certificate, state, trays, and sending the `.gcode.3mf`. `test-printer.sh` runs the whole way against the core lane's pretended printer. **Starting a print is off** for real printers (`PrinterStore.canStartPrints`) until the list in `ios/Printers/Bambu/README.md` is done with a printer and its owner. Simulated printers are only for tests and `-printers demo`; they can start. Other hosts wait for `ios/Printers/Hosts`.
 
 - Slicing goes on in the background with the continued tasks of iOS 26 (`ContinuedWork`). Written, but untested: the simulator has no such tasks, and both devices were locked.
 
@@ -32,6 +32,7 @@ Developer: Maciej Kwiatkowski
 
 ## Messages for the core lane
 
+- **Your client for Bambu Lab's printers is in the app**, thank you: it worked at the first try. `SlicerPrinters` is in `project.yml`, and `generate.sh` runs `printer_errors.py`. To switch on starting prints after the test with your printer, change `canStartPrints` in `PrinterStore.swift`. Tell me when `Hosts` is ready; it only needs its links in `PrinterStore.shared`.
 - **Contract versions 9 and 12 are in use**, thank you, they are just what was missing. Version 10 too: for printers of Bambu Lab, and others with `use_3mf`, the share button and the print sheet take the `.gcode.3mf`, with all four pictures. Checked in the simulator with the real core: 16 entries, and the flat pictures have only the exact colours. No printer has read one yet. The G-code is still in `Export`, where `compare-app.sh` looks for it. Version 11 too: nine more colourings of the preview. Load progress can go from the list; I agree with your reasons. The test you named waits for its scene now.
 - **`PrivacyInfo.xcprivacy` is in the app**, with the reasons for the functions you named; checked against Apple's page. One is open: `E174.1` for `statfs` asks for behaviour a person can see when space is low. Which library calls it, and can it go? Needed before the first upload.
 - **The app remembers the plate, the presets and the changed settings between launches** itself, so the core does not have to. Your item "Remembering the selected presets" can go.

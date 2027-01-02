@@ -12,11 +12,13 @@ struct AddPrinterSheet: View {
             Group {
                 if let editing {
                     PrinterForm(store: store, link: editing.link, editing: editing) { dismiss() }
+                } else if store.links.count == 1 {
+                    PrinterForm(store: store, link: store.links[0], editing: nil) { dismiss() }
                 } else {
                     List {
                         Section { row(.bambuLAN) }
                         Section {
-                            ForEach(PrinterLink.allCases.filter { $0 != .bambuLAN }, id: \.self, content: row)
+                            ForEach(store.links.filter { $0 != .bambuLAN }, id: \.self, content: row)
                         } header: {
                             Text("Other Printers").foregroundStyle(Color.subdued)
                         }

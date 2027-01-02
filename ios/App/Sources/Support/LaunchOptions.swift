@@ -13,6 +13,8 @@ import SwiftUI
 ///     -remembers new|yes        keeps presets and plate in a place for tests; new starts with an empty one. Without it MockEngine
 ///                               forgets everything, and the plate is forgotten with -open
 ///     -printers demo            adds a simulated printer
+///     -printers real            real connections, also with MockEngine: for the pretended printer in ios/Printers/mock
+///     -printer-files-port N    where that printer takes files
 ///     -printers fast            the same, and everything it does takes a tenth of the time
 ///     -engine mock              MockEngine, also when the real core is linked
 ///     -benchmark toolpaths      measures the toolpath renderer instead of showing the app
@@ -26,6 +28,8 @@ struct LaunchOptions {
     var usesMockEngine = false
     var hasDemoPrinter = false
     var usesFastPrinters = false
+    var usesRealPrinters = false
+    var printerFilesPort: UInt16?
     var firstRun: Bool?
     private var remembersForTests = false
     var models: [URL] = []
@@ -61,7 +65,9 @@ struct LaunchOptions {
             }
         }
         let printers = Self.value(of: "-printers", in: arguments)
-        hasDemoPrinter = printers != nil
+        usesRealPrinters = printers == "real"
+        hasDemoPrinter = printers != nil && !usesRealPrinters
+        printerFilesPort = Self.value(of: "-printer-files-port", in: arguments).flatMap(UInt16.init)
         usesFastPrinters = printers == "fast"
         usesMockEngine = Self.value(of: "-engine", in: arguments) == "mock"
         benchmark = Self.value(of: "-benchmark", in: arguments)

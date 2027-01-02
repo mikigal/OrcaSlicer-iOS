@@ -2680,6 +2680,16 @@
         }
       }
     },
+    "Send the File" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyślij plik"
+          }
+        }
+      }
+    },
     "Sending, %@" : {
       "localizations" : {
         "pl" : {
@@ -3008,6 +3018,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rozpocznij drukowanie"
+          }
+        }
+      }
+    },
+    "Start the print at the printer. From here it comes after tests with real printers." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk uruchom na drukarce. Z aplikacji będzie to możliwe po testach z prawdziwymi drukarkami."
           }
         }
       }

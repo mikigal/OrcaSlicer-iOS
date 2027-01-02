@@ -122,6 +122,8 @@ generate_project() {
     "$APP_SCRIPTS_DIR/extract_settings.py" --out "$BUILD_DIR/Generated"
     # And their translations. Coverage: ios/build/Generated/translations-report.md
     "$APP_SCRIPTS_DIR/extract_translations.py" --out "$BUILD_DIR/Generated"
+    # What the error codes of printers mean.
+    "$IOS_DIR/scripts/core/printer_errors.py"
     # Link the real core when it has been built (ios/scripts/core/package.sh); otherwise the app has MockEngine only.
     SLICER_CORE=NO
     [[ -d "$BUILD_DIR/SlicerCore.xcframework" ]] && SLICER_CORE=YES

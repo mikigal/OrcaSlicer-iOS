@@ -27,8 +27,13 @@ struct PrinterStoreTests {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let printer = bambu()
         try store(defaults).add(printer, code)
-        let saved = try #require(defaults.data(forKey: "printers"))
+        let saved = try #require(defaults.data(forKey: "networkPrinters"))
         #expect(!String(decoding: saved, as: UTF8.self).contains(MockPrinterService.accessCode))
+
+        // Beside what the app keeps for the presets of printers.
+        let setups = [Workspace.PrinterSetup(selection: .init(printer: "P", process: "S", filaments: ["F"]), settings: [])]
+        SelectionStore(defaults: defaults).savePrinters(setups)
+        #expect(SelectionStore(defaults: defaults).loadPrinters() == setups)
 
         let later = store(defaults)
         #expect(later.printers == [printer])
@@ -56,6 +61,12 @@ struct PrinterStoreTests {
         try await store.stop(printer)
         for _ in 0..<1000 where store.states[printer.id]?.activity == .printing { try await Task.sleep(for: .milliseconds(5)) }
         #expect(store.states[printer.id]?.activity == .failed("Stopped"))
+    }
+
+    /// Nobody has tried it with a real printer yet.
+    @Test func onlyPretendedPrintersStartPrints() {
+        #expect(store().canStartPrints)
+        #expect(!PrinterStore(service: MockPrinterService(), links: [.bambuLAN], defaults: nil, isSimulated: false).canStartPrints)
     }
 
     @Test func aBrokenTransferIsReportedAndCanBeRepeated() async throws {

@@ -80,8 +80,8 @@ struct PrintSheet: View {
             }
         }
         .disabled(store.isSending)
-        if let printer, printer.link.abilities.contains(.filamentMapping), let trays = state?.trays, !trays.isEmpty { mapping(trays) }
-        if let printer, printer.link.abilities.contains(.preparation) {
+        if store.canStartPrints, let printer, printer.link.abilities.contains(.filamentMapping), let trays = state?.trays, !trays.isEmpty { mapping(trays) }
+        if store.canStartPrints, let printer, printer.link.abilities.contains(.preparation) {
             Section {
                 Toggle("Level the Bed", isOn: $options.levelsBed)
                 Toggle("Calibrate the Flow", isOn: $options.calibratesFlow)
@@ -139,14 +139,16 @@ struct PrintSheet: View {
             }
             Text("Keep the app open until the file is sent.").font(.footnote)
         } else if let printer {
-            if printer.link.abilities.contains(.startAfterSending) {
+            if !store.canStartPrints {
+                Text("Start the print at the printer. From here it comes after tests with real printers.").font(.footnote)
+            } else if printer.link.abilities.contains(.startAfterSending) {
                 Button { isConfirming = true } label: { Label("Print", systemImage: "printer").frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent)
                     .tint(.action)
                     .disabled(!canStart)
                     .accessibilityIdentifier(AccessibilityID.Print.start)
             }
-            Button { send(starts: false) } label: { Text("Only Send the File").frame(maxWidth: .infinity, minHeight: 34) }
+            Button { send(starts: false) } label: { Text(store.canStartPrints ? "Only Send the File" : "Send the File").frame(maxWidth: .infinity, minHeight: 34) }
                 .buttonStyle(.bordered)
                 .tint(.actionText)
                 .disabled(!canSend)
