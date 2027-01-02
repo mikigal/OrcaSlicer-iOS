@@ -37,7 +37,8 @@ private struct PlateView: View {
     @State private var drag: Drag?
     /// A narrow window looks like an iPhone, also on an iPad.
     @Environment(\.horizontalSizeClass) private var sizeClass
-    private var isWide: Bool { sizeClass == .regular }
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var isWide: Bool { .hasRoomBeside(sizeClass, heightClass) }
 
     /// A finger on the selected model: where it was, and the point of the model that stays below the finger.
     private struct Drag {
@@ -51,7 +52,7 @@ private struct PlateView: View {
     var body: some View {
         CanvasAndControls(isWide: isWide) {
             ZStack {
-                canvas
+                canvas.belowBars(isWide)
                 if workspace.models.isEmpty { empty }
                 if workspace.canUndo || workspace.canRedo { undoButtons }
                 if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
@@ -67,8 +68,13 @@ private struct PlateView: View {
             } isTargeted: { isDropTarget = $0 }
         } controls: {
             VStack(spacing: 0) {
-                if isWide { lists }
-                panel
+                if heightClass == .compact, selected != nil {
+                    // On an iPhone that is held sideways there is no room for more.
+                    ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
+                } else {
+                    if isWide { lists }
+                    panel
+                }
             }
         }
         .toolbar {
@@ -206,17 +212,19 @@ private struct PlateView: View {
         .accessibilityIdentifier(AccessibilityID.Plate.column)
     }
 
+    /// The model that can be moved now.
+    private var selected: Workspace.Model? { workspace.isSlicing ? nil : workspace.models.first { $0.id == workspace.selected } }
+
     private var panel: some View {
         VStack(spacing: 10) {
-            let model = workspace.isSlicing ? nil : workspace.models.first { $0.id == workspace.selected }
-            if let model {
+            if let model = selected {
                 PlacementPanel(workspace: workspace, model: model)
                     // A new panel for each model, so that an unfinished number goes to the one it was typed for.
                     .id(model.id)
                     .disabled(workspace.isBusy)
-                if isWide { Divider() }
+                if isWide, heightClass != .compact { Divider() }
             }
-            if isWide || model == nil { slicePanel }
+            if selected == nil || (isWide && heightClass != .compact) { slicePanel }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)

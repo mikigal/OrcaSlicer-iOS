@@ -48,6 +48,25 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(element(AccessibilityID.Preview.step).waitForNonExistence(timeout: 5))
     }
 
+    /// The controls are beside the picture then, and no button is below the tabs.
+    func testHoldingTheIPhoneSideways() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad has room in every direction.")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch(screen: "plate", "-open", "cube-20mm.stl,cylinder-ascii.stl")
+        let model = element(AccessibilityID.Models.model("cube-20mm.stl"))
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(element(AccessibilityID.Plate.canvas).frame.height, app.frame.height * 0.9)
+        XCTAssertTrue(element(AccessibilityID.Plate.tools).isHittable && element(AccessibilityID.Plate.undo).isHittable)
+        capture("sideways-plate")
+        model.tap()
+        assertVisible(AccessibilityID.Placement.x)
+        capture("sideways-selected")
+        element(AccessibilityID.Placement.done).tap()
+        slice()
+        XCTAssertTrue(element(AccessibilityID.Preview.layer).isHittable)
+        capture("sideways-preview")
+    }
+
     func testMovingAModel() {
         openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
         // Selected in the list, moved by a finger: the selected model is in the picture's middle or right of it.

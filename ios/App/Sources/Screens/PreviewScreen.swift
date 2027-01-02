@@ -9,12 +9,13 @@ struct PreviewScreen: View {
     @State private var style = ToolpathStyle()
     /// A narrow window looks like an iPhone, also on an iPad.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var heightClass
 
     var body: some View {
         NavigationStack {
             Group {
                 if let workspace = session.workspace, let output = workspace.output {
-                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, isWide: sizeClass == .regular, style: $style)
+                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, isWide: .hasRoomBeside(sizeClass, heightClass), style: $style)
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
                 } else if case .running(let progress) = session.workspace?.slicing {
@@ -60,8 +61,9 @@ private struct PreviewView: View {
             if let graphics = Graphics.shared {
                 SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"), framing: framing)
                     .accessibilityIdentifier(AccessibilityID.Preview.canvas)
+                    .belowBars(isWide)
             } else {
-                Color(.systemGroupedBackground)
+                Color(.systemGroupedBackground).belowBars(isWide)
             }
         } controls: {
             VStack(spacing: 0) {

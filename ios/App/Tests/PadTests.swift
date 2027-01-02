@@ -39,6 +39,7 @@ struct PadTests {
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
         window.traitOverrides.horizontalSizeClass = .regular
+        window.traitOverrides.verticalSizeClass = .regular // also when the simulator lies on its side
         window.rootViewController = UIHostingController(rootView: PlateScreen(session: session, navigation: AppNavigation()))
         window.makeKeyAndVisible()
 

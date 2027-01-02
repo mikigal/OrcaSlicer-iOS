@@ -13,11 +13,16 @@ struct CanvasAndControls<Canvas: View, Controls: View>: View {
     var body: some View {
         let layout = isWide ? AnyLayout(ColumnLayout(columnWidth: columnWidth, share: textSize.isAccessibilitySize ? 0.5 : 0.45)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
-            // Below the bars too: only the controls have to stay clear of them. Not below the keyboard.
-            canvas.ignoresSafeArea(.container, edges: isWide ? .all : [])
+            canvas
             controls
         }
     }
+}
+
+extension Bool {
+    /// Whether the controls of a 3D view go beside it: in a wide window, and on an iPhone that is held sideways, where below it
+    /// they would leave only a strip for the picture.
+    static func hasRoomBeside(_ width: UserInterfaceSizeClass?, _ height: UserInterfaceSizeClass?) -> Bool { width == .regular || height == .compact }
 }
 
 /// Gives the second view a column on the right, and the first one the rest.
@@ -37,6 +42,10 @@ private struct ColumnLayout: Layout {
 }
 
 extension View {
+    /// For the 3D view itself: in a wide window it goes below the bars. Buttons on top of it have to stay clear of them, and
+    /// nothing goes below the keyboard.
+    func belowBars(_ isWide: Bool) -> some View { ignoresSafeArea(.container, edges: isWide ? .all : []) }
+
     /// For the list of a split view. The system's see-through background makes its text hard to read.
     func inSidebar(_ isWide: Bool) -> some View {
         scrollContentBackground(isWide ? .hidden : .automatic).background(isWide ? Color(.systemGray5) : .clear)
