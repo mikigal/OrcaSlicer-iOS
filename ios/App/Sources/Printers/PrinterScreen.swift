@@ -31,7 +31,7 @@ struct PrinterScreen: View {
                     picture
                     temperatures(state)
                     if !state.trays.isEmpty { trays(state.trays) }
-                } else if !printer.link.abilities.contains(.status) {
+                } else if !printer.abilities.contains(.status) {
                     Text("This printer can receive files. What it is doing is shown on its own page.")
                 }
                 details(printer)
@@ -99,7 +99,7 @@ struct PrinterScreen: View {
                     .font(.footnote.monospacedDigit())
                 }
             }
-            if printer.link.abilities.contains(.control), state.hasPrint {
+            if printer.abilities.contains(.control), state.hasPrint {
                 switch state.activity {
                 case .paused:
                     Button("Resume", systemImage: "play.fill") { perform { () async throws(PrinterError) in try await store.resume(printer) } }
@@ -158,7 +158,7 @@ struct PrinterScreen: View {
             if let model = printer.model { LabeledContent("Model", value: model) }
             LabeledContent("Connection", value: printer.link.title)
             LabeledContent("Address", value: printer.address)
-            if printer.link.abilities.contains(.webPage), let url = URL(string: printer.address.contains("://") ? printer.address : "http://\(printer.address)") {
+            if printer.abilities.contains(.webPage), let url = URL(string: printer.address.contains("://") ? printer.address : "http://\(printer.address)") {
                 Link("Open Its Web Page", destination: url)
             }
             Button("Edit") { isEditing = true }.accessibilityIdentifier(AccessibilityID.Printers.edit)

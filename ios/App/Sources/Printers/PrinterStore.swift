@@ -132,7 +132,7 @@ final class PrinterStore {
 
     /// Keeps the states up to date until the task is cancelled: while a screen shows them.
     func watch(_ printer: Printer) async {
-        guard printer.link.abilities.contains(.status) else { return }
+        guard printer.abilities.contains(.status) else { return }
         for await state in await connection(printer).states() {
             guard printers.contains(where: { $0.id == printer.id }) else { return }
             states[printer.id] = state

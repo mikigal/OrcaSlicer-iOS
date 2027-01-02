@@ -32,6 +32,7 @@ public enum PrinterLink: String, Codable, Sendable, CaseIterable {
         switch self {
         case .bambuLAN: [.status, .control, .startAfterSending, .filamentMapping, .preparation]
         case .moonraker: [.status, .control, .startAfterSending, .webPage]
+        case .elegoolink, .flashforge: [.startAfterSending, .preparation, .webPage]
         case .flashair: []
         default: [.startAfterSending, .webPage]
         }
@@ -67,8 +68,15 @@ public struct Printer: Codable, Sendable, Identifiable, Equatable {
     public var model: String?
     /// The certificate a person has confirmed. Another one is refused.
     public var certificate: String?
+    /// Which printer of a server with several, by the name the server uses in addresses. nil when it has one.
+    public var unit: String?
 
-    public init(id: UUID = UUID(), name: String, link: PrinterLink, address: String, serialNumber: String? = nil, user: String? = nil, model: String? = nil, certificate: String? = nil) {
+    /// What this one can do. A few models can do less than others that are reached in the same way.
+    public var abilities: PrinterAbilities {
+        model == "Elegoo Centauri Carbon 2" ? link.abilities.subtracting(.startAfterSending) : link.abilities
+    }
+
+    public init(id: UUID = UUID(), name: String, link: PrinterLink, address: String, serialNumber: String? = nil, user: String? = nil, model: String? = nil, certificate: String? = nil, unit: String? = nil) {
         self.id = id
         self.name = name
         self.link = link
@@ -77,6 +85,7 @@ public struct Printer: Codable, Sendable, Identifiable, Equatable {
         self.user = user
         self.model = model
         self.certificate = certificate
+        self.unit = unit
     }
 }
 

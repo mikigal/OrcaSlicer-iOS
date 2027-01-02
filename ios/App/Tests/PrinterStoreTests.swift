@@ -123,6 +123,13 @@ struct PrinterStoreTests {
         #expect(store.sending == nil)
     }
 
+    @Test func someModelsCanDoLess() {
+        var printer = Printer(name: "Test", link: .elegoolink, address: "a", model: "Elegoo Centauri Carbon")
+        #expect(printer.abilities == [.startAfterSending, .preparation, .webPage])
+        printer.model = "Elegoo Centauri Carbon 2"
+        #expect(!printer.abilities.contains(.startAfterSending) && printer.abilities.contains(.webPage))
+    }
+
     @Test func filamentsFindTheirTrays() {
         let trays = [PrinterState.Tray(id: 0, label: "A1", material: "PLA", color: "FF0000"), .init(id: 1, label: "A2", material: "PLA", color: "#0000FFFF"),
                      .init(id: 2, label: "A3", material: "PETG", color: "0000FF"), .init(id: 3, label: "A4", material: nil, color: nil)]

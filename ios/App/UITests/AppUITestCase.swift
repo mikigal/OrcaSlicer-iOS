@@ -133,7 +133,7 @@ class AppUITestCase: XCTestCase {
     func closePage() { if !isWide { goBack() } }
 
     /// A point of the plate without a model, in parts of the 3D view.
-    var besideTheModels: CGVector { isWide ? CGVector(dx: 0.05, dy: 0.3) : CGVector(dx: 0.05, dy: 0.05) }
+    var besideTheModels: CGVector { CGVector(dx: 0.05, dy: 0.35) }
 
     func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch

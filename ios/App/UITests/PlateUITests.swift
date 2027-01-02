@@ -473,7 +473,7 @@ final class PlateUITests: AppUITestCase {
         let page = element(AccessibilityID.Settings.link("process.strength"))
         XCTAssertTrue(page.waitForExistence(timeout: 10))
         capture("object-settings")
-        try auditAccessibility(unclipped: [""])
+        try auditAccessibility(unclipped: ["", "Add Height Range"])
         page.tap()
         let loops = element(AccessibilityID.Settings.control("wall_loops"))
         XCTAssertTrue(loops.waitForExistence(timeout: 10))
@@ -515,7 +515,7 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(part.waitForExistence(timeout: 10))
         capture("parts")
         // The system's pickers, which have a second line for a long name, and a label with a symbol.
-        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C", "Move, Turn and Scale", "Printed Part", ""]
+        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C", "Move, Turn and Scale", "Printed Part", "Add Height Range", ""]
         try auditAccessibility(unclipped: names)
         part.tap()
         let filament = element(AccessibilityID.ObjectSettings.filament)
@@ -675,7 +675,7 @@ final class PlateUITests: AppUITestCase {
         let range = element(AccessibilityID.ObjectSettings.range(0))
         XCTAssertTrue(range.waitForExistence(timeout: 10))
         capture("ranges")
-        try auditAccessibility(unclipped: [""])
+        try auditAccessibility(unclipped: ["", "Add Height Range"])
         range.tap()
         XCTAssertTrue(element(AccessibilityID.ObjectSettings.layerHeight).waitForExistence(timeout: 10))
         type("10", into: AccessibilityID.ObjectSettings.to)

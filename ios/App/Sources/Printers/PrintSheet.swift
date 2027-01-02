@@ -80,8 +80,8 @@ struct PrintSheet: View {
             }
         }
         .disabled(store.isSending)
-        if store.canStartPrints, let printer, printer.link.abilities.contains(.filamentMapping), let trays = state?.trays, !trays.isEmpty { mapping(trays) }
-        if store.canStartPrints, let printer, printer.link.abilities.contains(.preparation) {
+        if store.canStartPrints, let printer, printer.abilities.contains(.filamentMapping), let trays = state?.trays, !trays.isEmpty { mapping(trays) }
+        if store.canStartPrints, let printer, printer.abilities.contains(.preparation) {
             Section {
                 Toggle("Level the Bed", isOn: $options.levelsBed)
                 Toggle("Calibrate the Flow", isOn: $options.calibratesFlow)
@@ -141,7 +141,7 @@ struct PrintSheet: View {
         } else if let printer {
             if !store.canStartPrints {
                 Text("Start the print at the printer. From here it comes after tests with real printers.").font(.footnote)
-            } else if printer.link.abilities.contains(.startAfterSending) {
+            } else if printer.abilities.contains(.startAfterSending) {
                 Button { isConfirming = true } label: { Label("Print", systemImage: "printer").frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent)
                     .tint(.action)
@@ -204,7 +204,7 @@ struct PrintSheet: View {
     /// Starting needs more than sending: a wrong start can damage a printer.
     private var canStart: Bool {
         guard canSend, warnings.isEmpty, let printer else { return false }
-        guard printer.link.abilities.contains(.status) else { return true }
+        guard printer.abilities.contains(.status) else { return true }
         guard let state, state.isFree else { return false }
         return state.trays.isEmpty || used.allSatisfy { options.trays.indices.contains($0.slot) && options.trays[$0.slot] != nil }
     }
