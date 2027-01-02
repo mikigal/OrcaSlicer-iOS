@@ -260,6 +260,7 @@ final class PolishUITests: AppUITestCase {
             menu.tap()
             app.buttons["Dodaj płytę"].firstMatch.tap()
             XCTAssertTrue(menu.wait(for: \.label, toEqual: "Płyta: Płyta 2", timeout: 10))
+            capture("polish-beds-empty" + end)
             menu.tap()
             sleep(1)
             capture("polish-beds-menu" + end)

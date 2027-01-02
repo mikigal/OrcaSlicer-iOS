@@ -52,8 +52,6 @@ struct BedMenu: View {
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
-        // It lies on the picture. Holding it does not show it larger, but the menu is.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .menuOrder(.fixed)
         .tint(.primary)
         .background(Color(.systemBackground), in: .capsule)
