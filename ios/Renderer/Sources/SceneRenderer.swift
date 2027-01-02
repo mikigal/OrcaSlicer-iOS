@@ -8,6 +8,8 @@ public struct PlacedMesh: Sendable {
     public var geometry: MeshGeometry
     public var transform: simd_float4x4
     public var isSelected: Bool
+    /// Red, green, blue and alpha, sRGB. nil is the colour of the app.
+    public var color: SIMD4<UInt8>?
 
     public init(_ geometry: MeshGeometry, transform: simd_float4x4 = matrix_identity_float4x4, isSelected: Bool = false) {
         self.geometry = geometry
@@ -48,13 +50,16 @@ public struct SceneContent {
 public final class SceneRenderer: @unchecked Sendable { // nothing changes after init
     public static let colorFormat = MTLPixelFormat.bgra8Unorm_srgb
     public static let depthFormat = MTLPixelFormat.depth32Float
+    static let exactFormat = MTLPixelFormat.bgra8Unorm
 
     public let device: any MTLDevice
     let sampleCount: Int
     private let toolpaths: any MTLRenderPipelineState
     private let flat: any MTLRenderPipelineState
     private let mesh: any MTLRenderPipelineState
-    private let depthState: any MTLDepthStencilState
+    /// Writes the numbers of a colour as they are: no light, no smooth edges, no conversion.
+    let exact: any MTLRenderPipelineState
+    let depthState: any MTLDepthStencilState
     private let onTop: any MTLDepthStencilState
     private let palette: any MTLBuffer
 
@@ -66,18 +71,19 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
             throw EngineError(.internalError, "The app's shaders are missing.")
         }
         let library = try device.makeLibrary(source: String(contentsOf: source, encoding: .utf8), options: nil)
-        func pipeline(_ vertex: String, _ fragment: String) throws -> any MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, _ format: MTLPixelFormat = SceneRenderer.colorFormat, samples: Int = sampleCount) throws -> any MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: vertex)
             d.fragmentFunction = library.makeFunction(name: fragment)
-            d.colorAttachments[0].pixelFormat = Self.colorFormat
+            d.colorAttachments[0].pixelFormat = format
             d.depthAttachmentPixelFormat = Self.depthFormat
-            d.rasterSampleCount = sampleCount
+            d.rasterSampleCount = samples
             return try device.makeRenderPipelineState(descriptor: d)
         }
         toolpaths = try pipeline("toolpath_vertex", "toolpath_fragment")
         flat = try pipeline("flat_vertex", "flat_fragment")
         mesh = try pipeline("mesh_vertex", "mesh_fragment")
+        exact = try pipeline("mesh_vertex", "flat_fragment", Self.exactFormat, samples: 1)
 
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .greater
@@ -97,7 +103,12 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
 
     /// Width and height are in pixels.
     public func draw(_ content: SceneContent, camera: Camera, width: Int, height: Int, into encoder: any MTLRenderCommandEncoder) {
-        var uniforms = camera.uniforms(width: width, height: height)
+        draw(content, camera: camera, other: nil, width: width, height: height, into: encoder)
+    }
+
+    /// - Parameter other: replaces what the camera sees.
+    func draw(_ content: SceneContent, camera: Camera, other: Uniforms?, width: Int, height: Int, into encoder: any MTLRenderCommandEncoder) {
+        var uniforms = other ?? camera.uniforms(width: width, height: height)
         uniforms.coloring = content.style.coloring.rawValue
         uniforms.hidden = content.style.hiddenMask
         if let range = content.toolpaths?.statistics.range(of: content.style.coloring) {
@@ -121,13 +132,8 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
         if !content.meshes.isEmpty {
             encoder.setRenderPipelineState(mesh)
             for mesh in content.meshes {
-                var color: SIMD4<Float16> = mesh.isSelected ? [1.0, 0.45, 0.08, 1] : [0.10, 0.62, 0.52, 1]
-                var transform = mesh.transform
-                encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float16>>.stride, index: 1)
-                encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
-                encoder.setVertexBuffer(mesh.geometry.positions, offset: 0, index: 0)
-                encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.geometry.indexCount, indexType: .uint32,
-                                              indexBuffer: mesh.geometry.indices, indexBufferOffset: 0)
+                let own = mesh.color.map { SIMD4(Float16(Self.decode($0.x)), Float16(Self.decode($0.y)), Float16(Self.decode($0.z)), 1) }
+                draw(mesh, own ?? (mesh.isSelected ? [1.0, 0.45, 0.08, 1] : [0.10, 0.62, 0.52, 1]), encoder)
             }
         }
         if let scene = content.toolpaths, case let layers = (content.layers ?? 0..<scene.layerCount).clamped(to: 0..<scene.layerCount), !layers.isEmpty {
@@ -149,6 +155,16 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
             // A light edge around dark marks is visible on every colour.
             for (width, color) in [(Float(1.6), SIMD3<Float>(1, 1, 1)), (1, [0.02, 0.06, 0.25])] { draw(content.marks, width, color, camera, encoder) }
         }
+    }
+
+    /// With the pipeline that is set.
+    func draw(_ mesh: PlacedMesh, _ color: SIMD4<Float16>, _ encoder: any MTLRenderCommandEncoder) {
+        var color = color, transform = mesh.transform
+        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float16>>.stride, index: 1)
+        encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+        encoder.setVertexBuffer(mesh.geometry.positions, offset: 0, index: 0)
+        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.geometry.indexCount, indexType: .uint32,
+                                      indexBuffer: mesh.geometry.indices, indexBufferOffset: 0)
     }
 
     /// Discs, and strips between them, that always face the camera and keep their size in the picture.

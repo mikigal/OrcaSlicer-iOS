@@ -105,7 +105,8 @@ final class PrinterStore {
     var isSending: Bool { if case .running = sending { true } else { false } }
 
     /// Sends a file and returns at once. `finished` is called when the printer has it.
-    func send(_ file: URL, as name: String, to printer: Printer, options: PrintOptions, finished: @escaping () -> Void) {
+    /// - Parameter file: makes the file, or says where it is.
+    func send(_ file: @escaping @Sendable () async throws -> URL, as name: String, to printer: Printer, options: PrintOptions, finished: @escaping () -> Void) {
         guard !isSending else { return }
         sending = .running(printer: printer.id, progress: 0)
         // A little extra time when the app goes to the background. iOS decides how much; a large file may need longer.
@@ -113,7 +114,11 @@ final class PrinterStore {
         transfer = Task {
             defer { UIApplication.shared.endBackgroundTask(background) }
             do throws(PrinterError) {
-                try await connection(printer).send(file, as: name, options: options) { progress in
+                let made: URL
+                do { made = try await file() } catch {
+                    throw PrinterError(.rejected, (error as? EngineError)?.message.translated ?? error.localizedDescription)
+                }
+                try await connection(printer).send(made, as: name, options: options) { progress in
                     Task { @MainActor in
                         // These can arrive late.
                         if case .running(let id, let shown) = self.sending, progress > shown { self.sending = .running(printer: id, progress: progress) }

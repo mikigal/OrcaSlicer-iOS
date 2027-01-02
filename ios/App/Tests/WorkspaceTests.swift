@@ -582,6 +582,36 @@ struct WorkspaceTests {
         #expect(try Data(contentsOf: file).count > 0)
     }
 
+    @Test func printersOfBambuLabGetA3MF() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        w.slice()
+        await w.finishSlicing()
+        var output = try #require(w.output)
+        #expect(output.needs3MF)
+        let file = try await output.printerFile()
+        #expect(file.lastPathComponent == output.summary.filename + ".3mf" && output.printerFileName == file.lastPathComponent)
+        let data = try Data(contentsOf: file)
+        for name in ["Metadata/plate_1.gcode", "Metadata/plate_1.png", "Metadata/plate_no_light_1.png", "Metadata/top_1.png", "Metadata/pick_1.png"] {
+            #expect(data.range(of: Data(name.utf8)) != nil, "\(name)")
+        }
+        #expect(try await output.printerFile() == file)
+
+        // Also for a preset of one's own, and not for others.
+        await w.settings.change(.init(kind: .printer, key: "machine_end_gcode", index: 0), to: "M84")
+        try await w.savePreset(.printer, slot: 0, as: "Workshop X1C", replacing: false)
+        w.slice()
+        await w.finishSlicing()
+        #expect(w.output?.needs3MF == true)
+        await w.installVendor("Prusa")
+        await w.select(.printer, "Prusa MK4 0.4 nozzle")
+        w.slice()
+        await w.finishSlicing()
+        output = try #require(w.output)
+        #expect(!output.needs3MF)
+        #expect(try await output.printerFile() == output.file)
+    }
+
     // MARK: Settings of a project
 
     @Test func theSettingsOfAProjectAreOnlyOffered() async throws {

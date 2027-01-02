@@ -4,6 +4,38 @@
     "" : {
       "shouldTranslate" : false
     },
+    "“%@” is not in this app. “%@” is selected instead, with the settings that differ." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” is not in this app. “%2$@” is selected instead, with the settings that differ."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” nie ma w tej aplikacji. Zamiast tego wybrano „%2$@” ze zmienionymi ustawieniami z projektu."
+          }
+        }
+      }
+    },
+    "“%@” was saved for %@ with %@. This replaces your presets and all settings you changed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” was saved for %2$@ with %3$@. This replaces your presets and all settings you changed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt „%1$@” zapisano dla drukarki %2$@. Profile: %3$@. Zastąpią one Twoje profile i wszystkie zmienione ustawienia."
+          }
+        }
+      }
+    },
     "%@" : {
       "shouldTranslate" : false
     },
@@ -115,6 +147,22 @@
     },
     "%lld" : {
       "shouldTranslate" : false
+    },
+    "%lld °C of %lld °C" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld °C of %2$lld °C"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld °C z %2$lld °C"
+          }
+        }
+      }
     },
     "%lld changes" : {
       "localizations" : {
@@ -268,22 +316,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%lld °C of %lld °C" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld °C of %2$lld °C"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld °C z %2$lld °C"
           }
         }
       }
@@ -748,16 +780,6 @@
         }
       }
     },
-    "Delete Preset" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usuń profil"
-          }
-        }
-      }
-    },
     "Delete “%@” for good, with the presets that were made for it: %@?" : {
       "localizations" : {
         "en" : {
@@ -780,6 +802,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usunąć na stałe „%@”?"
+          }
+        }
+      }
+    },
+    "Delete Preset" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń profil"
           }
         }
       }
@@ -944,6 +976,16 @@
         }
       }
     },
+    "File for the Printer (3MF)" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plik dla drukarki (3MF)"
+          }
+        }
+      }
+    },
     "Finished" : {
       "localizations" : {
         "pl" : {
@@ -976,6 +1018,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Z drukarki lub procesu: %@"
+          }
+        }
+      }
+    },
+    "G-Code" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "G-code"
           }
         }
       }
@@ -1023,12 +1075,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Ukryj %lld ustawienie bez wpływu"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -1039,6 +1085,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Ukryj %lld ustawień bez wpływu"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ukryj %lld ustawienie bez wpływu"
                 }
               },
               "other" : {
@@ -2305,12 +2357,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmianę w filamencie…"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2321,6 +2367,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Zapisz %lld zmian w filamencie…"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zapisz %lld zmianę w filamencie…"
                 }
               },
               "other" : {
@@ -2357,12 +2409,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmianę w drukarce…"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2373,6 +2419,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Zapisz %lld zmian w drukarce…"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zapisz %lld zmianę w drukarce…"
                 }
               },
               "other" : {
@@ -2409,12 +2461,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Zapisz %lld zmianę w procesie…"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2425,6 +2471,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Zapisz %lld zmian w procesie…"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zapisz %lld zmianę w procesie…"
                 }
               },
               "other" : {
@@ -2558,6 +2610,16 @@
         }
       }
     },
+    "Share" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udostępnij"
+          }
+        }
+      }
+    },
     "Share G-Code" : {
       "localizations" : {
         "pl" : {
@@ -2601,12 +2663,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Pokaż %lld ustawienie bez wpływu"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2617,6 +2673,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Pokaż %lld ustawień bez wpływu"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Pokaż %lld ustawienie bez wpływu"
                 }
               },
               "other" : {
@@ -3352,38 +3414,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Twoja drukarka"
-          }
-        }
-      }
-    },
-    "“%@” is not in this app. “%@” is selected instead, with the settings that differ." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” is not in this app. “%2$@” is selected instead, with the settings that differ."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%1$@” nie ma w tej aplikacji. Zamiast tego wybrano „%2$@” ze zmienionymi ustawieniami z projektu."
-          }
-        }
-      }
-    },
-    "“%@” was saved for %@ with %@. This replaces your presets and all settings you changed." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” was saved for %2$@ with %3$@. This replaces your presets and all settings you changed."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Projekt „%1$@” zapisano dla drukarki %2$@. Profile: %3$@. Zastąpią one Twoje profile i wszystkie zmienione ustawienia."
           }
         }
       }

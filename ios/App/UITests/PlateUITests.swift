@@ -30,6 +30,9 @@ final class PlateUITests: AppUITestCase {
         capture("preview-cut")
 
         element(AccessibilityID.Preview.share).tap()
+        XCTAssertTrue(element(AccessibilityID.Preview.shareGCode).waitForExistence(timeout: 5))
+        capture("preview-share-choice")
+        element(AccessibilityID.Preview.sharePrinterFile).tap()
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15))
         capture("preview-share")
     }
@@ -370,6 +373,9 @@ final class PlateUITests: AppUITestCase {
         slice(timeout: 120)
         assertValue(element(AccessibilityID.Preview.canvas), "Layer 100 of 100")
         capture("preview-engine-of-this-build")
+        element(AccessibilityID.Preview.share).tap()
+        element(AccessibilityID.Preview.sharePrinterFile).tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 30))
     }
 
     /// Orienting, arranging and duplicating with the real core when it is linked.

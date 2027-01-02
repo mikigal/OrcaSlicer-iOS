@@ -47,7 +47,7 @@ struct PrinterStoreTests {
         var options = PrintOptions()
         options.startsPrinting = true
         var isFinished = false
-        store.send(try file(), as: "cube", to: printer, options: options) { isFinished = true }
+        store.send({ [file = try file()] in file }, as: "cube", to: printer, options: options) { isFinished = true }
         #expect(store.isSending)
         await store.finishSending()
         #expect(isFinished && !store.isSending)
@@ -61,7 +61,7 @@ struct PrinterStoreTests {
     @Test func aBrokenTransferIsReportedAndCanBeRepeated() async throws {
         let store = store(), printer = bambu("breaks")
         try store.add(printer, code)
-        store.send(try file(), as: "cube", to: printer, options: .init()) { Issue.record("must not finish") }
+        store.send({ [file = try file()] in file }, as: "cube", to: printer, options: .init()) { Issue.record("must not finish") }
         await store.finishSending()
         guard case .failed(let error) = store.sending else { Issue.record("\(String(describing: store.sending))"); return }
         #expect(error.kind == .interrupted)
@@ -72,7 +72,7 @@ struct PrinterStoreTests {
     @Test func sendingCanBeCanceled() async throws {
         let store = PrinterStore(service: MockPrinterService(step: .milliseconds(20)), defaults: nil, keychain: keychain, isSimulated: true), printer = bambu()
         try store.add(printer, code)
-        store.send(try file(), as: "cube", to: printer, options: .init()) { Issue.record("must not finish") }
+        store.send({ [file = try file()] in file }, as: "cube", to: printer, options: .init()) { Issue.record("must not finish") }
         try await Task.sleep(for: .milliseconds(150))
         store.cancelSending()
         await store.finishSending()

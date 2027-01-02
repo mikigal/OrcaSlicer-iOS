@@ -36,7 +36,8 @@ enum MenuCommand: CaseIterable {
             navigation.finishTyping {
                 Task {
                     await workspace.finishAllChanges()
-                    if workspace.canExport, let file = workspace.output?.file { UIApplication.shared.share(file) }
+                    guard workspace.canExport, let output = workspace.output else { return }
+                    do { UIApplication.shared.share(try await output.printerFile()) } catch { workspace.show(error) }
                 }
             }
         case .undo:

@@ -33,6 +33,8 @@ class AppUITestCase: XCTestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", textSize.rawValue, "-appearance", dark ? "dark" : "light",
                                "-AppleLanguages", "(\(language.rawValue.prefix(2)))", "-AppleLocale", language.rawValue]
         if !realEngine { app.launchArguments += ["-engine", "mock"] }
+        // Otherwise it uses what a person has chosen in this simulator.
+        if realEngine, !arguments.contains("-remembers") { app.launchArguments += ["-remembers", "new"] }
         if !arguments.contains("-first-run") { app.launchArguments += ["-first-run", "no"] }
         if let screen { app.launchArguments += ["-screen", screen] }
         app.launchArguments += arguments

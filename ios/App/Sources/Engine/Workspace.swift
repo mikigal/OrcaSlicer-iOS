@@ -25,7 +25,22 @@ final class Workspace {
         let file: URL
         /// The state of the plate it was made from, see `Workspace.revision`.
         let revision: Int
+        /// Whether the printer wants `printerFile` and not the G-code.
+        let needs3MF: Bool
         var summary: SliceSummary { result.summary }
+
+        /// The name of `printerFile`.
+        nonisolated var printerFileName: String { file.lastPathComponent + ".3mf" }
+
+        /// What the printer takes. A 3MF is written when it is needed for the first time, because it takes a moment.
+        nonisolated func printerFile() async throws -> URL {
+            guard needs3MF else { return file }
+            let result = result, url = file.appendingPathExtension("3mf")
+            return try await Task.detached {
+                if !FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try result.export3MF(to: url) }
+                return url
+            }.value
+        }
         /// Why the G-code must not be printed.
         var blockingWarnings: [SliceSummary.Warning] { summary.warnings.filter(\.blocking) }
     }
@@ -904,9 +919,18 @@ final class Workspace {
     }
 
     /// For G-code and 3MF files: printers and other apps show the plate from it.
-    private var pictureSource: PictureSource? {
-        guard let draw = pictures else { return nil }
-        return { draw($0, $1)?.rgba }
+    private var pictureSource: PlatePictureSource? {
+        guard let graphics = Graphics.shared else { return nil }
+        let meshes = Dictionary(uniqueKeysWithValues: models.compactMap { model in model.geometry.map { (model.id, (geometry: $0, matrix: model.meshMatrix)) } })
+        let renderer = graphics.renderer, queue = graphics.queue
+        return { renderer.picture($0, of: meshes, queue: queue)?.rgba }
+    }
+
+    /// The printer reads the plate only from a 3MF with the G-code in it: all of Bambu Lab, and others with this setting.
+    private var needs3MF: Bool {
+        let presets = presets[.printer] ?? [], own = presets.first { $0.name == selection.printer }
+        let vendor = own?.vendor ?? presets.first { $0.name == own?.parent }?.vendor
+        return vendor == "BBL" || settings.presets[.printer]?.values["use_3mf"]?.texts.first == "1"
     }
 
     /// Waits until the engine has all placements.
@@ -964,10 +988,10 @@ final class Workspace {
                 try Task.checkCancellation()
                 // The engine copies the plate when the call reaches it. A change that gets in between makes the result
                 // outdated, which is the safe side.
-                let sliced = revision
+                let sliced = revision, needs3MF = needs3MF
                 let result = try await engine.slice(project, pictures: pictureSource) { step in Task { @MainActor in self.show(step) } }
                 let folder = Self.exportFolder.appending(path: UUID().uuidString)
-                output = try await Self.prepare(result, revision: sliced, in: folder, device: Graphics.shared?.device)
+                output = try await Self.prepare(result, revision: sliced, needs3MF: needs3MF, in: folder, device: Graphics.shared?.device)
                 keepExport(folder)
                 slicing = .idle
                 finished()
@@ -1001,15 +1025,18 @@ final class Workspace {
     func finishSlicing() async { await job?.value }
 
     /// Writes the G-code and prepares the picture, away from the main thread.
-    private nonisolated static func prepare(_ result: any SliceResult, revision: Int, in folder: URL, device: (any MTLDevice)?) async throws -> Output {
+    private nonisolated static func prepare(_ result: any SliceResult, revision: Int, needs3MF: Bool, in folder: URL, device: (any MTLDevice)?) async throws -> Output {
         try await Task.detached {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appending(path: fileName(result.summary.filename))
             try result.exportGCode(to: file)
             let preview = try result.preview()
-            return Output(result: result, preview: preview, scene: device.flatMap { ToolpathScene(preview: preview, device: $0) }, file: file, revision: revision)
+            return Output(result: result, preview: preview, scene: device.flatMap { ToolpathScene(preview: preview, device: $0) }, file: file, revision: revision, needs3MF: needs3MF)
         }.value
     }
+
+    /// For what went wrong outside of the workspace.
+    func show(_ error: any Error) { report(error) }
 
     private func report(_ error: any Error) {
         let text = (error as? EngineError)?.message.translated ?? error.localizedDescription

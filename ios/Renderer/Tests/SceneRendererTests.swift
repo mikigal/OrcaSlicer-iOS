@@ -1,3 +1,4 @@
+import os
 import CSlicerCore
 import Metal
 import simd
@@ -290,6 +291,46 @@ struct SceneRendererTests {
         }
         #expect(picture.cgImage?.width == width)
         #expect(renderer.picture(of: [], width: width, height: height, queue: queue) == nil)
+    }
+
+    /// The four pictures of a file for a printer. Programs read the flat ones, so their colours have to be exact.
+    @Test(arguments: PlatePicture.View.allCases) func picturesForAPrinter(view: PlatePicture.View) async throws {
+        let renderer = try SceneRenderer(device: device, sampleCount: 4), queue = try #require(device.makeCommandQueue())
+        let engine = try MockEngine(behavior: .instant), project = try await engine.createProject()
+        for (x, y) in [(40.0, 40.0), (200, 180)] {
+            try await engine.addFile(try #require(MockFixtures.modelURL("cube-20mm.stl")), to: project)
+            try await engine.placeObject(try #require(try await engine.objects(in: project).last).id, at: ObjectPlacement(position: [x, y, 0]), in: project)
+        }
+        var meshes: [ObjectID: (geometry: MeshGeometry, matrix: simd_double4x4)] = [:]
+        for object in try await engine.objects(in: project) {
+            meshes[object.id] = (try #require(MeshGeometry(mesh: try await engine.mesh(of: object.id, in: project), device: device)), object.matrix)
+        }
+        let drawn = OSAllocatedUnfairLock(initialState: [PlatePicture.View: (PlatePicture, Picture?)]())
+        let all = meshes
+        _ = try await engine.slice(project, pictures: { picture in
+            let image = renderer.picture(picture, of: all, queue: queue)
+            drawn.withLock { $0[picture.view] = (picture, image) }
+            return image?.rgba
+        }) { _ in }
+        let (wanted, image) = try #require(drawn.withLock { $0[view] }), rgba = try #require(image).rgba
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] { let i = (y * wanted.width + x) * 4; return Array(rgba[i..<i + 4]) }
+        #expect(pixel(0, 0) == [0, 0, 0, 0])
+        let colors = Set(stride(from: 0, to: rgba.count, by: 4).map { Array(rgba[$0..<$0 + 4]) })
+        let given = Set(wanted.objects.map { [$0.color.x, $0.color.y, $0.color.z, $0.color.w] })
+        switch view {
+        case .frontFlat, .topFlat: #expect(colors == given.union([[0, 0, 0, 0]]))
+        case .front: #expect(colors.count > 3) // three sides in different light
+        case .top: #expect(colors.count > 1)
+        }
+        if view == .top || view == .topFlat {
+            // From above, the first cube is at the lower left: 40 of 256 mm from both edges.
+            let at = Int(40.0 / 256 * 512)
+            #expect(pixel(at, 511 - at)[3] == wanted.objects[0].color.w && pixel(at, at)[3] == 0)
+            #expect(pixel(Int(200.0 / 256 * 512), 511 - Int(180.0 / 256 * 512))[3] == wanted.objects[1].color.w)
+            // As large as it is: 20 mm are 40 points.
+            let width = (0..<256).count { pixel($0, 511 - at)[3] > 128 }
+            #expect(abs(width - 40) <= 1)
+        }
     }
 
     /// The engine will ask for pictures on its own threads.

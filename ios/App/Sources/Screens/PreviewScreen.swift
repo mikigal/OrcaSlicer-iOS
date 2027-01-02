@@ -2,6 +2,7 @@ import CSlicerCore
 import SlicerEngine
 import SlicerRenderer
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PreviewScreen: View {
     let session: EngineSession
@@ -93,7 +94,7 @@ private struct PreviewView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: output.file, preview: .plate(output.summary.filename, workspace))
+                share
                     // The engine says this G-code must not be printed, or it is not the plate as it is now.
                     .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
                     .accessibilityIdentifier(AccessibilityID.Preview.share)
@@ -107,6 +108,19 @@ private struct PreviewView: View {
         }
         // It is in the column now.
         .onChange(of: isWide) { showsLegend = false }
+    }
+
+    @ViewBuilder private var share: some View {
+        if output.needs3MF {
+            Menu("Share", systemImage: "square.and.arrow.up") {
+                ShareLink(item: PrinterFile(output: output), preview: .plate(output.printerFileName, workspace)) { Label("File for the Printer (3MF)", systemImage: "printer") }
+                    .accessibilityIdentifier(AccessibilityID.Preview.sharePrinterFile)
+                ShareLink(item: output.file, preview: .plate(output.summary.filename, workspace)) { Label("G-Code", systemImage: "doc.text") }
+                    .accessibilityIdentifier(AccessibilityID.Preview.shareGCode)
+            }
+        } else {
+            ShareLink(item: output.file, preview: .plate(output.summary.filename, workspace))
+        }
     }
 
     private var layerCount: Int { output.preview.layers.count }
@@ -211,5 +225,15 @@ private struct PreviewView: View {
     static func filament(_ summary: SliceSummary) -> String {
         let weight = summary.filaments.reduce(0) { $0 + $1.weight }, length = summary.filaments.reduce(0) { $0 + $1.length } / 1000
         return "\(weight.formatted(.number.precision(.fractionLength(1)))) g, \(length.formatted(.number.precision(.fractionLength(2)))) m"
+    }
+}
+
+/// The sliced plate as its printer takes it, written only when somebody shares it.
+nonisolated private struct PrinterFile: Transferable {
+    let output: Workspace.Output
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: UTType(filenameExtension: "3mf") ?? .data) { SentTransferredFile(try await $0.output.printerFile()) }
+            .suggestedFileName { $0.output.printerFileName }
     }
 }

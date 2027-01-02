@@ -210,6 +210,7 @@ struct PrintSheet: View {
     private func send(starts: Bool) {
         guard let printer else { return }
         options.startsPrinting = starts
-        store.send(output.file, as: name.trimmingCharacters(in: .whitespaces), to: printer, options: options) { sent = printer }
+        let output = output
+        store.send({ try await output.printerFile() }, as: name.trimmingCharacters(in: .whitespaces), to: printer, options: options) { sent = printer }
     }
 }

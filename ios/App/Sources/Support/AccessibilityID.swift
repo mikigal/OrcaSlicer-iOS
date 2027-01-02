@@ -48,6 +48,8 @@ nonisolated enum AccessibilityID {
         static let time = "preview.time"
         static let filament = "preview.filament"
         static let share = "preview.share"
+        static let sharePrinterFile = "preview.share.printerFile"
+        static let shareGCode = "preview.share.gcode"
         static let outdated = "preview.outdated"
         static let print = "preview.print"
         static let legend = "preview.legend"
