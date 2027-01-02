@@ -18,6 +18,10 @@ class DigestLogin:
 
     realm = "Printer API"
 
+    def password_of(self, user):
+        """None when nobody has this name."""
+        return self.options.get("password") if user == self.options.get("user") else None
+
     def check_digest(self, request):
         algorithm = self.options.get("algorithm", "MD5")
         with self.lock:
@@ -26,14 +30,14 @@ class DigestLogin:
         header = request.header("Authorization") or ""
         if header.startswith("Digest "):
             values = {name: quoted or plain for name, quoted, plain in re.findall(r'(\w+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))', header)}
-            used = self.nonces.get(values.get("nonce"))
+            used, password = self.nonces.get(values.get("nonce")), self.password_of(values.get("username"))
             if values.get("uri") != request.target:
                 self.problem("the login is for %s and not for %s" % (values.get("uri"), request.target))
             if used is not None and self.fault("stale") and len(used) >= self.fault("stale"):
                 used = None  # too old
-            if used is not None and values.get("username") == self.options.get("user"):
+            if used is not None and password is not None:
                 hashing = algorithm.replace("-", "").lower()
-                first = digest("%s:%s:%s" % (values["username"], self.realm, self.options.get("password")), hashing)
+                first = digest("%s:%s:%s" % (values["username"], self.realm, password), hashing)
                 second = digest("%s:%s" % (request.method, request.target), hashing)
                 expected = digest(":".join((first, values["nonce"], values["nc"], values["cnonce"], "auth", second)), hashing)
                 if values["nc"] in used:

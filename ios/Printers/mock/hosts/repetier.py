@@ -1,19 +1,26 @@
 """Repetier-Server. From https://www.repetier-server.com/manuals/programming/API/index.html; /printer/job, which is not described
-there, from src/slic3r/Utils/Repetier.cpp.
+there, from src/slic3r/Utils/Repetier.cpp. The entries of /printer/list are those of the command listPrinter there, and that they
+are in "data" is from the same file of upstream.
+
+"printers" are slugs, or objects with "slug", "name" and what else an entry has: {"slug": "Delta", "name": "Delta 2", "online": 0}.
+"refusal": 401 answers a wrong API key with this status instead of an error in a normal answer, and "list": "..." is all that
+/printer/list says.
 """
 from server import Mock, Reply
 
 
 class Repetier(Mock):
     def handle(self, request):
-        slugs = self.options.get("printers", ["Delta"])
+        printers = [printer if isinstance(printer, dict) else {"active": True, "job": "none", "name": printer, "online": 1, "slug": printer}
+                    for printer in self.options.get("printers", ["Delta"])]
+        slugs = [printer["slug"] for printer in printers]
         if request.method == "GET" and request.path == "/printer/info":  # open to everybody, with the key
             raise Reply(200, {"apikey": self.options.get("key", ""), "name": "Repetier-Server", "software": "Repetier-Server", "version": "1.4.16",
-                              "printers": [{"active": True, "name": slug, "online": 1, "slug": slug} for slug in slugs]})
+                              "printers": printers})
         if (request.header("X-Api-Key") or "") != self.options.get("key", ""):
-            raise Reply(200, {"error": "Authorization required"})
+            raise Reply(self.options.get("refusal", 200), {"error": "Authorization required"})
         if request.method == "GET" and request.path == "/printer/list":
-            raise Reply(200, {"data": [{"active": True, "name": slug, "online": 1, "slug": slug} for slug in slugs]})
+            raise Reply(200, self.options.get("list", {"data": printers}))
         for kind in ("model", "job"):
             if request.method == "POST" and request.path in ["/printer/%s/%s" % (kind, slug) for slug in slugs]:
                 file = request.multipart({"a", "name", "group", "overwrite", "autostart"}, "filename")

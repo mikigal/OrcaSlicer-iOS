@@ -78,6 +78,18 @@ class Request:
         self.file = {"name": None, "size": self.length, "sha256": digest.hexdigest()}
         return self.file
 
+    def form(self, required, optional=()):
+        """Reads a form without files, as web pages send it."""
+        if self.header("Content-Type") != "application/x-www-form-urlencoded":
+            self.mock.problem("no simple form: %s" % self.header("Content-Type"))
+            raise Reply(400, {"message": "No form"})
+        entries = urllib.parse.parse_qsl(self.body().decode("ascii"), keep_blank_values=True, strict_parsing=True, errors="strict")
+        self.fields = dict(entries)
+        if len(entries) != len(self.fields) or not set(required) <= set(self.fields) <= {*required, *optional}:
+            self.mock.problem("the form has other fields than expected: %s" % [name for name, _ in entries])
+            raise Reply(400, {"message": "Bad form"})
+        return self.fields
+
     def multipart(self, allowed, file_field):
         """Reads a form with one file. Every field has to be in `allowed`."""
         match = re.fullmatch(r"multipart/form-data; boundary=([^\s;\"]{1,70})", self.header("Content-Type") or "")
