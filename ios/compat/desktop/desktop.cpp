@@ -24,13 +24,17 @@ GUI::GUI_App &GUI::wxGetApp()
     return *s_current_app;
 }
 
-GUI::CurrentApp::CurrentApp(PresetBundle &presets) : m_previous(s_current_app)
+GUI::CurrentApp::CurrentApp() : m_previous(s_current_app)
+{
+    s_current_app = &m_app;
+}
+
+GUI::CurrentApp::CurrentApp(PresetBundle &presets) : CurrentApp()
 {
     // The folder is the same for all engines: the engine library itself keeps it in a global variable.
     static std::once_flag s_once;
     std::call_once(s_once, [] { DevPrinterConfigUtil::InitFilePath(resources_dir()); });
     m_app.preset_bundle = &presets;
-    s_current_app       = &m_app;
 }
 
 GUI::CurrentApp::~CurrentApp()
