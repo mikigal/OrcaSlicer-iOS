@@ -18,6 +18,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Contract version 17**: import and export of a person's own presets, in the files of the desktop app (`.orca_printer`, `.orca_filament`, `.orca_bundle`, `.zip`, `.json`). The app can first ask what is in a file and what would happen. Files are checked before anything changes, a failed import is undone, and passwords, addresses, scripts and paths are neither written nor read. 26 new core test cases; upstream's own import function reads our files. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PresetFileRules.swift`) on the Mac. Not checked: the simulator, the desktop app's window, files of a real desktop release, a real iPhone.
 - **Two faults of the engine that showed now and then**, corrected without changing upstream's files. A slice could wait forever at "Preparing" for a thread that never came (3 of 1,600 tries on the Mac); the engine now takes that step when it is created, with one thread. And the same slice could have some retractions more, because the engine compares a pointer that it never sets (`RetractWhenCrossingPerimeters`); `ios/CMakeLists.txt` compiles a corrected copy, and stops when upstream changes that line. The desktop app has both faults. Tests: `test_engine_faults.cpp`.
 - Base moved to OrcaSlicer v2.5.5
 - C0.1 42 static libraries for macOS, simulator and device: `ios/scripts/core/build-deps.sh`
@@ -57,6 +58,8 @@ Developer: Mikołaj Gałązka
 
 ## Known problems
 
+- If the app is killed in the middle of an import of presets, a preset that is being replaced can be lost.
+- With an own printer that stands alone, choosing a system printer after a restart selects the process "Default Setting". The app is not affected when it selects the process by name afterwards.
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
 - With the prime tower switched on, slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, cannot be canceled, and fills the memory. The cause is in the engine: a tower with ribs gets its width from what it purges, here 11.25 mm, which is three lines of this nozzle. `WipeTower2::set_toolchange()` takes three lines off and divides by the rest, which is 0. Upstream's `main` still does the same on 2027-01-02. Another wall type for the tower helps (`wipe_tower_wall_type`, tried with `cone`). The fix is a smallest width where `WipeTower2::generate()` sets it, which would be an edit of upstream's code, so Mikołaj decides.
@@ -71,6 +74,7 @@ Developer: Mikołaj Gałązka
 
 **The client for Bambu Lab printers is ready to connect** (`ios/Printers/Bambu`). It fits behind your `PrinterService` as it is; nothing in `Printer.swift` had to change. To connect it:
 
+- **Presets can be imported and exported (contract version 17).** Call `presetsInFile(url)` first and show names, `problem`, `vendor` (it will be installed), `warnings` and `gcode`; G-code moves the printer, so ask when the file comes from someone else. For presets with `exists`, ask whether to replace them, and pass those names to `importPresets(url, replacing:)`. Then read `presets`, `selection()`, the settings and `plate()` again. A selected preset that is replaced keeps its old values as changed settings; `resetSetting(nil, …)` goes to the imported ones. For `exportPresets`, offer `.orca_printer` for a printer with everything that fits it, `.orca_filament` for filaments and `.zip` for a selection. The app must register these file types to open them from Files.
 - A framework target `SlicerPrinters` in `ios/project.yml` with the sources `Printers/Bambu` (`excludes: ["README.md"]`), the resource folder `build/Generated/Printers` (`type: folder`, `buildPhase: resources`), the dependency `SlicerEngine`, and `SWIFT_INCLUDE_PATHS` like the other frameworks. Not in the app's own target, because everything there belongs to the main actor.
 - `ios/scripts/core/printer_errors.py` before XcodeGen, next to `extract_settings.py`. It writes upstream's English texts for 1075 error codes. Without the file only the most frequent ones have a text.
 - `BambuPrinterService(errorTexts: BambuErrorTexts(contentsOf: url))`, where the file is `Printers/bambu-errors.json` in the framework's bundle. Use it for `.bambuLAN`. The other hosts follow with `ios/Printers/Hosts`.
