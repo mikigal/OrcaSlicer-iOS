@@ -43,6 +43,7 @@ private struct PreviewView: View {
     @State private var topLayer: Double
     /// How many moves of the top layer are shown; nil shows all and no nozzle.
     @State private var step: Double?
+    @State private var values: ToolpathValues?
     @State private var showsLegend = false
     @State private var isPrinting = false
     private let focus: SceneCanvas.Focus
@@ -72,7 +73,7 @@ private struct PreviewView: View {
                 if isWide {
                     List {
                         if !output.summary.warnings.isEmpty { Section { warnings } }
-                        if let scene = output.scene { LegendSections(statistics: scene.statistics, style: $style) }
+                        if let scene = output.scene { LegendSections(statistics: scene.statistics, values: values, style: $style) }
                     }
                     .inColumn()
                     .accessibilityIdentifier(AccessibilityID.Preview.column)
@@ -104,7 +105,19 @@ private struct PreviewView: View {
             if let store = PrinterStore.shared { PrintSheet(store: store, workspace: workspace, output: output) }
         }
         .sheet(isPresented: $showsLegend) {
-            if let scene = output.scene { LegendSheet(statistics: scene.statistics, style: $style) }
+            if let scene = output.scene { LegendSheet(statistics: scene.statistics, values: values, style: $style) }
+        }
+        .task(id: style.coloring) {
+            let coloring = style.coloring, result = output.result
+            values = nil // the memory of the ones before is free first
+            guard coloring.needsValues, let device = Graphics.shared?.device else { return }
+            do {
+                let made = try await Task.detached { try ToolpathValues(coloring, of: result, device: device) }.value
+                if !Task.isCancelled { values = made }
+            } catch {
+                workspace.show(error)
+                style.coloring = .lineType
+            }
         }
         // It is in the column now.
         .onChange(of: isWide) { showsLegend = false }
@@ -131,6 +144,7 @@ private struct PreviewView: View {
         content.toolpaths = output.scene
         content.layers = 0..<Int(topLayer)
         content.style = style
+        content.values = values
         if let move = lastMove {
             content.lastMove = move
             let end = output.preview.moves[move]

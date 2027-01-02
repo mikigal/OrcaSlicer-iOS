@@ -5,13 +5,15 @@ import SwiftUI
 /// What the colours of the preview mean, and which lines it shows.
 struct LegendSheet: View {
     let statistics: ToolpathStatistics
+    /// Of the chosen colouring, when it needs them.
+    let values: ToolpathValues?
     @Binding var style: ToolpathStyle
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
-                LegendSections(statistics: statistics, style: $style)
+                LegendSections(statistics: statistics, values: values, style: $style)
             }
             .navigationTitle("Legend")
             .navigationBarTitleDisplayMode(.inline)
@@ -31,6 +33,8 @@ struct LegendSheet: View {
 /// The sections of a list with the legend, for the sheet and for the column of a wide window.
 struct LegendSections: View {
     let statistics: ToolpathStatistics
+    /// Of the chosen colouring, when it needs them.
+    let values: ToolpathValues?
     @Binding var style: ToolpathStyle
 
     var body: some View {
@@ -39,7 +43,11 @@ struct LegendSections: View {
                 ForEach(ToolpathColoring.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .accessibilityIdentifier(AccessibilityID.Preview.coloring)
-            if let range = statistics.range(of: style.coloring) { scale(range) }
+            if style.coloring.needsValues, values?.coloring != style.coloring {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if let range = style.coloring.needsValues ? values?.range : statistics.range(of: style.coloring) {
+                scale(range)
+            }
         }
         Section {
             ForEach(statistics.roles, id: \.role) { role, share in
@@ -96,14 +104,31 @@ extension ToolpathColoring {
         case .speed: String(localized: "Speed")
         case .lineWidth: String(localized: "Line Width")
         case .layerHeight: String(localized: "Layer Height")
+        case .actualSpeed: String(localized: "Actual Speed")
+        case .flow: String(localized: "Flow")
+        case .actualFlow: String(localized: "Actual Flow")
+        case .layerTime: String(localized: "Layer Time")
+        case .fanSpeed: String(localized: "Fan Speed")
+        case .temperature: String(localized: "Temperature")
+        case .pressureAdvance: String(localized: "Pressure Advance")
+        case .acceleration: String(localized: "Acceleration")
+        case .jerk: String(localized: "Jerk")
         }
     }
 
     func format(_ value: Float) -> String {
-        switch self {
+        func number(_ digits: Int) -> String { Double(value).formatted(.number.precision(.fractionLength(0...digits))) }
+        return switch self {
         case .lineType: ""
-        case .speed: "\(Double(value).formatted(.number.precision(.fractionLength(0)))) mm/s"
-        case .lineWidth, .layerHeight: "\(Double(value).formatted(.number.precision(.fractionLength(2)))) mm"
+        case .speed, .actualSpeed: "\(number(0)) mm/s"
+        case .lineWidth, .layerHeight: "\(number(2)) mm"
+        case .flow, .actualFlow: "\(number(1)) mm³/s"
+        case .layerTime: Format.duration(Double(value))
+        case .fanSpeed: "\(number(0))%"
+        case .temperature: "\(number(0)) °C"
+        case .pressureAdvance: number(3)
+        case .acceleration: "\(number(0)) mm/s²"
+        case .jerk: "\(number(1)) mm/s"
         }
     }
 }

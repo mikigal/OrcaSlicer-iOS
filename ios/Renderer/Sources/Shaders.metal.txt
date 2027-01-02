@@ -24,7 +24,7 @@ struct Uniforms {
     float4 cameraPosition;
     float4 lightDirection;
     float pixelSize; // of one pixel at distance 1, in millimetres
-    uint coloring;   // ToolpathColoring: 0 line type, 1 speed, 2 line width, 3 layer height
+    uint coloring;   // ToolpathColoring: 0 line type, 1 speed, 2 line width, 3 layer height, others: the values
     float low, high; // the range of that value
     uint hidden;     // a bit for each role
 };
@@ -46,15 +46,15 @@ struct Segment {
 // The palette has a colour for each role, and behind them the ramp for values.
 constant uint ramp_start = 32, ramp_count = 5;
 
-static half3 line_color(const device Move &move, constant Uniforms &u, constant half4 *palette) {
+static half3 line_color(const device Move &move, float other, constant Uniforms &u, constant half4 *palette) {
     if (u.coloring == 0) return palette[min(uint(move.role), 31u)].rgb;
-    float value = u.coloring == 1 ? move.feedrate : u.coloring == 2 ? move.width : move.height;
+    float value = u.coloring == 1 ? move.feedrate : u.coloring == 2 ? move.width : u.coloring == 3 ? move.height : other;
     float t = u.high > u.low ? saturate((value - u.low) / (u.high - u.low)) * (ramp_count - 1) : 0;
     uint i = min(uint(t), ramp_count - 2);
     return mix(palette[ramp_start + i].rgb, palette[ramp_start + i + 1].rgb, half(t - i));
 }
 
-static Segment read_segment(uint index, const device Move *moves, constant Uniforms &u, constant half4 *palette) {
+static Segment read_segment(uint index, const device Move *moves, const device float *values, constant Uniforms &u, constant half4 *palette) {
     const device Move &move = moves[index];
     Segment s;
     s.halfWidth = 0.5 * move.width;
@@ -69,7 +69,7 @@ static Segment read_segment(uint index, const device Move *moves, constant Unifo
     float2 a = length2 > 1e-10 ? d * rsqrt(length2) : float2(1, 0);
     s.along = float3(a, 0);
     s.side = float3(-a.y, a.x, 0);
-    s.color = line_color(move, u, palette);
+    s.color = line_color(move, u.coloring > 3 ? values[index] : 0, u, palette);
     s.isWall = move.role >= 1 && move.role <= 3; // SC_ROLE_INNER_WALL to SC_ROLE_OVERHANG_WALL
     return s;
 }
@@ -77,11 +77,12 @@ static Segment read_segment(uint index, const device Move *moves, constant Unifo
 // A strip that always faces the camera, as wide as the line looks from there: 4 vertices, 2 triangles.
 vertex VertexOut toolpath_vertex(uint vid [[vertex_id]], uint instance [[instance_id]],
                                  const device Move *moves [[buffer(0)]], const device uint *visible [[buffer(1)]],
-                                 constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]]) {
+                                 constant Uniforms &u [[buffer(2)]], constant half4 *palette [[buffer(3)]],
+                                 const device float *values [[buffer(4)]]) {
     uint index = visible[instance];
     // All corners in one place outside the picture: nothing is drawn.
     if (u.hidden >> min(uint(moves[index].role), 31u) & 1) return { float4(2, 2, 2, 1), float3(0), half3(0) };
-    Segment s = read_segment(index, moves, u, palette);
+    Segment s = read_segment(index, moves, values, u, palette);
     float3 base = vid >= 2 ? s.end + s.along * (0.5 * s.halfWidth) : s.start - s.along * (0.5 * s.halfWidth);
     float3 toCamera = u.cameraPosition.xyz - base;
     float distance = length(toCamera);

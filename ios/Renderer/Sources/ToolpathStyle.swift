@@ -6,6 +6,25 @@ import SlicerEngine
 /// What the colour of a toolpath means.
 public enum ToolpathColoring: UInt32, CaseIterable, Sendable {
     case lineType, speed, lineWidth, layerHeight
+    /// These need `ToolpathValues`.
+    case actualSpeed, flow, actualFlow, layerTime, fanSpeed, temperature, pressureAdvance, acceleration, jerk
+
+    public var needsValues: Bool { rawValue > Self.layerHeight.rawValue }
+
+    /// What the engine calls it. nil for what the moves and layers have themselves.
+    var value: PreviewValue? {
+        switch self {
+        case .lineType, .speed, .lineWidth, .layerHeight, .layerTime: nil
+        case .actualSpeed: .actualSpeed
+        case .flow: .flow
+        case .actualFlow: .actualFlow
+        case .fanSpeed: .fanSpeed
+        case .temperature: .temperature
+        case .pressureAdvance: .pressureAdvance
+        case .acceleration: .acceleration
+        case .jerk: .jerk
+        }
+    }
 }
 
 /// How toolpaths look.
@@ -28,17 +47,20 @@ public struct ToolpathStatistics: Sendable {
     /// can be far wider than the print.
     public func range(of coloring: ToolpathColoring) -> ClosedRange<Float>? { ranges[coloring] }
 
+    /// Whether a move counts for the smallest and largest value.
+    static func counts(_ move: sc_preview_move) -> Bool { move.move == PreviewMoveType.extrude.rawValue && move.role != PreviewRole.custom.rawValue }
+
     init(_ preview: PreviewData) {
         var volume = [Double](repeating: 0, count: 256)
         let none = (SIMD3<Float>(repeating: .infinity), SIMD3<Float>(repeating: -.infinity))
         var (low, high) = none
-        let extrude = PreviewMoveType.extrude.rawValue, custom = PreviewRole.custom.rawValue
+        let extrude = PreviewMoveType.extrude.rawValue
         var last = SIMD3<Float>(), isFirst = true
         for move in preview.moves {
             let end = SIMD3(move.x, move.y, move.z)
             if move.move == extrude && !isFirst {
                 volume[Int(move.role)] += Double(simd_distance(last, end) * move.width * move.height)
-                if move.role != custom {
+                if Self.counts(move) {
                     let values = SIMD3(move.feedrate, move.width, move.height)
                     low = simd_min(low, values)
                     high = simd_max(high, values)

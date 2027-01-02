@@ -378,6 +378,21 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 30))
     }
 
+    /// Colours whose numbers come from the engine, with the real core when it is linked.
+    func testColorsWithTheEngineOfThisBuild() {
+        openPlate("cylinder-ascii.stl", realEngine: true)
+        slice(timeout: 120)
+        openLegend()
+        for (title, unit) in [("Actual Speed", "mm/s"), ("Layer Time", "sec"), ("Flow", "mm³/s")] {
+            element(AccessibilityID.Preview.coloring).tap()
+            app.buttons[title].firstMatch.tap()
+            let scale = element(AccessibilityID.Preview.scale)
+            let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", unit), object: scale)
+            XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 20), .completed, scale.exists ? scale.label : "no scale")
+            capture("preview-colors-\(title)")
+        }
+    }
+
     /// Orienting, arranging and duplicating with the real core when it is linked.
     func testPlateToolsWithTheEngineOfThisBuild() {
         openPlate("plate-40x30x4mm.obj,cube-20mm.stl", realEngine: true)

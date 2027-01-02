@@ -30,6 +30,8 @@ public struct SceneContent {
     /// The last move to show, as an index into all moves. nil shows all moves of the layers.
     public var lastMove: Int?
     public var style = ToolpathStyle()
+    /// For a colouring that needs them. Until they are there, the lines have the colours of their types.
+    public var values: ToolpathValues?
     /// Leaves out hidden lines of large prints. For pictures that move.
     public var isReduced = false
     public var isDark = false
@@ -109,9 +111,10 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
     /// - Parameter other: replaces what the camera sees.
     func draw(_ content: SceneContent, camera: Camera, other: Uniforms?, width: Int, height: Int, into encoder: any MTLRenderCommandEncoder) {
         var uniforms = other ?? camera.uniforms(width: width, height: height)
-        uniforms.coloring = content.style.coloring.rawValue
+        let coloring = content.style.coloring, values = content.values?.coloring == coloring ? content.values : nil
+        uniforms.coloring = coloring.needsValues && values == nil ? 0 : coloring.rawValue
         uniforms.hidden = content.style.hiddenMask
-        if let range = content.toolpaths?.statistics.range(of: content.style.coloring) {
+        if let range = values?.range ?? content.toolpaths?.statistics.range(of: coloring) {
             uniforms.low = range.lowerBound
             uniforms.high = range.upperBound
         }
@@ -140,6 +143,8 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
             encoder.setRenderPipelineState(toolpaths)
             encoder.setVertexBuffer(scene.moves, offset: 0, index: 0)
             encoder.setVertexBuffer(palette, offset: 0, index: 3)
+            // The shader does not read it without values, but something has to be there.
+            encoder.setVertexBuffer(values?.buffer ?? scene.moves, offset: 0, index: 4)
             // With hidden lines one can see inside, so all others are needed.
             if content.isReduced, content.style.hidden.isEmpty, let outside = scene.outside {
                 let detailed = scene.firstDetailedLayer(of: layers)

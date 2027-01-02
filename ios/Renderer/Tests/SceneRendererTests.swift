@@ -175,6 +175,30 @@ struct SceneRendererTests {
         #expect(slow.x > slow.z && fast.z > fast.x && fast.y > slow.y, "\(slow) \(fast)")
     }
 
+    /// The engine gives the values, and the legend needs their range.
+    @Test func colorsFollowTheEnginesValues() async throws {
+        let engine = try MockEngine(behavior: .instant), project = try await engine.createProject()
+        try await engine.addFile(try #require(MockFixtures.modelURL("cube-20mm.stl")), to: project)
+        let result = try await engine.slice(project) { _ in }
+        let scene = try #require(ToolpathScene(preview: try result.preview(), device: device))
+        func draw(_ coloring: ToolpathColoring, _ values: ToolpathValues?) throws -> [SIMD4<UInt8>] {
+            var content = content(scene)
+            content.style.coloring = coloring
+            content.values = values
+            let picture = try image(content, cubeCamera)
+            return (0..<256).flatMap { y in (0..<256).map { picture[$0, y] } }
+        }
+        let plain = try draw(.lineType, nil)
+        for coloring in ToolpathColoring.allCases where coloring.needsValues {
+            let values = try #require(try ToolpathValues(coloring, of: result, device: device)), range = try #require(values.range)
+            #expect(range.lowerBound >= 0 && range.upperBound > 0, "\(coloring)")
+            #expect(try draw(coloring, values) != plain, "\(coloring)")
+            // Until they are there, and for other ones.
+            #expect(try draw(coloring, nil) == plain)
+        }
+        #expect(try ToolpathValues(.speed, of: result, device: device) == nil)
+    }
+
     @Test func statisticsListWhatIsInThePrint() async throws {
         let statistics = ToolpathStatistics(try await cube().preview)
         #expect(statistics.roles.map(\.role) == [.innerWall, .outerWall, .sparseInfill, .solidInfill, .topSurface, .bottomSurface, .skirt])

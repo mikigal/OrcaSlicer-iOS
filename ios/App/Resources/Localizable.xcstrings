@@ -351,12 +351,42 @@
         }
       }
     },
+    "Acceleration" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przyspieszenie"
+          }
+        }
+      }
+    },
     "Access Code" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kod dostępu"
+          }
+        }
+      }
+    },
+    "Actual Flow" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rzeczywisty przepływ"
+          }
+        }
+      }
+    },
+    "Actual Speed" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rzeczywista prędkość"
           }
         }
       }
@@ -956,6 +986,16 @@
         }
       }
     },
+    "Fan Speed" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wentylator"
+          }
+        }
+      }
+    },
     "Filament" : {
       "localizations" : {
         "pl" : {
@@ -992,6 +1032,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zakończono"
+          }
+        }
+      }
+    },
+    "Flow" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przepływ"
           }
         }
       }
@@ -1208,6 +1258,16 @@
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
     },
+    "Jerk" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jerk"
+          }
+        }
+      }
+    },
     "Keep proportions" : {
       "localizations" : {
         "pl" : {
@@ -1280,6 +1340,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wysokość warstwy"
+          }
+        }
+      }
+    },
+    "Layer Time" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czas warstwy"
           }
         }
       }
@@ -1889,6 +1959,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Profile"
+          }
+        }
+      }
+    },
+    "Pressure Advance" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pressure Advance"
           }
         }
       }
@@ -2998,6 +3078,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dotknij ścianki, na której model ma stać"
+          }
+        }
+      }
+    },
+    "Temperature" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temperatura"
           }
         }
       }
