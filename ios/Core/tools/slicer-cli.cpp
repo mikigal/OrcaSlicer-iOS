@@ -16,6 +16,7 @@
 
 static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --vendor ID --printer NAME [options] MODEL...
        slicer-cli --resources DIR --data DIR --settings-from FILE [options] MODEL...
+       slicer-cli --resources DIR --data DIR --vendor ID --printer NAME --calibration KIND [options]
 
   --settings-from FILE
                     select the presets, changed settings and plate type of a 3MF project; the other
@@ -44,7 +45,7 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --orient          turn the models to the side on which they print best, after the options above
   --arrange         spread the models over the plate, after --orient; with --spacing MM and --allow-rotate
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
-                    selected presets, the definitions of all settings, the plate, the objects as
+                    selected presets, the definitions of all settings, the calibrations, the plate, the objects as
                     they are placed, or object-settings: those the first object and its first part can have
   --file-plate N    only the models of this plate of the 3MF projects; --list file-plates shows them
   --take-over       use what the 3MF projects say about their objects: settings, painting and places.
@@ -55,6 +56,10 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
                     'first_layer_print_sequence=["2","1"]'
   --next-plate      the models, --plate-name and --plate-set after this are for one more plate. Only
                     the first one is sliced; --export-3mf saves them all.
+  --calibration KIND
+                    make a test print instead of loading models; --list calibrations shows what there is
+  --choose KEY=VALUE
+                    a value for the test print, for example end=250 or 'speeds=["100","200"]'
   --quiet           do not print progress
 )";
 
@@ -302,6 +307,27 @@ static sc_project *make_project(sc_engine *engine, const Plate &plate, int32_t f
     return project;
 }
 
+// `choices` are KEY=VALUE.
+static sc_project *make_calibration(sc_engine *engine, const std::string &kind, const std::vector<std::string> &choices, sc_error &error)
+{
+    std::string values;
+    for (const std::string &choice : choices) {
+        const size_t equals = choice.find('=');
+        if (equals == std::string::npos)
+            misused();
+        values += (values.empty() ? "{" : ",") + as_json(choice.substr(0, equals)) + ":" + as_json(choice.substr(equals + 1));
+    }
+    values += values.empty() ? "{}" : "}";
+    sc_project *project = nullptr;
+    char       *json    = nullptr;
+    check(sc_calibration_check_json(engine, kind.c_str(), values.c_str(), &json, &error), error, "Checking the calibration");
+    std::fprintf(stderr, "Checked: %s\n", take(json).c_str());
+    check(sc_calibration_create(engine, kind.c_str(), values.c_str(), &project, &error), error, "Making the calibration");
+    check(sc_project_calibration_json(project, &json, &error), error, "Reading the calibration");
+    std::fprintf(stderr, "Calibration: %s\n", take(json).c_str());
+    return project;
+}
+
 static double megabytes(uint64_t bytes)
 {
     return double(bytes) / 1e6;
@@ -327,8 +353,8 @@ struct Progress
 
 int main(int argc, char **argv)
 {
-    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, sliced_3mf, settings_from;
-    std::vector<std::string> filaments, changes;
+    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, sliced_3mf, settings_from, calibration;
+    std::vector<std::string> filaments, changes, choices;
     std::vector<Plate>       plates(1);
     std::vector<std::pair<std::string, std::string>> edits;
     Progress                 progress;
@@ -373,6 +399,8 @@ int main(int argc, char **argv)
         else if (option == "--export-3mf") export_3mf = value;
         else if (option == "--export-sliced-3mf") sliced_3mf = value;
         else if (option == "--settings-from") settings_from = value;
+        else if (option == "--calibration") calibration = value;
+        else if (option == "--choose") choices.push_back(value);
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
@@ -386,7 +414,7 @@ int main(int argc, char **argv)
     }
     const std::vector<std::string> &models = plates.front().models;
     const bool of_models = list == "objects" || list == "object-settings" || list == "file-plates";
-    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && (list.empty() || of_models))) {
+    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && calibration.empty() && (list.empty() || of_models))) {
         std::fputs(USAGE, stderr);
         return 2;
     }
@@ -431,6 +459,9 @@ int main(int argc, char **argv)
         if (list == "definitions") {
             check(sc_setting_definitions_json(engine, &json, &error), error, "Reading the definitions");
             std::puts(take(json).c_str());
+        } else if (list == "calibrations") {
+            check(sc_calibrations_json(engine, &json, &error), error, "Listing the calibrations");
+            std::puts(take(json).c_str());
         } else if (list == "plate") {
             check(sc_plate_json(engine, &json, &error), error, "Reading the plate");
             std::puts(take(json).c_str());
@@ -462,7 +493,7 @@ int main(int argc, char **argv)
     const auto                load = Clock::now();
     std::vector<sc_project *> projects;
     for (const Plate &each : plates)
-        projects.push_back(make_project(engine, each, file_plate, take_over, error));
+        projects.push_back(calibration.empty() ? make_project(engine, each, file_plate, take_over, error) : make_calibration(engine, calibration, choices, error));
     sc_project  *project   = projects.front();
     const double load_time = seconds(load);
     const auto   placing   = Clock::now();

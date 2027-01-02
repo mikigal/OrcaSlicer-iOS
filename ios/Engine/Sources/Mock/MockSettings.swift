@@ -133,9 +133,10 @@ struct MockSettings {
     }
 
     /// What a preset with its changes has different from `base` as it is stored. That can be the preset itself.
-    func differences(_ kind: PresetKind, _ name: String, from base: String) throws(EngineError) -> [String: SettingValue] {
+    /// With the settings of a calibration in place of the preset's.
+    func differences(_ kind: PresetKind, _ name: String, from base: String, with test: [String: SettingValue] = [:]) throws(EngineError) -> [String: SettingValue] {
         let base = stored[PresetID(kind: kind, name: base)]?.values ?? [:]
-        return try settings(kind, name).values.filter { $0.value != base[$0.key] }
+        return try settings(kind, name).values.merging(test) { $1 }.filter { $0.value != base[$0.key] }
     }
 
     /// The same without its changes.

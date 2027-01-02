@@ -1,0 +1,12 @@
+{
+  "notes": [
+    "The preset of this filament recommends 190 to 240 °C. Make sure that the filament and the printer can take the other temperatures of this test."
+  ],
+  "problem": null,
+  "values": {
+    "end": "230",
+    "material": "abs",
+    "scale": "1",
+    "start": "270"
+  }
+}

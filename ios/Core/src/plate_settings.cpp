@@ -1,5 +1,6 @@
 // The name and the settings of a plate. See PartPlate.cpp, and TabPrintPlate in Tab.cpp, of the desktop app.
 #include "plate_settings.hpp"
+#include "calibration.hpp"
 #include "engine.hpp"
 #include "project.hpp"
 #include "setting_rules.hpp"
@@ -172,7 +173,7 @@ DynamicPrintConfig core::used_settings(const sc_project &project)
 
 DynamicPrintConfig core::process_config(const sc_project &project)
 {
-    DynamicPrintConfig config = current_config(project.engine, SC_PRESET_PROCESS, 0);
+    DynamicPrintConfig config = current_process(project);
     for (const std::string &key : project.plate.config.keys())
         if (process_settings().count(key))
             config.set_key_value(key, project.plate.config.option(key)->clone());
@@ -181,7 +182,8 @@ DynamicPrintConfig core::process_config(const sc_project &project)
 
 DynamicPrintConfig core::slicing_config(const sc_project &project)
 {
-    DynamicPrintConfig config = slicing_config(project.engine);
+    const CalibrationSettings calibration(project);
+    DynamicPrintConfig        config = slicing_config(project.engine);
     config.apply(used_settings(project));
     if (project.plate.config.has("wipe_tower_x"))
         config.apply_only(project.plate.config, {"wipe_tower_x", "wipe_tower_y"});
@@ -206,7 +208,7 @@ static json value_of(const DynamicPrintConfig &config, const std::string &key)
 // The values the plate has without its own.
 static DynamicPrintConfig inherited_config(const sc_project &project)
 {
-    DynamicPrintConfig config = core::current_config(project.engine, SC_PRESET_PROCESS, 0);
+    DynamicPrintConfig config = core::current_process(project);
     config.apply_only(project.engine.presets.project_config, {PLATE_TYPE});
     return config;
 }
@@ -366,6 +368,7 @@ static void take_over_order(DynamicPrintConfig &config, const std::string &key, 
 
 json core::take_over(sc_project &project, const std::string &name, const FilePlateData &data)
 {
+    refuse_calibration(project, "The settings of a file cannot be taken over for");
     require_printer(project.engine);
     json       warnings = json::array();
     const auto warn     = [&warnings](const std::string &text, const std::string &setting) {

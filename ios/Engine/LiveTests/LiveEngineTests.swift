@@ -156,6 +156,29 @@ import Testing
         try await checkPlateRules(engine())
     }
 
+    @Test func calibrationsFollowTheContract() async throws {
+        try await checkCalibrationRules(engine())
+        try await checkInputShapingRules(engine())
+    }
+
+    /// The first part fails when the mock's recording is out of date: run ios/scripts/core/record_fixture.py.
+    @Test func mockHasTheSameCalibrations() async throws {
+        let engine = try await engine(), mock = try MockEngine(behavior: .instant), calibrations = try await engine.calibrations()
+        #expect(try await mock.calibrations() == calibrations)
+        for kind in calibrations.filter({ $0.problem == nil }).map(\.kind) {
+            let real = try await engine.createCalibration(kind, values: [:]), mocked = try await mock.createCalibration(kind, values: [:])
+            let info = try #require(try await engine.calibration(of: real)), other = try #require(try await mock.calibration(of: mocked))
+            #expect(info.settings == other.settings && info.reading == other.reading && info.values == other.values, "\(kind)")
+            await engine.destroyProject(real)
+        }
+        for (real, mocked) in zip(try await CalibrationOutcome.all(engine), try await CalibrationOutcome.all(mock)) {
+            #expect(real.check == mocked.check)
+            #expect(real.name == mocked.name && real.objects == mocked.objects)
+            #expect(real.fields == mocked.fields)
+            #expect(real.results == mocked.results)
+        }
+    }
+
     @Test func picturesFollowTheContract() async throws {
         try await checkPictureRules(engine())
     }

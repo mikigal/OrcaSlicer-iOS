@@ -276,6 +276,12 @@ struct MockEngineTests {
         try await checkPlateRules(MockEngine(behavior: .instant))
     }
 
+    @Test func calibrationsFollowTheContract() async throws {
+        let engine = try MockEngine(behavior: .instant)
+        try await checkCalibrationRules(engine)
+        try await checkInputShapingRules(engine)
+    }
+
     @Test func ordersOfFilamentsConvertBothWays() {
         let orders = [FilamentOrder(layers: 2...9, slots: [1, 0]), FilamentOrder(layers: 10...FilamentOrder.top, slots: [0, 1])]
         #expect(SettingValue(orders) == .list(["2", "9", "2", "1", "10", "2147483646", "1", "2"]))

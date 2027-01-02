@@ -510,6 +510,7 @@ public actor MockEngine: SlicerEngine {
 
     public func addFile(_ url: URL, plate number: Int?, to project: ProjectID) throws(EngineError) {
         _ = try objectsOf(project)
+        try refuseCalibration(project, "Nothing can be added to")
         // Of the 3MF files it reads only its own.
         let file = try? MockProjectFile.read(url)
         if let number, file?.plateList.indices.contains(number - 1) != true {
@@ -597,6 +598,7 @@ public actor MockEngine: SlicerEngine {
     public func moveObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID {
         let index = try index(of: object, in: project), taken = try objectsOf(target).reduce(into: Set()) { $0.formUnion($1.allIDs) }
         guard project != target else { throw EngineError(.invalidArgument, "The object is on this plate already.") }
+        try refuseCalibrations(project, target)
         var moved = projects[project]!.remove(at: index)
         if !moved.allIDs.isDisjoint(with: taken) { moved = moved.copy(newID: newID) }
         projects[target]!.append(moved)
@@ -606,6 +608,7 @@ public actor MockEngine: SlicerEngine {
     public func copyObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID {
         let index = try index(of: object, in: project)
         _ = try objectsOf(target)
+        try refuseCalibrations(project, target)
         let copy = projects[project]![index].copy(newID: newID)
         projects[target]!.append(copy)
         return copy.id
@@ -624,7 +627,7 @@ public actor MockEngine: SlicerEngine {
 
     public func plateSettings(of project: ProjectID) throws(EngineError) -> ObjectSettings {
         _ = try objectsOf(project)
-        let process = try settings(.process, slot: 0), plate = try plate(), own = ownPlates[project]?.used(on: plate) ?? [:]
+        let process = try process(of: project), plate = try plate(), own = ownPlates[project]?.used(on: plate) ?? [:]
         var below = process.values.filter { PlateSetting(rawValue: $0.key) != nil }
         below[PlateSetting.plateType.rawValue] = .text(plate.type)
         for key in [PlateSetting.firstLayerOrder, .otherLayersOrder] { below[key.rawValue] = .list([]) }
@@ -649,7 +652,7 @@ public actor MockEngine: SlicerEngine {
     }
 
     public func plateSettingRules(of project: ProjectID) throws(EngineError) -> [SettingRule] {
-        let own = try plateSettings(of: project).values, values = try settings(.process, slot: 0).values.merging(own) { $1 }
+        let own = try plateSettings(of: project).values, values = try process(of: project).values.merging(own) { $1 }
         var rules = MockSettingRules.rules(for: .process, values, definitions: settings.definitions, ofObject: true).filter { own[$0["key"] as! String] != nil }
         if try plate().types.isEmpty {
             rules.insert(["key": PlateSetting.plateType.rawValue, "enabled": false, "visible": true,
@@ -663,6 +666,7 @@ public actor MockEngine: SlicerEngine {
         guard let file = try MockProjectFile.read(url), file.plateList.indices.contains(number - 1) else {
             throw EngineError(.invalidArgument, "\(url.lastPathComponent) has no plate \(number).")
         }
+        try refuseCalibration(project, "The settings of a file cannot be taken over for")
         var plate = MockPlate(name: file.plates?[number - 1] ?? "", changes: file.plateSettings?[number - 1] ?? [:], filaments: file.filaments.count)
         let used = plate.used(on: try self.plate()), slots = selected.filaments.count
         var warnings: [[String: Any]] = plate.changes.keys.filter { used[$0] == nil }.map {
@@ -766,6 +770,9 @@ public actor MockEngine: SlicerEngine {
         var all = try objectsOf(project)
         guard options.spacing.isFinite, options.spacing >= 0 else {
             throw EngineError(.invalidArgument, "The spacing must be a number that is not below 0.")
+        }
+        if ownPlates[project]?.calibration?.kind == .pressureAdvancePattern {
+            try refuseCalibration(project, "The patterns already have their places. Nothing can be arranged in")
         }
         let moving = Set(try indices(of: objects, in: project).map { all[$0].id })
         let outside = MockPlateTools.arrange(&all, moving: moving, on: try plate(), options: options)
@@ -873,6 +880,83 @@ public actor MockEngine: SlicerEngine {
         guard placement.scale.min() > 0 else { throw EngineError(.invalidArgument, "The scale must be more than 0.") }
     }
 
+    // MARK: Calibrations
+
+    public func calibrations() throws(EngineError) -> [Calibration] {
+        let presets = try calibrationPresets()
+        return try MockCalibration.recorded(for: base(.printer, selected.printer)).map { $0.calibration.adjusted(to: presets) }
+    }
+
+    public func checkCalibration(_ kind: Calibration.Kind, values: CalibrationValues) throws(EngineError) -> CalibrationCheck {
+        try calibration(kind).check(values, calibrationPresets()).check
+    }
+
+    public func createCalibration(_ kind: Calibration.Kind, values: CalibrationValues) throws(EngineError) -> ProjectID {
+        let calibration = try calibration(kind), presets = try calibrationPresets(), (checked, result) = try calibration.check(values, presets)
+        if let problem = result.problem { throw EngineError(calibration.calibration.problem == nil ? .validationError : .unsupported, problem) }
+        let (info, objects) = try calibration.make(checked, presets, selection()), project = try createProject()
+        projects[project] = objects.map { object in
+            let box = PartShape.cube.mesh(object.size, slab: .zero)
+            return MockObject(id: newID(), name: object.name, parts: [MockPart(id: newID(), name: object.name, type: .part, shape: box)],
+                              center: [object.position[0], object.position[1]])
+        }
+        ownPlates[project] = MockPlate(name: info.name, filaments: selected.filaments.count, calibration: info)
+        return project
+    }
+
+    public func calibration(of project: ProjectID) throws(EngineError) -> CalibrationInfo? {
+        _ = try objectsOf(project)
+        guard let calibration = ownPlates[project]?.calibration else { return nil }
+        for (kind, name, now) in [("printer", calibration.printer, selected.printer), ("filament", calibration.filament, selected.filaments[0])] where name != now {
+            return calibration.with(problem: "This calibration was made for the \(kind) \"\(name)\". Select it again, or make a new calibration.")
+        }
+        return calibration
+    }
+
+    public func calibrationResult(_ calibration: CalibrationInfo, reading: CalibrationValues) throws(EngineError) -> [CalibrationResult] {
+        var results: [CalibrationResult] = []
+        for change in try calibration.changes(for: reading) {
+            let preset = calibration.preset(change.kind)
+            guard let before = try settings.settings(change.kind, preset).values[change.key] else { continue }
+            if change.onlyWithoutValue, let text = before.texts.first, Double(text) ?? 0 > 0 { continue }
+            results.append(CalibrationResult(change, preset: preset, before: before))
+        }
+        return results
+    }
+
+    private func calibration(_ kind: Calibration.Kind) throws(EngineError) -> MockCalibration {
+        guard let found = try MockCalibration.recorded(for: base(.printer, selected.printer)).first(where: { $0.calibration.kind == kind }) else {
+            throw EngineError(.presetError, "The mock has no calibrations for \(selected.printer).")
+        }
+        return found
+    }
+
+    private func calibrationPresets() throws(EngineError) -> MockCalibrationPresets {
+        MockCalibrationPresets(printer: try settings(.printer, slot: 0).values, filament: try settings(.filament, slot: 0).values, plate: try plate())
+    }
+
+    /// Nil for a project that is none.
+    private func usableCalibration(of project: ProjectID) throws(EngineError) -> CalibrationInfo? {
+        let calibration = try calibration(of: project)
+        if let problem = calibration?.problem { throw EngineError(.presetError, problem) }
+        return calibration
+    }
+
+    private func refuseCalibration(_ project: ProjectID, _ what: String) throws(EngineError) {
+        if ownPlates[project]?.calibration != nil { throw EngineError(.unsupported, "\(what) a calibration.") }
+    }
+
+    private func refuseCalibrations(_ project: ProjectID, _ target: ProjectID) throws(EngineError) {
+        try refuseCalibration(project, "Objects cannot be taken from")
+        try refuseCalibration(target, "Nothing can be added to")
+    }
+
+    /// The selected process, with the settings of the calibration.
+    private func process(of project: ProjectID) throws(EngineError) -> PresetSettings {
+        let process = try settings(.process, slot: 0), test = ownPlates[project]?.calibration?.settings.process ?? [:]
+        return PresetSettings(preset: process.preset, values: process.values.merging(test) { $1 }, changed: process.changed, variants: process.variants)
+    }
+
     // MARK: Ranges of layers
 
     public func addLayerRange(from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID {
@@ -916,7 +1000,7 @@ public actor MockEngine: SlicerEngine {
     // MARK: Settings of objects, parts and ranges of layers
 
     public func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings {
-        let object = try objectsOf(project)[index(of: object, in: project)], process = try settings(.process, slot: 0)
+        let object = try objectsOf(project)[index(of: object, in: project)], process = try process(of: project)
         let whole = settings.own(object.own, over: process.values, of: .object, variants: process.variants)
         guard let part else { return whole }
         return settings.own(try object.own(part), over: whole.values, of: object.scope(of: part), variants: process.variants)
@@ -951,7 +1035,7 @@ public actor MockEngine: SlicerEngine {
 
     public func settingRules(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> [SettingRule] {
         let own = try settings(of: object, part: part, in: project).values
-        let values = try settings(.process, slot: 0).values.merging(own) { $1 }
+        let values = try process(of: project).values.merging(own) { $1 }
         let rules = MockSettingRules.rules(for: .process, values, definitions: settings.definitions, ofObject: true).filter { own[$0["key"] as! String] != nil }
         return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_project_setting_rules_json")
     }
@@ -1077,7 +1161,11 @@ public actor MockEngine: SlicerEngine {
         guard !projects.isEmpty, Set(projects).count == projects.count else {
             throw EngineError(.invalidArgument, projects.isEmpty ? "There is no plate to save." : "A project can only be one plate of the file.")
         }
+        if projects.count > 1 {
+            for project in projects { try refuseCalibration(project, "Other plates cannot be in the same file as") }
+        }
         guard projects.count <= 36 else { throw EngineError(.validationError, "A file can have at most 36 plates.") }
+        let calibration = try usableCalibration(of: projects[0])
         let plate = try plate()
         var objects: [MockProjectFile.Object] = [], drawn: [String] = []
         for (number, project) in zip(1..., projects) {
@@ -1094,8 +1182,9 @@ public actor MockEngine: SlicerEngine {
         }
         var changes: MockProjectFile.Changes = [:], parents: [String: [String: String]] = [:]
         for (kind, names) in [(PresetKind.printer, [selected.printer]), (.process, [selected.process]), (.filament, selected.filaments)] {
-            for name in names {
-                let base = base(kind, name), differences = try settings.differences(kind, name, from: base)
+            for (slot, name) in names.enumerated() {
+                let test = slot == 0 ? calibration?.settings[kind] ?? [:] : [:]
+                let base = base(kind, name), differences = try settings.differences(kind, name, from: base, with: test)
                 if !differences.isEmpty { changes[kind.contractName, default: [:]][name] = differences }
                 if base != name { parents[kind.contractName, default: [:]][name] = base }
             }
@@ -1125,10 +1214,11 @@ public actor MockEngine: SlicerEngine {
         guard !isSlicing else { throw EngineError(.busy, "Another slice is running.") }
         // Copy everything the job needs, so the project and the selection can change meanwhile.
         let objects = try objectsOf(project)
+        _ = try usableCalibration(of: project)
         let plate = try plate(of: project)
         let selection = selected
         // The only setting the mock's toolpaths follow, and only in the process.
-        let layerHeight = try settings(.process, slot: 0).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
+        let layerHeight = try process(of: project).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
         let heights = try layerHeights()
 
         // What is below the plate or beside it is not printed.
@@ -1331,7 +1421,7 @@ public actor MockEngine: SlicerEngine {
 }
 
 extension BuildPlate {
-    fileprivate var middle: SIMD3<Double> {
+    var middle: SIMD3<Double> {
         let (lo, hi) = bounds
         return [(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0]
     }

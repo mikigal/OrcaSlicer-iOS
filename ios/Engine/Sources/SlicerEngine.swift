@@ -306,6 +306,30 @@ public protocol SlicerEngine: Actor {
     /// another plate there. Fails with `.validationError` for more than 36 plates, which is all the desktop app can show.
     func exportProjects(_ projects: [ProjectID], to url: URL, pictures: ProjectPictureSource?) throws(EngineError)
 
+    // Calibrations
+    /// The test prints there are, as in the menu "Calibration" of the desktop app, for the selected printer and the filament in the first
+    /// slot, which is the one they print with. Read them again when another printer or filament is selected.
+    func calibrations() throws(EngineError) -> [Calibration]
+    /// Checks what a person chose, and makes nothing. A field without a value gets its usual one.
+    func checkCalibration(_ kind: Calibration.Kind, values: CalibrationValues) throws(EngineError) -> CalibrationCheck
+    /// Makes a project for the test, with its name and everything on the plate. Fails with `.validationError` and the text of
+    /// `CalibrationCheck.problem`.
+    ///
+    /// The selected presets stay as they are: what the test changes counts for this project alone, for its slices and its files.
+    /// Changes of the presets and another process count too, unless the test needs its own value. With another printer or another
+    /// filament in the first slot, slicing and saving fail with `.presetError`.
+    ///
+    /// Nothing can be added to this project, its objects stay there, and it cannot be in a file with other plates: `.unsupported`. A
+    /// pattern cannot be arranged either. Saved as a project and opened again, a test that changes something with the height is an
+    /// ordinary model, so keep the kind and the values to make it again. The file of `SliceResult.export3MF` has everything.
+    func createCalibration(_ kind: Calibration.Kind, values: CalibrationValues) throws(EngineError) -> ProjectID
+    /// Nil for a project that is no calibration. Keep it for `calibrationResult`, because the print takes longer than the project lives.
+    func calibration(of project: ProjectID) throws(EngineError) -> CalibrationInfo?
+    /// The settings to save for what a person found on the print: `reading` has a value for each of `CalibrationInfo.reading.fields`.
+    /// Changes nothing, and the presets do not have to be selected. Fails with `.validationError` and a text for the user when a value is
+    /// missing or cannot be, and with `.presetError` when a preset is gone.
+    func calibrationResult(_ calibration: CalibrationInfo, reading: CalibrationValues) throws(EngineError) -> [CalibrationResult]
+
     // Painting
     /// Starts painting on an object, with what is painted already. Nothing reaches the project before `applyPainting`. Several can
     /// be open. Removing the object, or changing the shape or the number of its printed parts, ends the painting, and for `.filaments`

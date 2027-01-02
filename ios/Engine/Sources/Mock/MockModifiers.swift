@@ -219,7 +219,7 @@ extension simd_double4x4 {
     }
 }
 
-private extension PartShape {
+extension PartShape {
     /// Around its middle. Circles have 64 corners. `slab` is the size of a slab.
     func mesh(_ size: [Double], slab: SIMD3<Double>) -> MockShape {
         /// Turns a line around z, from the bottom to the top. A closed line makes a ring.

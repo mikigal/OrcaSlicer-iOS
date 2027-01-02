@@ -1,5 +1,6 @@
 // Orienting and arranging. The engine does the work; what goes in and how the result is used follows OrientJob.cpp and
 // ArrangeJob.cpp of the desktop app, for a single plate.
+#include "calibration.hpp"
 #include "engine.hpp"
 #include "prime_tower.hpp"
 #include "project.hpp"
@@ -314,6 +315,8 @@ sc_status sc_project_arrange(sc_project *project, const uint64_t *object_ids, si
         const sc_arrange_options wanted = options == nullptr ? sc_arrange_options{} : *options;
         if (!std::isfinite(wanted.spacing) || wanted.spacing < 0.)
             throw Error(SC_INVALID_ARGUMENT, "The spacing must be a number that is not below 0.");
+        if (project->plate.calibration && project->plate.calibration->params.mode == CalibMode::Calib_PA_Pattern) // larger than its objects
+            core::refuse_calibration(*project, "The patterns already have their places. Nothing can be arranged in");
         const std::vector<ModelObject *> objects = find_objects(*project, object_ids, count);
         *out = core::to_c_json({{"outside", objects.empty() ? std::set<uint64_t>() : arrange(*project, objects, wanted)}});
     });

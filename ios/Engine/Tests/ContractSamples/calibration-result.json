@@ -1,0 +1,28 @@
+[
+  {
+    "before": [
+      "0",
+      "0"
+    ],
+    "key": "enable_pressure_advance",
+    "kind": "filament",
+    "preset": "Bambu PLA Basic @BBL X1C",
+    "value": [
+      "1",
+      "0"
+    ]
+  },
+  {
+    "before": [
+      "0.02",
+      "0.02"
+    ],
+    "key": "pressure_advance",
+    "kind": "filament",
+    "preset": "Bambu PLA Basic @BBL X1C",
+    "value": [
+      "0.034",
+      "0.02"
+    ]
+  }
+]

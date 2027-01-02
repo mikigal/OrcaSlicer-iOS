@@ -1,0 +1,84 @@
+[
+  {
+    "fields": [
+      {
+        "choices": [
+          {
+            "label": "DDE",
+            "value": "direct",
+            "values": {
+              "end": "0.08",
+              "start": "0",
+              "step": "0.005"
+            }
+          },
+          {
+            "label": "Bowden",
+            "value": "bowden",
+            "values": {
+              "end": "1",
+              "start": "0",
+              "step": "0.05"
+            }
+          }
+        ],
+        "key": "extruderType",
+        "label": "Extruder type",
+        "type": "choice",
+        "value": "direct"
+      },
+      {
+        "key": "start",
+        "label": "Start PA",
+        "min": 0.0,
+        "type": "number",
+        "value": "0"
+      },
+      {
+        "key": "end",
+        "label": "End PA",
+        "min": 0.0,
+        "type": "number",
+        "value": "0.08"
+      },
+      {
+        "key": "step",
+        "label": "PA step",
+        "min": 0.001,
+        "type": "number",
+        "value": "0.005"
+      },
+      {
+        "key": "accelerations",
+        "label": "Accelerations",
+        "note": "Without any, the test uses the acceleration of outer walls.",
+        "type": "numbers",
+        "unit": "mm/s²",
+        "value": []
+      },
+      {
+        "key": "speeds",
+        "label": "Speeds",
+        "note": "Without any, the test uses the best speed for it.",
+        "type": "numbers",
+        "unit": "mm/s",
+        "value": []
+      }
+    ],
+    "group": "Pressure advance",
+    "guide": "https://www.orcaslicer.com/wiki/pressure_advance_calib",
+    "kind": "pressureAdvancePattern",
+    "name": "PA Pattern",
+    "notes": [],
+    "problem": null
+  },
+  {
+    "fields": [],
+    "group": "Input Shaping",
+    "guide": "https://www.orcaslicer.com/wiki/input_shaping_calib",
+    "kind": "inputShapingFrequency",
+    "name": "Input Shaping Frequency",
+    "notes": [],
+    "problem": "Input shaping is not supported by Marlin < 2.1.2.\nCheck your firmware version and update your G-code flavor to ´Marlin 2´."
+  }
+]

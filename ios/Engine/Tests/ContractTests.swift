@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 20)
+        #expect(SC_CONTRACT_VERSION == 21)
     }
 
     @Test func statusesMapBothWays() {
@@ -101,6 +101,32 @@ struct ContractTests {
         #expect(applied.printer.name == "My X1C" && applied.printer.preset == "Bambu Lab X1 Carbon 0.4 nozzle")
         #expect(applied.filaments.count == 1 && applied.gcode == ["machine_start_gcode"])
         #expect(applied.warnings.map(\.setting) == ["post_process", nil])
+    }
+
+    @Test func calibrationsDecode() throws {
+        let all = try sample([Calibration].self, "calibrations.json"), pattern = try #require(all.first)
+        #expect(all.map(\.kind) == [.pressureAdvancePattern, .inputShapingFrequency] && pattern.group == "Pressure advance")
+        #expect(pattern.problem == nil && all[1].problem != nil && all[1].fields.isEmpty)
+        #expect(pattern.fields.map(\.type) == [.choice, .number, .number, .number, .numbers, .numbers])
+        let extruder = pattern.fields[0], start = pattern.fields[1], speeds = pattern.fields[5]
+        #expect(extruder.value == .text("direct") && extruder.choices?.map(\.value) == ["direct", "bowden"] && extruder.choices?[0].values?["start"] == .text("0"))
+        #expect(start.min == 0 && start.max == nil && start.step == nil && start.choices == nil)
+        #expect(speeds.key == "speeds" && speeds.value == .list([]))
+
+        let check = try sample(CalibrationCheck.self, "calibration-check.json")
+        #expect(check.problem == nil && check.values["start"] == .text("270") && check.notes.count == 1)
+
+        let info = try sample(CalibrationInfo?.self, "calibration.json"), known = try #require(info)
+        #expect(known.kind == .temperature && known.filament == "Bambu PLA Basic @BBL X1C" && known.problem == nil)
+        #expect(known.settings.filament["nozzle_temperature"] == .list(["220", "220"]) && known.reading.fields[0].max == 220)
+        #expect(known.data["linear"] == .flag(false) && known.data["variant"] == .number(0))
+        #expect(try ContractJSON.decode(CalibrationInfo?.self, from: "null", function: "test") == nil)
+        let again = try ContractJSON.decode(CalibrationInfo.self, from: ContractJSON.encode(known), function: "test")
+        #expect(again == known)
+
+        let results = try sample([CalibrationResult].self, "calibration-result.json")
+        #expect(results.map(\.kind) == [.filament, .filament] && results.map(\.id) == ["filament.enable_pressure_advance", "filament.pressure_advance"])
+        #expect(results[1].value == .list(["0.034", "0.02"]) && results[1].before == .list(["0.02", "0.02"]))
     }
 
     @Test func settingDefinitionsDecode() throws {

@@ -1,5 +1,6 @@
 // Models on the plate.
 #include "project.hpp"
+#include "calibration.hpp"
 #include "engine.hpp"
 #include "file_objects.hpp"
 #include "layer_ranges.hpp"
@@ -49,7 +50,7 @@ Vec2d core::plate_center(const Pointfs &shape)
 }
 
 // Follows Plater::priv::load_model_objects(), so a single object ends up exactly where the desktop app puts it.
-static void place(Model &loaded, const Vec2d &center)
+void core::place(Model &loaded, const Vec2d &center)
 {
     for (ModelObject *object : loaded.objects) {
         object->sort_volumes(true);
@@ -231,6 +232,7 @@ sc_status sc_project_add_file(sc_project *project, const char *path, int32_t pla
 {
     return guard(error, SC_FILE_ERROR, [&] {
         require(__func__, project, path);
+        core::refuse_calibration(*project, "Nothing can be added to");
         ConfigSubstitutionContext replaced(ForwardCompatibilitySubstitutionRule::Enable);
         Model                     loaded = core::read_model(path, plate, replaced);
         if (loaded.objects.empty())
@@ -240,7 +242,7 @@ sc_status sc_project_add_file(sc_project *project, const char *path, int32_t pla
                 object->name = fs::path(path).stem().string();
         std::vector<core::FileObject> files = core::split_off_settings(project->engine, path, plate, loaded, replaced);
         // This also gives instances to the objects that have none.
-        place(loaded, core::plate_center(project->engine.presets.printers.get_edited_preset().config.option<ConfigOptionPoints>("printable_area")->values));
+        core::place(loaded, core::plate_center(project->engine.presets.printers.get_edited_preset().config.option<ConfigOptionPoints>("printable_area")->values));
         if (!core::has_usable_coordinates(loaded))
             throw Error(SC_FILE_ERROR, "This file is damaged: it has coordinates that are not numbers, or far too large.");
         for (size_t i = 0; i < loaded.objects.size(); ++i) {

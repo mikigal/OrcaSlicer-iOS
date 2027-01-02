@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 20
+#define SC_CONTRACT_VERSION 21
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -883,6 +883,69 @@ sc_status sc_measuring_surface(sc_measuring *measuring, uint64_t feature_id, sc_
 // count from their centre, but from their line when the other one is a surface. "angle" goes from one point to the other around its
 // centre, and is null when both are parallel or one has no direction.
 sc_status sc_measuring_result_json(sc_measuring *measuring, uint64_t first_id, uint64_t second_id, char **json, sc_error *error);
+
+// --- Calibrations ----------------------------------------------------------------------------------------------------
+
+// Test prints that show which value of a setting is best, like the menu "Calibration" of the desktop app. A calibration is a project
+// with the model for it. What a person does with it: choose the values, print it, find the best place on the print, and save the value
+// that belongs to that place.
+//
+// A test needs other settings than usual prints, and the desktop app writes them into the selected presets. Here they stay with the
+// project: nothing that is selected changes, and no other project gets them. They count wherever the settings of this project do, for
+// its slices, for sc_project_settings_json() and for the files that are saved from it. Everything else comes from the selected
+// presets at that time, as for any project. So changed settings of the presets and another process count too, unless the test needs
+// its own value. What a person sets for the plate or an object wins over the test. A test is made for one printer and one
+// filament: while another one is selected, its slices and files fail with SC_PRESET_ERROR.
+//
+// Values are texts as in sc_setting_set(): numbers like "0.02", "1" and "0" for a switch, and a list has an array of them.
+
+// What can be tested with the selected printer and the filament in the first slot, which is the one all tests print with:
+// [{"kind": "pressureAdvanceTower", "name": "PA Tower", "group": "Pressure advance", "guide": "https://...", "problem": null,
+//   "notes": ["..."], "fields": [
+//     {"key": "extruderType", "label": "Extruder type", "type": "choice", "value": "direct", "choices": [
+//       {"value": "direct", "label": "DDE", "values": {"start": "0", "end": "0.1", "step": "0.002"}}]},
+//     {"key": "start", "label": "Start PA", "type": "number", "value": "0", "min": 0}]}]
+// "group" is null for a kind that stands alone. "problem" is why this printer cannot do it; then there are no fields. "notes" are
+// worth reading before. "value" is the usual one. "type" is number, numbers (a list), choice or switch. A choice with "values"
+// changes the usual values of other fields. "unit", "min", "max", "step" and "note" can be missing; with "step", a value is rounded
+// down to a multiple of it. The limits are for the input alone: sc_calibration_check_json() knows what fits together.
+sc_status sc_calibrations_json(sc_engine *engine, char **json, sc_error *error);
+
+// Checks what a person chose, without making anything. `values` is a JSON object with the values by key, or NULL. A field that is not
+// in it gets its usual value. SC_INVALID_ARGUMENT for a kind or a key that does not exist.
+// {"values": {"start": "230", "end": "190"}, "problem": null, "notes": ["..."]}
+// "values" has every field, as it will be used. It can differ from what was chosen: a temperature is rounded, and the speed of a VFA
+// test can be lowered to what the filament allows. "notes" say so, and warn. "problem" is why it cannot be made. Whether all patterns of
+// "pressureAdvancePattern" fit on the plate only shows when they are made.
+sc_status sc_calibration_check_json(sc_engine *engine, const char *kind, const char *values, char **json, sc_error *error);
+
+// Makes the test as a new project, with its name and everything on the plate. It takes up to a second. Fails with SC_VALIDATION_ERROR
+// and the text of "problem", or SC_UNSUPPORTED when the printer cannot do it.
+// It works like any other project, also for undo, but nothing can be added to it and its objects stay there: SC_UNSUPPORTED. The same
+// for a file with other plates, because that has the settings of the presets only once, and for arranging "pressureAdvancePattern",
+// whose lines go far beyond the small cubes that are its objects.
+// sc_project_export_3mf() writes the settings of the test as changes of the presets, as the desktop app does. The engine changes the
+// tested value with the height while it slices, and a project file cannot say so. Opened again, a tower is an ordinary model that
+// prints everything with the first value, and the lines of "pressureAdvanceLine" are missing. Only "flowRatio" is complete then. So
+// keep the kind and the values, and make the test again. The file of sc_result_export_3mf(), for the printer, is complete.
+sc_status sc_calibration_create(sc_engine *engine, const char *kind, const char *values, sc_project **project, sc_error *error);
+
+// What the project tests, or null when it is no calibration:
+// {"kind": "temperature", "name": "Nozzle temperature test", "values": {...}, "printer": "...", "filament": "...", "process": "...",
+//  "settings": {"printer": {"resonance_avoidance": "0"}, "filament": {...}, "process": {...}}, "problem": null,
+//  "reading": {"text": "Find the block that...", "fields": [{"key": "temperature", "label": "Temperature", "type": "number",
+//   "unit": "°C", "min": 190, "max": 230, "step": 5, "value": null}]}, "data": {...}}
+// The names are those of the presets it was made with. "settings" are in place of theirs. "problem" is set while the printer or the
+// filament is not selected. "reading" is what to look for on the print, and the fields for it, as above; a person has to fill all of
+// them in. "data" is for sc_calibration_result_json().
+sc_status sc_project_calibration_json(sc_project *project, char **json, sc_error *error);
+
+// What a person found on the print, as settings to save. `calibration` is the JSON of sc_project_calibration_json(); keep it, because
+// the project can be gone by the time the print is done. `reading` has a value for each field of "reading".
+// [{"kind": "filament", "preset": "...", "key": "pressure_advance", "value": ["0.034"], "before": ["0.02"]}]
+// "value" is for sc_setting_set(), when the preset is selected. "before" is what the preset has now, with its changes. Changes nothing.
+// SC_VALIDATION_ERROR when the reading cannot be, SC_PRESET_ERROR when a preset is gone.
+sc_status sc_calibration_result_json(sc_engine *engine, const char *calibration, const char *reading, char **json, sc_error *error);
 
 // --- Slicing ---------------------------------------------------------------------------------------------------------
 

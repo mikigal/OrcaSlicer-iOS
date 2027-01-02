@@ -6,6 +6,8 @@ struct MockPlate: Codable, Sendable, Equatable {
     var changes: [String: SettingValue] = [:]
     /// How many slots the orders have.
     var filaments = 0
+    /// What is tested with it.
+    var calibration: CalibrationInfo?
 
     private static let orders = [PlateSetting.firstLayerOrder.rawValue, PlateSetting.otherLayersOrder.rawValue]
 

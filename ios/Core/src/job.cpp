@@ -1,5 +1,6 @@
 // Slicing in the background. Follows what the desktop app does in Plater::priv::update_background_process() and
 // BackgroundSlicingProcess::process_fff().
+#include "calibration.hpp"
 #include "engine.hpp"
 #include "layer_ranges.hpp"
 #include "picture.hpp"
@@ -39,6 +40,7 @@ struct sc_job
         , model(project.model)
         , config(core::slicing_config(project))
         , plate_name(project.plate.name)
+        , calibration(project.plate.calibration)
         , is_bbl_printer(engine.presets.is_bbl_vendor())
         , print(std::make_unique<Print>())
     {
@@ -72,6 +74,7 @@ struct sc_job
     Model                  model;
     DynamicPrintConfig     config;
     std::string            plate_name;
+    const std::shared_ptr<const core::Calibration> calibration; // NULL for everything else
     const bool             is_bbl_printer;
     ThumbnailsList         pictures; // in the G-code
 
@@ -188,6 +191,10 @@ void sc_job::process_and_export()
     print->is_BBL_printer() = is_bbl_printer; // validate() depends on it
     print->set_plate_name(plate_name);
     print->set_check_multi_filaments_compatibility(true);
+    if (calibration) {
+        print->set_calib_params(calibration->params);
+        core::draw_pattern(*calibration, model, config, is_bbl_printer);
+    }
 
     const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
     print->apply(model, config);

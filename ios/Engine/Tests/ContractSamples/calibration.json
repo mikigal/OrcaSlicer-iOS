@@ -1,0 +1,63 @@
+{
+  "data": {
+    "end": 200.0,
+    "endX": 1.0,
+    "endY": 1.0,
+    "flowRatio": 0.98,
+    "height": 50.000030517578125,
+    "junctionDeviation": false,
+    "klipper": false,
+    "linear": false,
+    "start": 220.0,
+    "startX": 0.0,
+    "startY": 0.0,
+    "step": 0.1,
+    "variant": 0
+  },
+  "filament": "Bambu PLA Basic @BBL X1C",
+  "kind": "temperature",
+  "name": "Nozzle temperature test",
+  "printer": "Bambu Lab X1 Carbon 0.4 nozzle",
+  "problem": null,
+  "process": "0.20mm Standard @BBL X1C",
+  "reading": {
+    "fields": [
+      {
+        "key": "temperature",
+        "label": "Temperature",
+        "max": 220.0,
+        "min": 200.0,
+        "step": 5.0,
+        "type": "number",
+        "unit": "°C",
+        "value": null
+      }
+    ],
+    "text": "Each block of the tower was printed 5 °C cooler than the one below it. Find the block that looks best and does not break easily. Its temperature is on it."
+  },
+  "settings": {
+    "filament": {
+      "nozzle_temperature": [
+        "220",
+        "220"
+      ],
+      "nozzle_temperature_initial_layer": [
+        "220",
+        "220"
+      ]
+    },
+    "printer": {
+      "resonance_avoidance": "0"
+    },
+    "process": {
+      "enable_wrapping_detection": "0",
+      "initial_layer_print_height": "0.2"
+    }
+  },
+  "values": {
+    "end": "200",
+    "material": "pla",
+    "scale": "1",
+    "start": "220"
+  }
+}

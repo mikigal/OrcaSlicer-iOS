@@ -43,7 +43,7 @@ struct Temporary
 
 core::Sliced3mf::Sliced3mf(const sc_project &project, const PlatePictures &pictures)
     : m_filament_ids(project.engine.presets.is_bbl_vendor() ? project.engine.resources_dir / "printers" / "bambu_filament_ids.json" : fs::path())
-    , m_config(file_config(project.engine))
+    , m_config(file_config(project))
     , m_printer_model_id(printer_model_id(project.engine))
     , m_plate{project.plate.name, used_settings(project)}
     , m_front(pictures.draw(SC_PICTURE_FRONT, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))

@@ -56,6 +56,9 @@ Slic3r::ModelVolume &find_part(const Slic3r::ModelObject &object, uint64_t id);
 // The point where the engine puts a single object.
 Slic3r::Vec2d plate_center(const Slic3r::Pointfs &shape);
 
+// Puts what was read from a file in the middle of the plate. Gives instances to the objects that have none.
+void place(Slic3r::Model &loaded, const Slic3r::Vec2d &center);
+
 // Whether a point, or all points of the objects, are where the engine can count with them.
 bool is_usable(const Slic3r::Vec3d &point);
 bool has_usable_coordinates(const Slic3r::Model &model);

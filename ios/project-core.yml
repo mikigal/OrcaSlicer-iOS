@@ -32,6 +32,10 @@ targets:
       - path: ../resources/printers
         type: folder
         buildPhase: *engineResources
+      # The models of calibrations.
+      - path: ../resources/calib
+        type: folder
+        buildPhase: *engineResources
     dependencies:
       - framework: build/SlicerCore.xcframework
         embed: false

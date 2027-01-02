@@ -42,4 +42,7 @@ std::map<std::string, SettingState> upstream_setting_states(Slic3r::PresetBundle
                                                             const Slic3r::DynamicPrintConfig &config, int variant, int extruder,
                                                             bool of_object = false);
 
+// The kinds of input shaping the firmware knows, in the order of the menu.
+std::vector<Slic3r::InputShaperType> input_shaper_types(Slic3r::GCodeFlavor flavor);
+
 } // namespace core

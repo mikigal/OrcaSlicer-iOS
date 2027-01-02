@@ -197,9 +197,13 @@ public actor LiveEngine: SlicerEngine {
         let engine = try engine()
         var pointer: OpaquePointer?
         try check { sc_project_create(engine, &pointer, $0) }
+        return keep(pointer!)
+    }
+
+    private func keep(_ project: OpaquePointer) -> ProjectID {
         let id = ProjectID(rawValue: nextProjectID)
         nextProjectID += 1
-        projects[id] = ProjectHandle(pointer!, engine: opened!)
+        projects[id] = ProjectHandle(project, engine: opened!)
         return id
     }
 
@@ -564,6 +568,35 @@ public actor LiveEngine: SlicerEngine {
                 withPictures(sources) { sc_projects_export_3mf(pointers, pointers.count, url.path(percentEncoded: false), $0, error) }
             }
         }
+    }
+
+    // MARK: Calibrations
+
+    public func calibrations() throws(EngineError) -> [Calibration] {
+        let engine = try engine()
+        return try decode([Calibration].self, "sc_calibrations_json") { sc_calibrations_json(engine, $0, $1) }
+    }
+
+    public func checkCalibration(_ kind: Calibration.Kind, values: CalibrationValues) throws(EngineError) -> CalibrationCheck {
+        let engine = try engine(), values = ContractJSON.encode(values)
+        return try decode(CalibrationCheck.self, "sc_calibration_check_json") { sc_calibration_check_json(engine, kind.rawValue, values, $0, $1) }
+    }
+
+    public func createCalibration(_ kind: Calibration.Kind, values: CalibrationValues) throws(EngineError) -> ProjectID {
+        let engine = try engine(), values = ContractJSON.encode(values)
+        var pointer: OpaquePointer?
+        try check { sc_calibration_create(engine, kind.rawValue, values, &pointer, $0) }
+        return keep(pointer!)
+    }
+
+    public func calibration(of project: ProjectID) throws(EngineError) -> CalibrationInfo? {
+        let project = try handle(project)
+        return try decode(CalibrationInfo?.self, "sc_project_calibration_json") { sc_project_calibration_json(project.pointer, $0, $1) }
+    }
+
+    public func calibrationResult(_ calibration: CalibrationInfo, reading: CalibrationValues) throws(EngineError) -> [CalibrationResult] {
+        let engine = try engine(), calibration = try ContractJSON.encode(calibration), reading = ContractJSON.encode(reading)
+        return try decode([CalibrationResult].self, "sc_calibration_result_json") { sc_calibration_result_json(engine, calibration, reading, $0, $1) }
     }
 
     // MARK: Settings of objects, parts and ranges of layers

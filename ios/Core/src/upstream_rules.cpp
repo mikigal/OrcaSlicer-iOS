@@ -431,3 +431,8 @@ std::map<std::string, core::SettingState> core::upstream_setting_states(PresetBu
     }
     throw std::invalid_argument("Unknown kind of preset.");
 }
+
+std::vector<InputShaperType> core::input_shaper_types(GCodeFlavor flavor)
+{
+    return GUI::input_shaper_types_for_flavor(flavor);
+}

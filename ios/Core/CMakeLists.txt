@@ -1,5 +1,6 @@
 add_library(slicer_core STATIC
     include/slicer_core.h
+    src/calibration.cpp src/calibration.hpp src/calibration_prints.cpp
     src/common.cpp src/common.hpp
     src/cut.cpp
     src/engine.cpp src/engine.hpp

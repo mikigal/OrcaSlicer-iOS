@@ -1,5 +1,6 @@
 // Saving the plate as a project, like Plater::save_project() and Plater::export_3mf() in the desktop app.
 #include "export_3mf.hpp"
+#include "calibration.hpp"
 #include "engine.hpp"
 #include "file_objects.hpp"
 #include "picture.hpp"
@@ -52,6 +53,12 @@ DynamicPrintConfig core::file_config(sc_engine &engine)
     return config;
 }
 
+DynamicPrintConfig core::file_config(const sc_project &project)
+{
+    const core::CalibrationSettings calibration(project);
+    return file_config(project.engine);
+}
+
 std::string core::printer_model_id(sc_engine &engine)
 {
     return engine.presets.printers.get_edited_preset().get_printer_type(&engine.presets);
@@ -72,7 +79,7 @@ static Vec2d find_prime_tower(const sc_project &project)
 static void write_projects(const std::vector<sc_project *> &projects, const std::string &path, const sc_picture_source *pictures)
 {
     sc_engine             &engine = projects.front()->engine;
-    DynamicPrintConfig     config = core::file_config(engine);
+    DynamicPrintConfig     config = core::file_config(*projects.front());
     const Pointfs          shape  = config.option<ConfigOptionPoints>("printable_area")->values;
     std::vector<double>    tower_x, tower_y;
     std::vector<PlateData> plates(projects.size());
@@ -105,6 +112,8 @@ static void write_projects(const std::vector<sc_project *> &projects, const std:
         params.plate_data_list.push_back(&plate);
         params.thumbnail_data.push_back(&plate.plate_thumbnail);
     }
+    if (const auto &calibration = projects.front()->plate.calibration)
+        core::draw_pattern(*calibration, model, core::slicing_config(*projects.front()), engine.presets.is_bbl_vendor());
     config.set_key_value("wipe_tower_x", new ConfigOptionFloats(tower_x));
     config.set_key_value("wipe_tower_y", new ConfigOptionFloats(tower_y));
 
@@ -153,6 +162,8 @@ sc_status sc_projects_export_3mf(sc_project *const *projects, size_t count, cons
             require(__func__, plates[i]);
             if (std::find(plates.begin(), plates.begin() + i, plates[i]) != plates.begin() + i)
                 throw Error(SC_INVALID_ARGUMENT, "A project can only be one plate of the file.");
+            if (count > 1) // a file has the settings of the presets only once
+                core::refuse_calibration(*plates[i], "Other plates cannot be in the same file as");
         }
         if (count > MOST)
             throw Error(SC_VALIDATION_ERROR, "A file can have at most " + std::to_string(MOST) + " plates.");

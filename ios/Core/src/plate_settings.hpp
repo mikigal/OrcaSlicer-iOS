@@ -7,6 +7,7 @@
 #include <libslic3r/PrintConfig.hpp>
 
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,16 +17,19 @@ struct sc_project;
 
 namespace core {
 
+struct Calibration;
+
 struct Plate
 {
     std::string                name;
     Slic3r::DynamicPrintConfig config; // its settings as the engine has them, and the place of its prime tower if a file gave it one
+    std::shared_ptr<const Calibration> calibration; // for a project that was made as one
 };
 
 // Without those that do not count now, because the selected printer does not have this type of plate.
 Slic3r::DynamicPrintConfig used_settings(const sc_project &project);
 
-// The values of the process on this plate.
+// The values of the process on this plate, and for a calibration.
 Slic3r::DynamicPrintConfig process_config(const sc_project &project);
 
 // The settings a slice of this plate runs with.
