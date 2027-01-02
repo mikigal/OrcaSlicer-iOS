@@ -6,7 +6,8 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- Contract version 22: text and SVG on models
+- Upstream's own test suites with our libraries (PLAN.md, section 9)
+- Less memory at the peak of a slice
 
 ## Next
 
@@ -14,6 +15,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Contract version 22**: text and SVG drawings on models, raised, cut in, as a modifier or as an object of their own, flat, along a curved surface or one letter at a time. They can be changed later, also after saving, here and in the desktop app. Fonts and drawings come from strangers, so both are read with limits, and fonts by our own reader, because the engine's trusts every number in the file. 52 new core test cases; the meshes are compared with the desktop app's own functions, and `compare-desktop.sh` slices a project with six texts and drawings to the same toolpaths. `MockEngine` makes boxes instead of letters and passes the same rules (`EmbossRules.swift`). Not run on a phone. Left out, as in the desktop app: joined letters (Arabic, Indic scripts) and other looks of variable fonts.
 - **Finding printers in the network** (M5), `ios/Printers/Search`: PrusaLink, OctoPrint, Moonraker, UltiMaker and Duet with Bonjour, and Bambu Lab's printers by their announcements. It connects to nothing, and what it finds is a proposal for the form in which a person adds a printer. 38 tests, on this Mac's loopback interface only; both mocks announce themselves with `announce`. **Not run with its real settings yet**: no real printer, no iPhone, no simulator. A real iPhone does not hear Bambu Lab's printers without an entitlement from Apple, and the app says so. Not searched for: Creality, Elegoo, Flashforge, Repetier, MKS, ESP3D, FlashAir and AstroBox.
 - **Contract version 21**: calibration prints, all 11 kinds of the desktop app's menu: temperature, max flow rate, pressure advance (tower, line, pattern), flow ratio, retraction, cornering, input shaping (frequency, damping) and VFA. Each is a project of its own with the settings of the test, so the selected presets never change, and it can say which setting the result belongs to. 28 new core test cases slice all kinds; `MockEngine` and the real core pass the same rules (`CalibrationRules.swift`). `compare-desktop.sh` has eight of them as 3MF with identical toolpaths. The desktop's command line cannot make calibrations, so the values by height are checked against upstream's code only. **Nothing of it has been printed**, and input shaping is not compared with the desktop app, because the X1 Carbon cannot do it.
 - **Contract version 20**: several plates, each a project of its own: moving and copying objects between them, a name, the six settings that the desktop app has for a plate, and one 3MF with all of them. And the values of any preset, to compare two. 27 new core test cases; `MockEngine` and the real core pass the same rules (`PlateRules.swift`). `compare-desktop.sh` saves a project with three plates and slices each with both programs: the same toolpaths, but for 9 numbers in 242,919 lines that are rounded in another way.
@@ -74,11 +76,22 @@ Developer: Mikołaj Gałązka
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 - A layer height such as 0.001 mm is allowed, and takes very long and much memory.
+- A project can bring an SVG drawing that is very large when it is unpacked: the engine unpacks it before our limit applies. Texts of old versions of Bambu Studio (`text_info`) open as usual parts, as in the desktop app.
 - A calibration that was saved as a project loses its steps by height when it is opened again, as in the desktop app. Only the flow ratio is complete then.
 - Pauses, and G-code or changes of the filament at a layer, are not taken over from a 3MF. The app gets a warning.
 - `{plate_number}` in G-code and messages such as "Plate 1: ..." always say 1.
 
 ## Messages for the app lane
+
+**Contract version 22: text and SVG on models.** Run `package.sh` again. Your source builds unchanged.
+
+- **Fonts:** CoreText gives the file (`kCTFontURLAttribute`). Open it with `openFont(_:number: 0)` and find the family and the style in `FontInfo.fonts`: that place is the number. Do not count CoreText's own list, which has each weight of a variable font too. Show `FontInfo.missing`, because those characters are left out. Give composed characters (`precomposedStringWithCanonicalMapping`).
+- **While a person types or drags,** call `previewEmboss` and cancel the task before. A flat text takes a few milliseconds on a Mac, one that follows the surface 0.02 to 0.5 s.
+- **To keep it,** call `emboss` with `.newObject`, `.newPart` or `.part`. The place is the point and the normal of the hit.
+- **To change it later,** `embossed` gives all values back, and `ModelPart.emboss` says which parts have them. A project only knows the name of the font, so find it again or ask for another one. `.unsupported` when a text moves means that it needs its font for that.
+- **Drawings:** `DrawingInfo.warnings` has sentences for the user about what is left out or looks different. Multiply its width and height by the same number.
+- Painting on a text is lost when its shape changes. Please say so in the app.
+- `ios/docs/THIRD_PARTY.md`: our font reader (`ios/Core/src/font_file.cpp`) follows the algorithms of stb_truetype by Sean Barrett, which is in the public domain.
 
 **Finding printers in the network** is ready for you in `ios/Printers/Search`. What it needs in your files:
 
