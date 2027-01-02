@@ -364,7 +364,7 @@ static core::Selection find_selection(sc_engine &engine, FileSettings &settings,
                                            read.filaments.find_preset(read.filament_presets[slot], false, true);
         const DynamicPrintConfig changed = changes(SC_PRESET_FILAMENT, filament, loaded->config);
         const auto [first, added]        = selection.changes[SC_PRESET_FILAMENT].emplace(filament.name, changed);
-        if (!added && !first->second.equals(changed))
+        if (!added && first->second != changed) // equals() ignores settings that only one of them has
             warnings.add("The project changes the filament \"" + filament.name + "\" in a different way for filament " + std::to_string(slot + 1) +
                          ". This app uses the same settings for all slots with this filament.");
         selection.filaments.push_back(filament.name);

@@ -256,6 +256,30 @@ TEST_CASE("Presets a person made become changes of the ones they are based on", 
     CHECK(engine.settings(SC_PRESET_FILAMENT, 1)["values"]["filament_cost"] == json({"77"}));
 }
 
+TEST_CASE("Slots with the same filament get the settings of the first one", "[file settings]")
+{
+    Engine engine;
+    REQUIRE(engine.select(SC_PRESET_FILAMENT, X1C_PLA, 1) == SC_OK);
+    const json     stored = engine.settings(SC_PRESET_FILAMENT)["values"]["filament_cost"][0];
+    const fs::path file   = save(engine);
+    const auto [first, second] = GENERATE_COPY(table<json, json>({{"77", stored}, {stored, "77"}, {"77", "78"}, {"77", "77"}}));
+    CAPTURE(first, second);
+    const bool own_name = GENERATE(false, true); // a preset a person made, based on the one of the other slot
+    CAPTURE(own_name);
+    edit(file, [&, first = first, second = second](json &settings) {
+        settings["filament_cost"]                = {first, second};
+        settings["different_settings_to_system"] = {"", first == stored ? "" : "filament_cost", second == stored ? "" : "filament_cost", ""};
+        if (own_name) {
+            settings["filament_settings_id"] = {"My PLA", X1C_PLA};
+            settings["inherits_group"]       = {"", X1C_PLA, "", ""};
+        }
+    });
+    const json report = apply(engine, file);
+    CHECK(engine.selection()["filaments"] == json({X1C_PLA, X1C_PLA}));
+    CHECK(engine.settings(SC_PRESET_FILAMENT, 1)["values"]["filament_cost"] == json(std::vector<json>{first}));
+    CHECK(report["warnings"].size() == (first == second ? 0 : 1));
+}
+
 TEST_CASE("Presets this app does not know keep all their values", "[file settings]")
 {
     Engine engine;
