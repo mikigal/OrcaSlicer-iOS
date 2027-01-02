@@ -6,7 +6,7 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- Contract version 19: height ranges and modifiers
+- Contract version 21: text and SVG on models
 - Contract version 20: several plates, settings of a plate, and comparing presets. Each plate is a `ProjectID` of its own.
 
 ## Next
@@ -16,6 +16,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Contract version 19**: adding parts to an object (shapes or files) as printed parts, cut-outs, modifiers, support blockers and enforcers; placing, renaming, retyping and removing them; and ranges of layers with a layer height, settings and a filament of their own, as in the desktop app. 41 new core test cases; `MockEngine` and the real core pass the same rules (`ModifierRules.swift` and `LayerRangeRules.swift` in `ios/Engine/Tests`). `compare-desktop.sh` has two new cases, and the toolpaths are those of the desktop release. In `MockEngine` modifiers and ranges do not change the toolpaths. Not measured: large files as parts, and a phone.
 - **The live picture of Bambu Lab's printers** (M3), without their network plugin: single JPEGs of the A1 and P1, and H.264 over RTSP of the X1 and newer models, decoded by the system. 48 of the 100 tests of `test-printers.sh` are for it. ffmpeg understands our mock's video too. **No real printer yet**: points 11 to 16 in `ios/Printers/Bambu/README.md` say what to check.
 - Files that a printer takes slowly did not always arrive whole: the last piece of up to 32 KB was missing in 7 of 100 tries against the mock with 4 MB/s. The app noticed it by the size and said that the connection broke off. Now 512 of 512 arrived. And all connections offer TLS 1.2 only, because the P2S is said not to answer to 1.3.
 - With contract version 18 and the print hosts, on 2027-01-02: all 222 core tests, 217 unit tests and all 70 UI tests for the iPhone in the simulator pass. `compare-simulator.sh`, `compare-app.sh` and every case of `compare-desktop.sh` are identical. The app links for a device, unsigned.
@@ -75,6 +76,16 @@ Developer: Mikołaj Gałązka
 - Settings of a plate, and G-code or changes of the filament at a layer, are not taken over from a 3MF.
 
 ## Messages for the app lane
+
+**Contract version 19: modifiers, other parts and ranges of layers**, which you wait for, in `LiveEngine` and `MockEngine`. Run `package.sh` again. Your source builds unchanged.
+
+- `addShape(_:size:as:to:in:)` adds a cube, cylinder, sphere, cone, disc, torus or slab. `PartShape.dimensions` says which numbers to ask for, and `defaultSize(of:in:)` what the desktop app would take. `addPart(_:as:to:in:)` takes a file. Both need a type: printed part, negative, modifier, support blocker or support enforcer.
+- A part now has a `size`, a `placement` and a `matrix` on the plate: draw it with its mesh and its own matrix. To move it, change `placement` and call `placePart`. Its position is the middle of the part also in z, so do not use `laid(on:)` with it.
+- What is not printed never moves the object. A change of a printed part can change the position and size of the object, and can put the whole object down on the plate. So read `objects(in:)` after every change.
+- Hide "remove" and "change type" for the last printed part. `rename` works for objects and parts.
+- `addLayerRange(from:to:of:in:)` adds a range of layers; the desktop app begins with 0 to 2 mm. `addLayerRange(after:of:in:)` is its button "+", and returns nil when there is no room. The `id` of a range goes where the functions for settings and filaments take a `part`. Each range has a "layer_height" of its own.
+- Other layer heights do not go with tree supports in their usual style, and a prime tower needs the same ones in all objects. Slicing then fails with a text to show. When another nozzle cannot print the layers of a range, the slice has a warning.
+- Take a snapshot before each change. An open painting ends when the printed parts change.
 
 **The live picture of Bambu Lab's printers is ready** (`ios/Printers/Bambu/PrinterCamera.swift`). `BambuPrinterService.camera(of:secret:)` gives the camera, and `for await picture in await camera.pictures()` what to show:
 
