@@ -33,6 +33,7 @@ private struct PlateView: View {
     @State private var showsPresets = false
     /// A filament slot whose changed settings would go with it.
     @State private var removing: Int?
+    @State private var isDropTarget = false
     @State private var drag: Drag?
     /// A narrow window looks like an iPhone, also on an iPad.
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -55,7 +56,15 @@ private struct PlateView: View {
                 if workspace.canUndo || workspace.canRedo { undoButtons }
                 if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
+                if isDropTarget { Rectangle().strokeBorder(Color.action, lineWidth: 4).allowsHitTesting(false) }
             }
+            .dropDestination(for: DroppedModel.self) { models, _ in
+                Task {
+                    await workspace.open(models.map(\.file))
+                    for model in models { try? FileManager.default.removeItem(at: model.file.deletingLastPathComponent()) }
+                }
+                return !models.isEmpty
+            } isTargeted: { isDropTarget = $0 }
         } controls: {
             VStack(spacing: 0) {
                 if isWide { lists }

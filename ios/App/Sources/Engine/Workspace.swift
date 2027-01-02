@@ -315,7 +315,7 @@ final class Workspace {
 
     /// Deletes what earlier launches left behind. Only for the start of the app, before the engine opens.
     static func removeOldFiles() {
-        for folder in [temporaryModels, exportFolder, projectFolder, URL.temporaryDirectory.appending(path: "Engine")] {
+        for folder in [temporaryModels, exportFolder, projectFolder, DroppedModel.folder, URL.temporaryDirectory.appending(path: "Engine")] {
             try? FileManager.default.removeItem(at: folder)
         }
     }
