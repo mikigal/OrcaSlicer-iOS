@@ -16,6 +16,8 @@ using core::collection;
 using core::Error;
 using core::guard;
 using core::require;
+using core::selected_name;
+using core::stored_preset;
 using nlohmann::json;
 
 using OptionPtr = std::unique_ptr<ConfigOption>;
@@ -250,7 +252,7 @@ static OptionPtr parse(const ConfigOptionDef &def, const ConfigOption &stored, c
 
 // --- Changes ---------------------------------------------------------------------------------------------------------
 
-static std::string selected_name(sc_engine &engine, sc_preset_kind kind, int32_t slot)
+std::string core::selected_name(sc_engine &engine, sc_preset_kind kind, int32_t slot)
 {
     core::require_printer(engine);
     if (kind != SC_PRESET_FILAMENT) {
@@ -264,8 +266,7 @@ static std::string selected_name(sc_engine &engine, sc_preset_kind kind, int32_t
     return slots[slot];
 }
 
-// As stored, without changes.
-static Preset &stored_preset(sc_engine &engine, sc_preset_kind kind, const std::string &name)
+Preset &core::stored_preset(sc_engine &engine, sc_preset_kind kind, const std::string &name)
 {
     Preset *preset = collection(engine, kind).find_preset(name, false, true);
     if (preset == nullptr)

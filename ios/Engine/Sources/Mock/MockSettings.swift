@@ -35,7 +35,7 @@ struct MockSettings {
     }
 
     let definitions: [SettingDefinition]
-    private let stored: [PresetID: PresetSettings]
+    private var stored: [PresetID: PresetSettings]
     private var changes: [PresetID: [String: SettingValue]] = [:]
 
     init(_ recording: MockRecording) {
@@ -90,22 +90,30 @@ struct MockSettings {
         }
     }
 
-    /// By kind and preset.
-    typealias Changes = [String: [String: [String: SettingValue]]]
+    /// Puts the changes of a preset into another one, which can be new, or into the preset itself.
+    mutating func save(_ kind: PresetKind, _ name: String, as newName: String) throws(EngineError) {
+        let current = try settings(kind, name)
+        for name in [name, newName] { changes[PresetID(kind: kind, name: name)] = nil }
+        stored[PresetID(kind: kind, name: newName)] = PresetSettings(preset: newName, values: current.values, changed: [:],
+                                                                     variants: current.variants)
+    }
 
-    var allChanges: Changes {
-        get {
-            changes.reduce(into: [:]) { all, item in
-                if !item.value.isEmpty { all[item.key.kind.contractName, default: [:]][item.key.name] = item.value }
-            }
-        }
-        set {
-            changes = [:]
-            for (kind, presets) in newValue {
-                guard let kind = PresetKind(contractName: kind) else { continue }
-                for (name, values) in presets { changes[PresetID(kind: kind, name: name)] = values }
-            }
-        }
+    mutating func delete(_ kind: PresetKind, _ name: String) {
+        stored[PresetID(kind: kind, name: name)] = nil
+        changes[PresetID(kind: kind, name: name)] = nil
+    }
+
+    /// What a preset with its changes has different from `base` as it is stored. That can be the preset itself.
+    func differences(_ kind: PresetKind, _ name: String, from base: String) throws(EngineError) -> [String: SettingValue] {
+        let base = stored[PresetID(kind: kind, name: base)]?.values ?? [:]
+        return try settings(kind, name).values.filter { $0.value != base[$0.key] }
+    }
+
+    /// Changes a preset so that it has these differences from `base`.
+    mutating func apply(_ differences: [String: SettingValue], from base: String, _ kind: PresetKind, _ name: String) {
+        let id = PresetID(kind: kind, name: name), own = stored[id]?.values ?? [:]
+        let wanted = (stored[PresetID(kind: kind, name: base)]?.values ?? own).merging(differences) { $1 }
+        changes[id] = wanted.filter { $0.value != own[$0.key] }
     }
 
     /// Presets lose their changes when they are no longer selected.

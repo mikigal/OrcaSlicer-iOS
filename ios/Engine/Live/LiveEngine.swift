@@ -121,6 +121,23 @@ public actor LiveEngine: SlicerEngine {
         try check { sc_setting_reset(engine, kind.cValue, slot, key, $0) }
     }
 
+    // MARK: Presets of the user
+
+    public func checkPresetName(_ name: String, for kind: PresetKind, slot: Int) throws(EngineError) -> PresetNameCheck {
+        let engine = try engine(), slot = try cSlot(slot)
+        return try decode(PresetNameCheck.self, "sc_preset_name_json") { sc_preset_name_json(engine, kind.cValue, slot, name, $0, $1) }
+    }
+
+    public func savePreset(_ kind: PresetKind, slot: Int, as name: String, replacing: Bool) throws(EngineError) {
+        let engine = try engine(), slot = try cSlot(slot)
+        try check { sc_preset_save(engine, kind.cValue, slot, name, replacing, $0) }
+    }
+
+    public func deletePreset(_ kind: PresetKind, name: String) throws(EngineError) {
+        let engine = try engine()
+        try check { sc_preset_delete(engine, kind.cValue, name, $0) }
+    }
+
     // MARK: Settings of a 3MF project
 
     public func fileSettings(_ url: URL) throws(EngineError) -> FileSettings? {

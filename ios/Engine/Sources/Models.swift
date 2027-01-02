@@ -20,8 +20,16 @@ public struct Vendor: Decodable, Sendable, Equatable, Identifiable {
 
 /// `sc_presets_json`
 public struct Preset: Decodable, Sendable, Equatable, Identifiable {
+    /// The presets that were made for one printer alone.
+    public struct Attached: Decodable, Sendable, Equatable {
+        public let filaments: [String]
+        public let processes: [String]
+    }
+
     public let name: String
+    /// Nil for a person's own preset.
     public let vendor: String?
+    /// False for a person's own preset, which can be changed and deleted.
     public let system: Bool
     /// Whether a filament or process fits the selected printer. Always true for printers.
     public let compatible: Bool
@@ -30,10 +38,14 @@ public struct Preset: Decodable, Sendable, Equatable, Identifiable {
     public let model: String?
     /// Printers only, for example "0.4".
     public let nozzle: String?
+    /// What a person's own preset is based on. Nil for presets of the system, and for one that stands alone.
+    public let parent: String?
+    /// What `deletePreset` deletes together with this printer. Nil when that is nothing.
+    public let attached: Attached?
 
     public var id: String { name }
 
-    enum CodingKeys: String, CodingKey { case name, vendor, system, compatible, selected, model, nozzle }
+    enum CodingKeys: String, CodingKey { case name, vendor, system, compatible, selected, model, nozzle, parent, attached }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -44,7 +56,17 @@ public struct Preset: Decodable, Sendable, Equatable, Identifiable {
         selected = try c.decodeIfPresent(Bool.self, forKey: .selected) ?? false
         model = try c.decodeIfPresent(String.self, forKey: .model)
         nozzle = try c.decodeIfPresent(String.self, forKey: .nozzle)
+        parent = try c.decodeIfPresent(String.self, forKey: .parent)
+        attached = try c.decodeIfPresent(Attached.self, forKey: .attached)
     }
+}
+
+/// `sc_preset_name_json`
+public struct PresetNameCheck: Decodable, Sendable, Equatable {
+    /// Why a preset cannot be saved under the name, in English. Nil when it can.
+    public let problem: String?
+    /// Another preset of the user has the name. Saving replaces it, so ask first.
+    public let exists: Bool
 }
 
 /// `sc_selection_json`

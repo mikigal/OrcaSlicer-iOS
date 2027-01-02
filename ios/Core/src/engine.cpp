@@ -2,6 +2,7 @@
 #include "engine.hpp"
 #include "prime_tower.hpp"
 #include "settings.hpp"
+#include "user_presets.hpp"
 
 #include <libslic3r_version.h>
 #include <libslic3r/Model.hpp>
@@ -80,6 +81,14 @@ bool core::is_installed(const sc_engine &engine, const std::string &vendor_id)
     return fs::exists(engine.system_dir / (vendor_id + ".json"));
 }
 
+void core::reload_presets(sc_engine &engine)
+{
+    // Loading resets the selection, so take the names along.
+    engine.presets.export_selections(engine.app_config);
+    load_presets(engine);
+    apply_changes(engine);
+}
+
 void core::install_vendor(sc_engine &engine, const std::string &id)
 {
     // Other vendors' filaments inherit from the shared library.
@@ -87,11 +96,7 @@ void core::install_vendor(sc_engine &engine, const std::string &id)
     if (id != library && !is_installed(engine, library))
         copy_vendor(engine, library);
     copy_vendor(engine, id);
-
-    // Loading resets the selection, so take the names along.
-    engine.presets.export_selections(engine.app_config);
-    load_presets(engine);
-    apply_changes(engine);
+    reload_presets(engine);
     if (engine.presets.vendors.count(id) == 0)
         throw Error(SC_PRESET_ERROR, engine.load_errors.empty() ? "These presets could not be read." : engine.load_errors);
 }
@@ -164,13 +169,20 @@ static void install_filament(sc_engine &engine, Preset &filament)
     engine.app_config.set(AppConfig::SECTION_FILAMENTS, filament.name, "true");
 }
 
+// Of a printer, or of the one that a person's own preset is based on. NULL when its vendor does not describe it.
+static const VendorProfile::PrinterModel *printer_model(const PresetBundle &presets, const Preset &printer)
+{
+    const Preset *base = presets.printers.get_preset_base(printer);
+    return base == nullptr ? nullptr : PresetUtils::system_printer_model(*base);
+}
+
 // What the desktop app offers in its sidebar for the selected printer. Empty when it shows nothing.
 static std::vector<BedType> selectable_plate_types(PresetBundle &presets)
 {
     std::vector<BedType> types;
     if (!presets.is_bbl_vendor() && !presets.printers.get_edited_preset().config.opt_bool("support_multi_bed_types"))
         return types;
-    const VendorProfile::PrinterModel *model = PresetUtils::system_printer_model(presets.printers.get_selected_preset());
+    const VendorProfile::PrinterModel *model = printer_model(presets, presets.printers.get_selected_preset());
     const ConfigOptionDef             &def   = *print_config_def.get("curr_bed_type");
     for (size_t i = 0; i < def.enum_values.size(); ++i) {
         // Profiles name the plates a model does not have by their labels.
@@ -207,11 +219,11 @@ static void select_printer(sc_engine &engine, const std::string &name)
     Preset       &printer = find_preset(engine, SC_PRESET_PRINTER, name);
 
     // Choosing a printer installs it together with its usual filaments.
-    if (printer.vendor != nullptr)
-        engine.app_config.set_variant(printer.vendor->id, printer.config.opt_string("printer_model"),
+    if (const VendorProfile *vendor = presets.printers.get_preset_with_vendor_profile(printer).vendor)
+        engine.app_config.set_variant(vendor->id, printer.config.opt_string("printer_model"),
                                       printer.config.opt_string("printer_variant"), true);
     printer.is_visible = true;
-    if (const VendorProfile::PrinterModel *model = PresetUtils::system_printer_model(printer))
+    if (const VendorProfile::PrinterModel *model = printer_model(presets, printer))
         for (const std::string &material : model->default_materials)
             if (Preset *filament = presets.filaments.find_preset(material, false, true))
                 install_filament(engine, *filament);
@@ -289,6 +301,29 @@ void core::select(sc_engine &engine, Selection &&selection)
     engine.plate_types[selection.printer] = selection.project.opt_enum<BedType>("curr_bed_type");
     update_plate_type(engine);
     if (!selection.project.has("wipe_tower_x"))
+        place_prime_tower(engine);
+}
+
+void core::select_instead(sc_engine &engine, sc_preset_kind kind, const std::string &name, const std::string &next)
+{
+    PresetBundle             &presets = engine.presets;
+    std::vector<std::string> &slots   = presets.filament_presets;
+    if (kind == SC_PRESET_PRINTER && next.empty()) {
+        presets.printers.select_preset(0); // the engine's stand-in for no printer
+    } else if (kind == SC_PRESET_PRINTER) {
+        select_printer(engine, next);
+    } else if (kind == SC_PRESET_PROCESS) {
+        presets.prints.select_preset_by_name(next, true);
+    } else {
+        if (!next.empty())
+            install_filament(engine, find_preset(engine, SC_PRESET_FILAMENT, next));
+        std::replace(slots.begin(), slots.end(), name, next);
+        presets.filaments.select_preset_by_name(slots.front(), true);
+    }
+    presets.update_compatible(PresetSelectCompatibleType::Always);
+    presets.filaments.select_preset_by_name(slots.front(), true); // as in select_filament()
+    apply_changes(engine);
+    if (kind == SC_PRESET_PRINTER && !next.empty())
         place_prime_tower(engine);
 }
 
@@ -413,6 +448,8 @@ sc_status sc_presets_json(sc_engine *engine, sc_preset_kind kind, char **out, sc
                 item["model"]      = preset.config.opt_string("printer_model");
                 item["nozzle"]     = preset.config.opt_string("printer_variant");
             }
+            if (!preset.is_system)
+                core::describe_user_preset(*engine, kind, preset, item);
             list.push_back(std::move(item));
         }
         *out = core::to_c_json(list);

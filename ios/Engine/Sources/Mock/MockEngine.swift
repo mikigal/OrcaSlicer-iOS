@@ -37,7 +37,7 @@ public actor MockEngine: SlicerEngine {
     public nonisolated let engineVersion: String
 
     private let behavior: MockBehavior
-    private let fixture: PresetFixture
+    private var fixture: PresetFixture // with the presets a person saved, until the app ends
     private var installedVendors: Set<String>
     private var selected: PresetFixture.Selection
     private var settings: MockSettings
@@ -94,10 +94,10 @@ public actor MockEngine: SlicerEngine {
             selected.printer = printer.name
             // Replace what does not fit the new printer, as the contract describes.
             if !fits(selected.process, in: fixture.processes) {
-                selected.process = available(fixture.processes).first { $0.fits(printer.name) }?.name ?? selected.process
+                selected.process = available(fixture.processes).first { $0.fits(basePrinter) }?.name ?? selected.process
             }
             for i in selected.filaments.indices where !fits(selected.filaments[i], in: fixture.filaments) {
-                selected.filaments[i] = available(fixture.filaments).first { $0.fits(printer.name) }?.name ?? selected.filaments[i]
+                selected.filaments[i] = available(fixture.filaments).first { $0.fits(basePrinter) }?.name ?? selected.filaments[i]
             }
         case .process:
             guard slot == 0 else { throw EngineError(.invalidArgument, "Processes use slot 0.") }
@@ -180,11 +180,79 @@ public actor MockEngine: SlicerEngine {
         return names[slot]
     }
 
+    // MARK: Presets of the user
+
+    public func checkPresetName(_ name: String, for kind: PresetKind, slot: Int) throws(EngineError) -> PresetNameCheck {
+        let own = try selectedName(kind, slot), presets = offered(kind), users = presets.filter { $0.parent != nil }.map(\.name)
+        let json: [String: Any] = [
+            "problem": MockPresetName.problem(with: name, own: users.contains(own) ? own : nil,
+                                              system: presets.filter { $0.parent == nil }.map(\.name)) ?? NSNull(),
+            "exists": name != own && users.contains(name),
+        ]
+        return try ContractJSON.decode(PresetNameCheck.self, from: ContractJSON.encode(json), function: "sc_preset_name_json")
+    }
+
+    public func savePreset(_ kind: PresetKind, slot: Int, as name: String, replacing: Bool) throws(EngineError) {
+        let old = try selectedName(kind, slot), check = try checkPresetName(name, for: kind, slot: slot)
+        if let problem = check.problem { throw EngineError(.validationError, problem) }
+        guard replacing || !check.exists else { throw EngineError(.presetError, "Preset \"\(name)\" already exists.") }
+        try settings.save(kind, old, as: name)
+        switch kind {
+        case .printer:
+            fixture.printers.save(old, as: name)
+            plates[name] = plates[old]
+        case .filament: fixture.filaments.save(old, as: name)
+        case .process: fixture.processes.save(old, as: name)
+        }
+        replaceSelected(kind, old, with: name)
+    }
+
+    public func deletePreset(_ kind: PresetKind, name: String) throws(EngineError) {
+        guard let preset = offered(kind).first(where: { $0.name == name }) else {
+            throw EngineError(.presetError, "There is no preset named \"\(name)\".")
+        }
+        guard let parent = preset.parent else {
+            throw EngineError(.presetError, "\"\(name)\" is not your own preset, so it cannot be deleted.")
+        }
+        replaceSelected(kind, name, with: parent)
+        settings.delete(kind, name)
+        switch kind {
+        case .printer:
+            fixture.printers.removeAll { $0.name == name }
+            plates[name] = nil
+        case .filament: fixture.filaments.removeAll { $0.name == name }
+        case .process: fixture.processes.removeAll { $0.name == name }
+        }
+    }
+
+    private func replaceSelected(_ kind: PresetKind, _ old: String, with new: String) {
+        switch kind {
+        case .printer: if selected.printer == old { selected.printer = new }
+        case .filament: selected.filaments = selected.filaments.map { $0 == old ? new : $0 }
+        case .process: if selected.process == old { selected.process = new }
+        }
+        dropChanges()
+    }
+
+    private func offered(_ kind: PresetKind) -> [any FixturePreset] {
+        switch kind {
+        case .printer: available(fixture.printers)
+        case .filament: available(fixture.filaments)
+        case .process: available(fixture.processes)
+        }
+    }
+
+    /// The preset of the system that this one is, or is based on.
+    private func base(_ kind: PresetKind, _ name: String) -> String {
+        offered(kind).first { $0.name == name }?.parent ?? name
+    }
+
     // MARK: Settings of a 3MF project
 
     public func fileSettings(_ url: URL) throws(EngineError) -> FileSettings? {
         guard let saved = try MockProjectFile.read(url) else { return nil }
-        let vendor = fixture.printers.first { $0.name == saved.printer }?.vendor
+        let printer = preset(.printer, saved.printer, in: saved)
+        let vendor = fixture.printers.first { $0.name == printer }?.vendor
         let json: [String: Any] = [
             "printer": saved.printer, "process": saved.process, "filaments": saved.filaments,
             "vendor": vendor ?? NSNull(), "installed": vendor.map(installedVendors.contains) ?? false,
@@ -196,21 +264,55 @@ public actor MockEngine: SlicerEngine {
         guard let saved = try MockProjectFile.read(url) else {
             throw EngineError(.unsupported, "This file has no settings that this app can take over.")
         }
-        guard let printer = fixture.printers.first(where: { $0.name == saved.printer }) else {
+        let printerName = preset(.printer, saved.printer, in: saved)
+        guard let printer = fixture.printers.first(where: { $0.name == printerName }) else {
             throw EngineError(.presetError, "This app does not know the printer \"\(saved.printer)\".")
         }
         installedVendors.insert(printer.vendor)
-        selected = .init(printer: saved.printer, process: saved.process, filaments: saved.filaments)
-        settings.allChanges = saved.changes
-        plates[saved.printer]?.type = saved.plateType
+        selected = .init(printer: printer.name, process: preset(.process, saved.process, in: saved),
+                         filaments: saved.filaments.map { preset(.filament, $0, in: saved) })
+        settings.keepChanges(of: [:])
+        func apply(_ kind: PresetKind, _ name: String, to settings: inout MockSettings) {
+            settings.apply(saved.changes[kind.contractName]?[name] ?? [:], from: saved.parents?[kind.contractName]?[name] ?? name,
+                           kind, preset(kind, name, in: saved))
+        }
+        apply(.printer, saved.printer, to: &settings)
+        apply(.process, saved.process, to: &settings)
+        var warnings: [[String: Any]] = []
+        for (slot, name) in selected.filaments.enumerated() {
+            guard let first = selected.filaments.firstIndex(of: name), first < slot else {
+                apply(.filament, saved.filaments[slot], to: &settings)
+                continue
+            }
+            // Slots with the same preset share their changes.
+            var other = settings
+            apply(.filament, saved.filaments[slot], to: &other)
+            if try other.settings(.filament, name) != settings.settings(.filament, name) {
+                warnings.append(["text": "The project changes the filament \"\(name)\" in a different way for filament \(slot + 1).", "setting": NSNull()])
+            }
+        }
+        plates[printer.name]?.type = saved.plateType
 
-        func match(_ name: String) -> [String: Any] { ["name": name, "preset": name] }
-        let changed = Set(saved.changes.values.flatMap { $0.values.flatMap(\.keys) })
+        func match(_ kind: PresetKind, _ name: String) -> [String: Any] { ["name": name, "preset": preset(kind, name, in: saved)] }
+        var changed: Set<String> = []
+        for kind in [PresetKind.printer, .process] { changed.formUnion(try settings(kind, slot: 0).changed.keys) }
+        for slot in selected.filaments.indices { changed.formUnion(try settings(.filament, slot: slot).changed.keys) }
         let json: [String: Any] = [
-            "printer": match(saved.printer), "process": match(saved.process), "filaments": saved.filaments.map(match),
-            "gcode": changed.filter { $0.hasSuffix("_gcode") }.sorted(), "warnings": [] as [Any],
+            "printer": match(.printer, saved.printer), "process": match(.process, saved.process),
+            "filaments": saved.filaments.map { match(.filament, $0) },
+            "gcode": changed.filter { $0.hasSuffix("_gcode") }.sorted(), "warnings": warnings,
         ]
         return try ContractJSON.decode(AppliedFileSettings.self, from: ContractJSON.encode(json), function: "sc_file_settings_apply")
+    }
+
+    /// The preset to select for one in a project: the same, or the one it is based on when it is not on this device.
+    private func preset(_ kind: PresetKind, _ name: String, in project: MockProjectFile) -> String {
+        let all: [any FixturePreset] = switch kind {
+        case .printer: fixture.printers
+        case .filament: fixture.filaments
+        case .process: fixture.processes
+        }
+        return all.contains { $0.name == name } ? name : project.parents?[kind.contractName]?[name] ?? name
     }
 
     // MARK: Projects
@@ -309,8 +411,16 @@ public actor MockEngine: SlicerEngine {
                                    indices: object.indices)
         }
         let picture = draw([MockPicture(width: 512, height: 512)], with: pictures).isEmpty ? "none" : "Metadata/plate_1.png"
+        var changes: MockProjectFile.Changes = [:], parents: [String: [String: String]] = [:]
+        for (kind, names) in [(PresetKind.printer, [selected.printer]), (.process, [selected.process]), (.filament, selected.filaments)] {
+            for name in names {
+                let base = base(kind, name), differences = try settings.differences(kind, name, from: base)
+                if !differences.isEmpty { changes[kind.contractName, default: [:]][name] = differences }
+                if base != name { parents[kind.contractName, default: [:]][name] = base }
+            }
+        }
         let file = MockProjectFile(printer: selected.printer, process: selected.process, filaments: selected.filaments,
-                                   plateType: try plate().type, changes: settings.allChanges, objects: objects, picture: picture)
+                                   plateType: try plate().type, changes: changes, parents: parents, objects: objects, picture: picture)
         do {
             try file.data().write(to: url, options: .atomic)
         } catch {
@@ -370,7 +480,7 @@ public actor MockEngine: SlicerEngine {
             "warnings": beside.map {
                 ["text": "\"\($0.name)\" is outside the plate and will not be printed.", "setting": NSNull(), "blocking": false] as [String: Any]
             },
-            "filename": "\((objects[0].name as NSString).deletingPathExtension)_\(Self.filamentType(filament))_\(Self.printTime(paths.totalTime)).gcode",
+            "filename": "\((objects[0].name as NSString).deletingPathExtension)_\(Self.filamentType(base(.filament, filament)))_\(Self.printTime(paths.totalTime)).gcode",
         ]
         let result = MockSliceResult(
             summary: try ContractJSON.decode(SliceSummary.self, from: ContractJSON.encode(summary), function: "sc_result_summary_json"),
@@ -443,21 +553,24 @@ public actor MockEngine: SlicerEngine {
         switch kind {
         case .printer:
             list = available(fixture.printers).map {
-                ["name": $0.name, "vendor": $0.vendor, "system": true, "compatible": true,
-                 "selected": $0.name == selected.printer, "model": $0.model, "nozzle": $0.nozzle]
+                describe($0, selected: $0.name == selected.printer).merging(["model": $0.model, "nozzle": $0.nozzle]) { $1 }
             }
         case .filament:
-            list = available(fixture.filaments).map {
-                ["name": $0.name, "vendor": $0.vendor, "system": true, "compatible": $0.fits(selected.printer),
-                 "selected": selected.filaments.contains($0.name)]
-            }
+            list = available(fixture.filaments).map { describe($0, selected: selected.filaments.contains($0.name)) }
         case .process:
-            list = available(fixture.processes).map {
-                ["name": $0.name, "vendor": $0.vendor, "system": true, "compatible": $0.fits(selected.printer),
-                 "selected": $0.name == selected.process]
-            }
+            list = available(fixture.processes).map { describe($0, selected: $0.name == selected.process) }
         }
         return ContractJSON.encode(list)
+    }
+
+    private func describe(_ preset: some FixturePreset, selected: Bool) -> [String: Any] {
+        var item: [String: Any] = ["name": preset.name, "vendor": preset.vendor, "system": preset.parent == nil,
+                                   "compatible": preset.fits(basePrinter), "selected": selected]
+        if let parent = preset.parent {
+            item["vendor"] = NSNull()
+            item["parent"] = parent
+        }
+        return item
     }
 
     private func selectionJSON() -> String {
@@ -473,14 +586,17 @@ public actor MockEngine: SlicerEngine {
     }
 
     private func fits<P: FixturePreset>(_ name: String, in presets: [P]) -> Bool {
-        available(presets).contains { $0.name == name && $0.fits(selected.printer) }
+        available(presets).contains { $0.name == name && $0.fits(basePrinter) }
     }
+
+    /// Presets name the printers of the system they fit. A person's own printer takes what fits the one it is based on.
+    private var basePrinter: String { base(.printer, selected.printer) }
 
     private func checkCompatible<P: FixturePreset>(_ name: String, in presets: [P], kind: String) throws(EngineError) {
         guard let preset = available(presets).first(where: { $0.name == name }) else {
             throw EngineError(.presetError, "There is no \(kind) preset named \(name).")
         }
-        guard preset.fits(selected.printer) else {
+        guard preset.fits(basePrinter) else {
             throw EngineError(.presetError, "\(name) does not fit \(selected.printer).")
         }
     }
@@ -519,13 +635,19 @@ private struct MockProjectFile: Codable {
         }
     }
 
+    /// By kind and preset.
+    typealias Changes = [String: [String: [String: SettingValue]]]
+
     private static let title = "Written by MockEngine, not a 3MF file.\n"
 
     let printer: String
     let process: String
     let filaments: [String]
     let plateType: String
-    let changes: MockSettings.Changes
+    /// From the preset itself, or from its parent when it has one.
+    let changes: Changes
+    /// Of a person's own presets, by kind and preset.
+    let parents: [String: [String: String]]?
     let objects: [Object]
     let picture: String
 
@@ -617,9 +739,23 @@ struct MockObject: Sendable {
 // MARK: Fixture file
 
 private protocol FixturePreset {
-    var name: String { get }
+    var name: String { get set }
+    /// Of a person's own preset: the vendor of its parent.
     var vendor: String { get }
+    /// What a person's own preset is based on. Nil for presets of the system.
+    var parent: String? { get set }
     func fits(_ printer: String) -> Bool
+}
+
+extension Array where Element: FixturePreset {
+    /// Adds a copy as a person's own preset. It replaces one with the same name.
+    fileprivate mutating func save(_ old: String, as name: String) {
+        guard name != old, var copy = first(where: { $0.name == old }) else { return }
+        copy.parent = copy.parent ?? copy.name
+        copy.name = name
+        removeAll { $0.name == name }
+        append(copy)
+    }
 }
 
 private struct PresetFixture: Decodable, Sendable {
@@ -630,16 +766,18 @@ private struct PresetFixture: Decodable, Sendable {
     }
 
     struct Printer: Decodable, Sendable, FixturePreset {
-        let name: String
+        var name: String
         let vendor: String
+        var parent: String?
         let model: String
         let nozzle: String
         func fits(_ printer: String) -> Bool { true }
     }
 
     struct Dependent: Decodable, Sendable, FixturePreset {
-        let name: String
+        var name: String
         let vendor: String
+        var parent: String?
         let compatiblePrinters: [String]
         func fits(_ printer: String) -> Bool { compatiblePrinters.contains(printer) }
     }
@@ -652,8 +790,8 @@ private struct PresetFixture: Decodable, Sendable {
 
     let engineVersion: String
     let vendors: [VendorEntry]
-    let printers: [Printer]
-    let filaments: [Dependent]
-    let processes: [Dependent]
+    var printers: [Printer]
+    var filaments: [Dependent]
+    var processes: [Dependent]
     let selection: Selection
 }

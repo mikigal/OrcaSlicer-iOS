@@ -102,6 +102,13 @@ Engine::Engine(const char *printer)
     }
 }
 
+void Engine::restart()
+{
+    sc_engine_destroy(handle);
+    handle = nullptr;
+    handle = create(folder.path, error);
+}
+
 Engine::~Engine()
 {
     sc_engine_destroy(handle);

@@ -36,6 +36,9 @@ void                      require_printer(const sc_engine &engine);
 // Whether the preset can be offered to a person.
 bool is_usable(const Slic3r::Preset &preset, sc_preset_kind kind);
 
+// Reads all presets again and keeps the selection with its changes. Pointers to presets are invalid afterwards.
+void reload_presets(sc_engine &engine);
+
 // Copies a vendor's presets from the resources and loads them. Pointers to presets are invalid afterwards.
 void install_vendor(sc_engine &engine, const std::string &id);
 
@@ -52,6 +55,10 @@ struct Selection
     Slic3r::DynamicPrintConfig project; // colours, purge volumes, plate type, and the place of the prime tower if it is known
 };
 void select(sc_engine &engine, Selection &&selection);
+
+// Selects `next` wherever `name` is selected, as the desktop app does before it deletes a preset. Then replaces what does not
+// fit together. With an empty `next` the engine chooses a filament or process, and no printer is selected.
+void select_instead(sc_engine &engine, sc_preset_kind kind, const std::string &name, const std::string &next);
 
 // Call after the printer or its settings changed.
 void update_plate_type(sc_engine &engine);

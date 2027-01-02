@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 8)
+        #expect(SC_CONTRACT_VERSION == 9)
     }
 
     @Test func statusesMapBothWays() {
@@ -58,7 +58,18 @@ struct ContractTests {
         #expect(printer.nozzle == "0.4")
         let filament = try #require(try sample([Preset].self, "presets-filament.json").first)
         #expect(filament.compatible && filament.system && !filament.selected)
-        #expect(filament.model == nil)
+        #expect(filament.model == nil && filament.parent == nil && filament.attached == nil)
+
+        let own = try sample([Preset].self, "presets-user.json")
+        #expect(own.allSatisfy { !$0.system && $0.vendor == nil })
+        #expect(own.map(\.parent) == ["Bambu Lab X1 Carbon 0.4 nozzle", nil])
+        #expect(own.map(\.attached) == [nil, .init(filaments: ["Workshop PLA"], processes: [])])
+    }
+
+    @Test func presetNameChecksDecode() throws {
+        let long = #"{"problem": "The name is too long.", "exists": false}"#, taken = #"{"problem": null, "exists": true}"#
+        #expect(try ContractJSON.decode(PresetNameCheck.self, from: long, function: "test") == .init(problem: "The name is too long.", exists: false))
+        #expect(try ContractJSON.decode(PresetNameCheck.self, from: taken, function: "test") == .init(problem: nil, exists: true))
     }
 
     @Test func selectionDecodes() throws {

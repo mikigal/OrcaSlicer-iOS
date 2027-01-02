@@ -35,11 +35,27 @@ public protocol SlicerEngine: Actor {
     /// The settings of a selected preset. `slot` as in `selectPreset`.
     func settings(_ kind: PresetKind, slot: Int) throws(EngineError) -> PresetSettings
     /// Changes a setting for the next slices and leaves the preset as it is. Filament slots with the same preset share
-    /// the change, and it is lost when the preset is no longer selected. A value the engine cannot use fails with
-    /// `.validationError` and a message for the user; the old value stays.
+    /// the change, and it is lost when the preset is no longer selected and when the app ends, unless `savePreset` saves it.
+    /// A value the engine cannot use fails with `.validationError` and a message for the user; the old value stays.
     func changeSetting(_ key: String, to value: SettingValue, in kind: PresetKind, slot: Int) throws(EngineError)
     /// Goes back to the value stored in the preset, for all settings when `key` is nil.
     func resetSetting(_ key: String?, in kind: PresetKind, slot: Int) throws(EngineError)
+
+    // Presets of the user
+    /// Whether `savePreset` takes this name for a selected preset. Changes nothing, and is fast enough to ask while the user
+    /// types. `slot` as in `selectPreset`.
+    func checkPresetName(_ name: String, for kind: PresetKind, slot: Int) throws(EngineError) -> PresetNameCheck
+    /// Saves a selected preset with its changed settings. With its own name they go into the preset itself, which must be one of
+    /// the user. With another name they go into a new one, which is selected in every slot that had the old one. The old one has
+    /// its stored values again. Read `presets`, `selection()` and the settings again.
+    ///
+    /// Fails with `.validationError` when `checkPresetName` has a problem with the name, with `.presetError` when another preset
+    /// has it and `replacing` is false, and with `.fileError` when it cannot be written. Nothing has changed then.
+    func savePreset(_ kind: PresetKind, slot: Int, as name: String, replacing: Bool) throws(EngineError)
+    /// Deletes a preset of the user for good, with those in `Preset.attached`, so ask first. Where it was selected, its parent is
+    /// selected instead. Read `presets`, `selection()` and the settings again. Fails with `.presetError` for presets of the system
+    /// and for one that is the `parent` of others.
+    func deletePreset(_ kind: PresetKind, name: String) throws(EngineError)
 
     // Settings of a 3MF project
     /// The presets a 3MF project was saved with. Nil when it has none to take over: another type of file, a model without

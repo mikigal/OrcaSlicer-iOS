@@ -45,6 +45,7 @@ struct Engine
     explicit Engine(const char *printer = X1C);
     ~Engine();
 
+    void           restart(); // as at the next launch of the app
     nlohmann::json json(const std::function<sc_status(char **, sc_error *)> &call);
     nlohmann::json selection();
     nlohmann::json plate();

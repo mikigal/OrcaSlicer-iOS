@@ -60,6 +60,10 @@ import Testing
         try await checkSettingsRules(engine())
     }
 
+    @Test func savingPresetsFollowsTheContract() async throws {
+        try await checkUserPresetRules(engine())
+    }
+
     @Test func plateTypesFollowTheContract() async throws {
         try await checkPlateTypeRules(engine())
     }

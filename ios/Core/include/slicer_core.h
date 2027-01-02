@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 8
+#define SC_CONTRACT_VERSION 9
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -90,12 +90,15 @@ sc_status sc_vendor_install(sc_engine *engine, const char *vendor_id, sc_error *
 // All presets of one kind. Filaments and processes say whether they fit the selected printer:
 // [{"name": "...", "vendor": "BBL", "system": true, "compatible": true, "selected": false}]
 // Printers also have "model" and "nozzle": {"model": "Bambu Lab X1 Carbon", "nozzle": "0.4"}
+// Presets with "system": false belong to the user. They have no "vendor", but a "parent", the preset they are based on. It is
+// null for one that stands alone, which only another program can have made. Such a printer can have "attached":
+// {"filaments": ["..."], "processes": []}, the presets made for it alone.
 sc_status sc_presets_json(sc_engine *engine, sc_preset_kind kind, char **json, sc_error *error);
 
 // `slot` is the filament slot, starting at 0. Use 0 for printers and processes. A filament for the slot after the last
 // one adds a slot.
 // Choosing a printer also replaces a filament or process that does not fit it. Read the selection again afterwards.
-// A preset that is no longer selected loses its changed settings.
+// A preset that is no longer selected loses its changed settings. Save them before with sc_preset_save().
 // A filament or process that does not fit the printer is refused with SC_PRESET_ERROR.
 // The selection is not remembered between launches yet.
 sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, sc_error *error);
@@ -154,7 +157,7 @@ sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot,
 
 // Changes one setting of a selected preset. `value` is JSON: a text, or an array of texts for a list.
 // The preset itself stays as it is, and the next slice uses the change. Filament slots with the same preset share it.
-// Changes are not remembered between launches yet.
+// Changes are not remembered between launches, unless sc_preset_save() saves them.
 // Text the engine cannot read and numbers out of range are refused with SC_VALIDATION_ERROR, and the old value stays.
 // The number of extruders cannot be changed yet, because nozzle_diameter keeps its length.
 sc_status sc_setting_set(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *key, const char *value,
@@ -162,6 +165,35 @@ sc_status sc_setting_set(sc_engine *engine, sc_preset_kind kind, int32_t slot, c
 
 // Goes back to the value stored in the preset. With a NULL `key`, all settings of the preset do.
 sc_status sc_setting_reset(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *key, sc_error *error);
+
+// --- Presets of the user ---------------------------------------------------------------------------------------------
+
+// They are files in the data folder and come back after the next launch. One whose parent is missing then, or whose file is
+// damaged, is left out, and the file stays. The desktop app has no way to rename a preset, and neither has the core: save it
+// under the new name and delete the old one.
+
+// Whether sc_preset_save() takes this name for a selected preset. Changes nothing, and is fast enough to ask while the user types:
+// {"problem": "The name is too long.", "exists": false}
+// "problem" is null when the name can be used. "exists" is true when another preset of the user has the name already. Saving
+// replaces that one, so ask the user first. The preset's own name can be used when it is a preset of the user.
+sc_status sc_preset_name_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, char **json, sc_error *error);
+
+// Saves a selected preset with its changed settings. `slot` as in sc_preset_select().
+// With the preset's own name the changes go into the preset itself, which must be one of the user.
+// With another name they go into a new preset with the same parent. It is selected instead of the old one, in every filament
+// slot that had it, and the old one has its stored values again. Either way no settings count as changed afterwards. Read the
+// presets and the selection again.
+// As in the desktop app, a filament of the system that fits every printer is saved for the selected printer only.
+// Addresses, user names, passwords and keys for the connection to a printer are never written.
+// SC_VALIDATION_ERROR when sc_preset_name_json() has a problem with the name, SC_PRESET_ERROR when another preset has it and
+// `replace` is false. When the file cannot be written, the old file, the selection and the changes stay as they were.
+sc_status sc_preset_save(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, bool replace, sc_error *error);
+
+// Deletes a preset of the user for good, together with its "attached" presets, so ask first. Where it was selected, its parent is
+// selected instead, or for one without a parent the next in the list. What does not fit the printer then is replaced, as in
+// sc_preset_select(). Without another printer, none is selected. Read the presets and the selection again.
+// SC_PRESET_ERROR for presets of the system, and for one that is the "parent" of others.
+sc_status sc_preset_delete(sc_engine *engine, sc_preset_kind kind, const char *name, sc_error *error);
 
 // --- Settings of a 3MF project ---------------------------------------------------------------------------------------
 
@@ -179,9 +211,9 @@ sc_status sc_file_settings_json(sc_engine *engine, const char *path, char **json
 //
 // {"printer": {"name": "My X1C", "preset": "Bambu Lab X1 Carbon 0.4 nozzle"}, "process": {...}, "filaments": [{...}],
 //  "gcode": ["machine_start_gcode"], "warnings": [{"text": "...", "setting": "post_process"}]}
-// "name" is the preset in the file and "preset" the selected one. They differ when a person made the preset: the one it is
-// based on is selected, and what was different about it counts as changed settings. When that one is unknown too, a similar
-// preset is, with every value of the file.
+// "name" is the preset in the file and "preset" the selected one. They differ when a person made the preset and it is not on
+// this device: the one it is based on is selected, and what was different about it counts as changed settings. When that one is
+// unknown too, a similar preset is, with every value of the file.
 // "gcode" lists the changed settings with G-code. It moves the printer, so tell the user when it comes from someone else.
 // "warnings" say what could not be taken over. "setting" can be null.
 //

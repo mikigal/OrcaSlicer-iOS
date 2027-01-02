@@ -1,0 +1,4 @@
+[{"name": "My X1C", "vendor": null, "system": false, "compatible": true, "selected": true,
+  "model": "Bambu Lab X1 Carbon", "nozzle": "0.4", "parent": "Bambu Lab X1 Carbon 0.4 nozzle"},
+ {"name": "Workshop", "vendor": null, "system": false, "compatible": true, "selected": false,
+  "model": "Workshop", "nozzle": "0.4", "parent": null, "attached": {"filaments": ["Workshop PLA"], "processes": []}}]

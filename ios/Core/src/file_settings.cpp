@@ -407,9 +407,12 @@ sc_status sc_file_settings_json(sc_engine *engine, const char *path, char **out,
             const Preset *printer = find_preset(*engine, SC_PRESET_PRINTER, *settings, place);
             if (printer == nullptr)
                 printer = find_similar_printer(*engine, *settings);
-            const std::string vendor = printer == nullptr           ? vendor_to_install(*engine, *settings) :
-                                       printer->vendor != nullptr ? printer->vendor->id :
-                                                                      "";
+            // A person's own preset has the vendor of the one it is based on.
+            const VendorProfile *installed = printer == nullptr ? nullptr :
+                                                                  engine->presets.printers.get_preset_with_vendor_profile(*printer).vendor;
+            const std::string vendor = printer == nullptr   ? vendor_to_install(*engine, *settings) :
+                                       installed != nullptr ? installed->id :
+                                                              "";
             description = {{"printer", settings->name(place)},
                            {"process", settings->name(0)},
                            {"filaments", settings->texts("filament_settings_id")},

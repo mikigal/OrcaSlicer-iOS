@@ -59,6 +59,10 @@ struct MockEngineTests {
         try await checkSettingsRules(MockEngine(behavior: .instant))
     }
 
+    @Test func savingPresetsFollowsTheContract() async throws {
+        try await checkUserPresetRules(MockEngine(behavior: .instant))
+    }
+
     @Test func plateTypesFollowTheContract() async throws {
         try await checkPlateTypeRules(MockEngine(behavior: .instant))
     }

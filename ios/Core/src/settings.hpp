@@ -9,6 +9,12 @@
 
 namespace core {
 
+// The name of the selected preset. Needs a printer, and the slot must exist.
+std::string selected_name(sc_engine &engine, sc_preset_kind kind, int32_t slot);
+
+// A preset as it is stored, without changes.
+Slic3r::Preset &stored_preset(sc_engine &engine, sc_preset_kind kind, const std::string &name);
+
 // Call after presets were loaded or selected. Forgets the changes of presets that are no longer selected, and puts the
 // others back into the presets the engine works with.
 void apply_changes(sc_engine &engine);
