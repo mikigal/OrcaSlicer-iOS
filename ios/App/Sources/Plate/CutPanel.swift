@@ -12,7 +12,11 @@ struct CutPanel: View {
                 Button { workspace.cancelCut() } label: { Text("Cancel").fixedSize().frame(minHeight: 44).contentShape(.rect) }
                     .accessibilityIdentifier(AccessibilityID.Cut.cancel)
                 Spacer()
-                Text("Cut").font(.subheadline.weight(.semibold))
+                // The buttons need the room with large text.
+                ViewThatFits(in: .horizontal) {
+                    Text("Cut").font(.subheadline.weight(.semibold)).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
                 Spacer()
                 Button { Task { await workspace.finishCut() } } label: { Text("Cut").fontWeight(.semibold).fixedSize().frame(minHeight: 44).contentShape(.rect) }
                     .disabled(!session.isPossible)

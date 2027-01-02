@@ -119,6 +119,7 @@ nonisolated enum AccessibilityID {
         static let joint = "cut.joint"
         static let clear = "cut.clear"
         static let problem = "cut.problem"
+        static let splitMenu = "cut.splitMenu"
         static let split = "cut.split"
         static let splitIntoParts = "cut.splitIntoParts"
     }
@@ -180,6 +181,7 @@ nonisolated enum AccessibilityID {
         static let serial = "printers.form.serial"
         static let user = "printers.form.user"
         static let secret = "printers.form.secret"
+        static let removeSecret = "printers.form.removeSecret"
         static let connect = "printers.form.connect"
         static let problem = "printers.form.problem"
         static let saveAnyway = "printers.form.saveAnyway"

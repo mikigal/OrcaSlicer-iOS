@@ -32,7 +32,7 @@ final class CutSession {
     private let engine: any SlicerEngine
     private let project: ProjectID
     private let box: (min: SIMD3<Double>, max: SIMD3<Double>)
-    private var isLooking = false
+    private var looking: Task<Void, Never>?
     private var hasChanged = false
 
     init(_ model: Workspace.Model, engine: any SlicerEngine, project: ProjectID) {
@@ -65,7 +65,8 @@ final class CutSession {
             cut.connectors = connectors.map { CutConnector(position: $0, kind: kind, diameter: diameter, depth: kind == .snap ? max(diameter, 5) : 5) }
         case .groove:
             let side = axis == .x ? 1 : 0, width = box.max[side] - box.min[side]
-            cut.groove = CutGroove(depth: min(5, (range.upperBound - range.lowerBound) / 4), width: width / 3)
+            // In an upright cut it stands, so that the halves slide together from above.
+            cut.groove = CutGroove(depth: min(5, (range.upperBound - range.lowerBound) / 4), width: width / 3, direction: axis == .x ? 90 : 0)
         }
         return cut
     }
@@ -74,6 +75,7 @@ final class CutSession {
     var isPossible: Bool {
         guard let check, check.hits else { return false }
         if joint == .groove { return check.grooveFits }
+        if case .connectors = joint, connectors.isEmpty { return false }
         return check.connectors.allSatisfy { $0.problem == nil }
     }
 
@@ -109,19 +111,18 @@ final class CutSession {
     /// Asks the engine about the latest wish, and leaves out those in between.
     func look() {
         hasChanged = true
-        guard !isLooking else { return }
-        isLooking = true
-        Task {
+        guard looking == nil else { return }
+        looking = Task {
             while hasChanged {
                 hasChanged = false
                 do { check = try await engine.checkCut(model.id, with: cut, in: project) } catch { failed(error) }
             }
-            isLooking = false
+            looking = nil
         }
     }
 
-    /// Waits for the answer to the latest wish, for tests.
-    func finish() async { while isLooking { await Task.yield() } }
+    /// Waits for the answer to the latest wish.
+    func finish() async { while let looking { await looking.value } }
 
     // MARK: Drawing
 

@@ -109,6 +109,8 @@ final class Workspace {
         let snapshot: (any ProjectSnapshot)?
         var items: [Item]
         let filaments: Int
+        /// How often a slot was taken away before. The engine does the same to older snapshots.
+        let removals: Int
         let stripped: Set<Int>
 
         static func == (a: State, b: State) -> Bool { a.items == b.items }
@@ -238,6 +240,8 @@ final class Workspace {
     /// Our copies and the files of changed models.
     private var files: Set<URL> = []
     private var nextKey = 0
+    private var removals = 0
+    private var arrived: [URL] = []
     private var nextVersion = 1
     /// Models that lack something of their file, because this printer has fewer filaments. It comes back with them.
     private var stripped: Set<Int> = []
@@ -428,6 +432,7 @@ final class Workspace {
         }
         for slot in (saved.filaments.count..<max(saved.filaments.count, try await engine.selection().filaments.count)).reversed() {
             try? await engine.removeFilament(slot: slot)
+            slotIsGone()
         }
         if let type = saved.plateType { try? await engine.selectPlateType(type) }
         try await resetChanges()
@@ -485,6 +490,7 @@ final class Workspace {
     func removeFilament(slot: Int) async {
         await changeSelection { [self] in
             try await engine.removeFilament(slot: slot)
+            slotIsGone()
             // The numbers of the filaments in our files, and in earlier steps, mean other ones now.
             if history.states.flatMap(\.items).contains(where: { !$0.source.content.isEmpty }) { history.clear() }
             if let changed = models.first(where: { sources[$0.key]?.content.isEmpty == false && !stripped.contains($0.key) }) {
@@ -492,6 +498,12 @@ final class Workspace {
                 history.clear()
             }
         }
+    }
+
+    private func slotIsGone() {
+        removals += 1
+        // The later ones have other numbers now.
+        for i in models.indices { models[i].paint = nil }
     }
 
     func selectPlateType(_ id: PlateType.ID) async {
@@ -610,6 +622,9 @@ final class Workspace {
         for file in all.filter(PresetFile.isOne) { await look(into: file) }
         let urls = all.filter { !PresetFile.isOne($0) }
         guard !urls.isEmpty else { return }
+        // Nothing is lost when a cut ends. The others go on, and one step of undo has to stay one.
+        cancelCut()
+        guard painting == nil, objectSettings == nil else { return arrived.append(contentsOf: urls) }
         openings += 1
         defer { openings -= 1 }
         await perform { [self] in
@@ -619,6 +634,13 @@ final class Workspace {
             }
             if now != before { history.record(before) }
         }
+    }
+
+    /// Files that came while a person painted or changed the settings of a model.
+    private func openArrived() async {
+        let urls = arrived
+        arrived = []
+        if !urls.isEmpty { await open(urls) }
     }
 
     func add(_ shape: BasicShape) async {
@@ -850,9 +872,9 @@ final class Workspace {
                     try await keep(session.model.id)
                 }
             }
-        } else if let session = objectSettings, session.hasChanged {
-            await session.settings.finishChanges()
-            await perform { [self] in try await keep(session.id) }
+        } else if let session = objectSettings {
+            for settings in [session.settings] + session.parts.values { await settings.finishChanges() }
+            if session.hasChanged { await perform { [self] in try await keep(session.id) } }
         }
         savePlate()
     }
@@ -1000,7 +1022,7 @@ final class Workspace {
             guard !result.objects.isEmpty else {
                 return tell(Notice(title: String(localized: "Nothing to Split"), text: String(localized: "“\(old.object.name)” is in one piece.")))
             }
-            try await settle(result.objects, moving: result.dropped, before)
+            try await orGoBack(to: before) { try await self.settle(result.objects, moving: result.dropped, before) }
         }
     }
 
@@ -1014,8 +1036,8 @@ final class Workspace {
             guard let count = try await engine.splitIntoParts(id, in: project) else {
                 return tell(Notice(title: String(localized: "Nothing to Split"), text: String(localized: "“\(old.object.name)” is in one piece.")))
             }
-            try await settle([id], moving: [], before)
-            tell(Notice(title: String(localized: "Split"), text: String(localized: "“\(old.object.name)” has \(count) parts now. In the settings of the model, each of them can have its own filament and settings.")))
+            try await orGoBack(to: before) { try await self.settle([id], moving: [], before) }
+            tell(Notice(title: String(localized: "Model in Parts"), text: String(localized: "“\(old.object.name)” has \(count) parts now. In the settings of the model, each of them can have its own filament and settings.")))
         }
     }
 
@@ -1031,18 +1053,31 @@ final class Workspace {
     func cancelCut() { cutting = nil }
 
     func finishCut() async {
-        guard let session = cutting, session.isPossible else { return }
+        guard let session = cutting else { return }
+        // The answer to the newest wish.
+        await session.finish()
+        guard cutting === session, session.isPossible else { return }
         cutting = nil
         runningTool = .cut
         defer { runningTool = nil }
         await perform { [self] in
             let before = now
-            guard let result = try await engine.cut(session.model.id, with: session.cut, in: project) else { return }
+            guard let result = try await engine.cut(session.model.id, with: session.cut, in: project) else {
+                throw EngineError(.invalidArgument, String(localized: "The plane does not meet the model."))
+            }
             let halves = session.joint == .parts ? [session.model.id] : [result.upper, result.lower].compactMap(\.self) + result.dowels
-            try await settle(halves, moving: halves.count > 1 ? halves : [], before)
+            try await orGoBack(to: before) { try await self.settle(halves, moving: halves.count > 1 ? halves : [], before) }
             if !result.open.isEmpty {
                 tell(Notice(title: String(localized: "The Model Has Holes"), text: String(localized: "So the cut has holes too, and can print badly. Check the preview.")))
             }
+        }
+    }
+
+    /// The engine has changed something already. When the rest fails, for example because the storage is full, it takes that back.
+    private func orGoBack(to before: State, _ work: () async throws -> Void) async throws {
+        do { try await work() } catch {
+            try? await go(to: before)
+            throw error
         }
     }
 
@@ -1074,9 +1109,11 @@ final class Workspace {
                 return tell(Notice(title: String(localized: "Nothing to Simplify"), text: String(localized: "“\(old.object.name)” has \(old.object.triangles) triangles and needs them for this level.")))
             }
             revision += 1
-            try await keep(id)
-            history.record(before)
-            try await reloadModels()
+            try await orGoBack(to: before) {
+                try await self.keep(id)
+                self.history.record(before)
+                try await self.reloadModels()
+            }
             tell(Notice(title: String(localized: "Simplified"), text: String(localized: "“\(old.object.name)” has \(triangles) triangles now, before \(old.object.triangles).")))
         }
     }
@@ -1148,13 +1185,18 @@ final class Workspace {
         guard let session = objectSettings else { return }
         objectSettings = nil
         for settings in [session.settings] + session.parts.values { await settings.finishChanges() }
-        guard session.hasChanged else { return }
-        await perform { [self] in
-            guard models.contains(where: { $0.id == session.id }) else { return }
-            try await keep(session.id)
-            history.record(session.before)
-            try await reloadModels()
+        if session.hasChanged {
+            await perform { [self] in
+                guard models.contains(where: { $0.id == session.id }) else { return }
+                history.record(session.before)
+                do { try await keep(session.id) } catch {
+                    try? await reloadModels()
+                    throw error
+                }
+                try await reloadModels()
+            }
         }
+        await openArrived()
     }
 
     // MARK: Painting
@@ -1188,16 +1230,20 @@ final class Workspace {
                 do {
                     if try await engine.applyPainting(session.id) || wasSaved {
                         revision += 1
-                        try await keep(session.model.id)
                         history.record(before)
+                        try await keep(session.model.id)
                         try await reloadModels()
                     }
                 } catch { failed = error }
             }
             await engine.closePainting(session.id)
             if !keeps, wasSaved { try await go(to: before) }
-            if let failed { throw failed }
+            if let failed {
+                try? await reloadModels()
+                throw failed
+            }
         }
+        await openArrived()
     }
 
     /// The colour of its filament, when there are several to tell apart.
@@ -1222,7 +1268,7 @@ final class Workspace {
 
     private var now: State {
         let items = models.compactMap { model in sources[model.key].map { Item(key: model.key, source: $0, placement: model.object.placement, id: model.id) } }
-        return State(snapshot: latest, items: items, filaments: selection.filaments.count, stripped: stripped)
+        return State(snapshot: latest, items: items, filaments: selection.filaments.count, removals: removals, stripped: stripped)
     }
 
     /// A painting or the settings of a model are one step, and that is not finished.
@@ -1247,13 +1293,17 @@ final class Workspace {
         do {
             guard let snapshot = target.snapshot else { return }
             try await engine.restore(snapshot, in: project)
+            // A model that was loaded again since then had another ID.
+            let back = Set(target.items.map(\.key))
+            keys = keys.filter { !back.contains($0.value) }
             for item in target.items {
                 keys[item.id] = item.key
                 sources[item.key] = item.source
             }
             stripped = target.stripped
-            // With fewer filaments than then, the engine has taken some away.
-            if selection.filaments.count < target.filaments { stripped.formUnion(target.items.filter { !$0.source.content.isEmpty }.map(\.key)) }
+            // The engine has taken the filaments away that were missing at any time since then.
+            let hasLost = removals != target.removals
+            if hasLost || selection.filaments.count < target.filaments { stripped.formUnion(target.items.filter { !$0.source.content.isEmpty }.map(\.key)) }
             for object in try await engine.objects(in: project) {
                 if let item = target.items.first(where: { $0.id == object.id }), item.placement != object.placement {
                     try await engine.placeObject(object.id, at: item.placement, in: project)
@@ -1261,7 +1311,7 @@ final class Workspace {
             }
             revision += 1
             try await reloadModels()
-            if selection.filaments.count > target.filaments { try await completeStripped() }
+            if selection.filaments.count > target.filaments || hasLost && selection.filaments.count == target.filaments { try await completeStripped() }
         } catch {
             revision += 1
             try? await reloadModels()
@@ -1270,12 +1320,16 @@ final class Workspace {
     }
 
     /// Adds a file and keeps only the objects that are wanted, by their keys. All have to be from the same plate of the file.
-    private func load(_ file: URL, _ wanted: [Int: Source]) async throws {
+    /// Returns the objects by key.
+    @discardableResult
+    private func load(_ file: URL, _ wanted: [Int: Source]) async throws -> [Int: ObjectID] {
+        var loaded: [Int: ObjectID] = [:]
         let known = Set(try await engine.objects(in: project).map(\.id))
         try await engine.addFile(file, plate: wanted.first?.value.plate, to: project)
         for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
             if let (key, source) = wanted.first(where: { $0.value.index == index }) {
                 keys[object.id] = key
+                loaded[key] = object.id
                 if !source.content.isEmpty {
                     let warnings = try await engine.takeOver(source.content, for: object.id, in: project)
                     if warnings.isEmpty { stripped.remove(key) } else { stripped.insert(key) }
@@ -1284,6 +1338,7 @@ final class Workspace {
                 try await engine.removeObject(object.id, from: project)
             }
         }
+        return loaded
     }
 
     /// Deletes the files of models that no step needs any more.
@@ -1338,10 +1393,19 @@ final class Workspace {
         guard !wanted.isEmpty else { return }
         for model in wanted {
             guard let source = sources[model.key] else { continue }
-            try await engine.removeObject(model.id, from: project)
-            keys[model.id] = nil
-            try await load(source.file, [model.key: source])
-            if let id = keys.first(where: { $0.value == model.key })?.key { try await engine.placeObject(id, at: model.object.placement, in: project) }
+            do {
+                // The old one goes last, so a file that cannot be read loses nothing.
+                guard let id = try await load(source.file, [model.key: source])[model.key] else { continue }
+                try await engine.placeObject(id, at: model.object.placement, in: project)
+                try await engine.removeObject(model.id, from: project)
+                keys[model.id] = nil
+            } catch {
+                for object in try await engine.objects(in: project) where object.id != model.id && (keys[object.id] == model.key || keys[object.id] == nil) {
+                    try await engine.removeObject(object.id, from: project)
+                    keys[object.id] = nil
+                }
+                report(error)
+            }
         }
         revision += 1
         try await reloadModels()

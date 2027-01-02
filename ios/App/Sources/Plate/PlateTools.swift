@@ -99,10 +99,16 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.simplify)
                 Button("Cut", systemImage: "scissors") { workspace.startCut(model.id) }
                     .accessibilityIdentifier(AccessibilityID.Cut.open)
-                Button("Split into Models", systemImage: "square.split.2x1") { Task { await workspace.split(model.id) } }
-                    .accessibilityIdentifier(AccessibilityID.Cut.split)
-                Button("Split into Parts", systemImage: "square.split.2x2") { Task { await workspace.splitIntoParts(model.id) } }
-                    .accessibilityIdentifier(AccessibilityID.Cut.splitIntoParts)
+                let object = model.object, losesSomething = !object.painted.isEmpty || !object.layerRanges.isEmpty || object.parts.contains { $0.type != .part }
+                Menu("Split", systemImage: "square.split.2x1") {
+                    Section(losesSomething ? "Paint, modifiers and height ranges can get lost" : "") {
+                        Button("Into Models") { Task { await workspace.split(model.id) } }
+                            .accessibilityIdentifier(AccessibilityID.Cut.split)
+                        Button("Into Parts of One Model") { Task { await workspace.splitIntoParts(model.id) } }
+                            .accessibilityIdentifier(AccessibilityID.Cut.splitIntoParts)
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityID.Cut.splitMenu)
             }
             ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { Task { await workspace.startMeasuring() } }

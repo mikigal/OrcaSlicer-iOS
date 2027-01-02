@@ -173,6 +173,50 @@ struct WorkspaceTests {
         #expect(w.models.count == 2 && w.failure == nil)
     }
 
+    /// For example because the storage is full.
+    @Test func aCutThatCannotBeKeptChangesNothing() async throws {
+        let store = plateStore()
+        let folder = store.modelsFolder.path(percentEncoded: false)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder); store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        let before = state(w)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+        w.startCut(w.models[0].id)
+        await w.finishCut()
+        #expect(w.failure != nil && state(w) == before && w.models.count == 1)
+        w.slice()
+        await w.finishSlicing()
+        #expect(w.output != nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        w.startCut(w.models[0].id)
+        await w.finishCut()
+        #expect(w.models.count == 2)
+    }
+
+    @Test func connectorsAndGroovesHaveToBeThere() async throws {
+        let w = try await workspace()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        w.startCut(w.models[0].id)
+        let session = try #require(w.cutting)
+        session.joint = .connectors(.dowel)
+        await session.finish()
+        #expect(!session.isPossible, "no connector yet")
+        // The sides of the plate are 4 mm high: a groove has to stand.
+        for axis in [CutSession.Axis.x, .y] {
+            session.axis = axis
+            session.joint = .groove
+            await session.finish()
+            #expect(session.isPossible, "\(axis)")
+        }
+        // The newest wish counts.
+        session.joint = .none
+        session.position = -50
+        await w.finishCut()
+        #expect(w.cutting != nil && w.models.count == 1)
+        w.cancelCut()
+    }
+
     @Test func aModelInPiecesCanBeSplit() async throws {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])
@@ -307,6 +351,78 @@ struct WorkspaceTests {
         await w.select(.printer, x1c)
         #expect(w.models.first?.object.filament == 2 && w.models.first?.object.painted.contains(.filaments) == true)
         #expect(w.notice == nil && w.failure == nil)
+    }
+
+    /// A step from before the other printer has lost what that one could not hold.
+    @Test(arguments: [false, true]) func undoAfterAnotherPrinterKeepsTheFilaments(moving: Bool) async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle", mini = "Bambu Lab A1 mini 0.4 nozzle"
+        await w.select(.printer, mini)
+        await w.select(.printer, x1c)
+        for _ in 0..<2 { await w.addFilament() }
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        try await giveFilament(2, w)
+        try await paint(w, .filaments, at: fromAbove)
+        func move() async {
+            var placement = w.models[0].object.placement
+            placement.position.x += 20
+            w.place(w.models[0].id, at: placement)
+            await w.finishPlacing()
+        }
+        if !moving { await move() }
+        await w.select(.printer, mini)
+        w.closeNotice()
+        if moving { await move() }
+        await w.select(.printer, x1c)
+        // Several times, because the order of a dictionary is another one each time.
+        for _ in 0..<6 {
+            await w.undo()
+            #expect(w.failure == nil && w.models.count == 2)
+            #expect(w.models[0].object.filament == 2 && w.models[0].object.painted == [.filaments])
+            #expect(abs(w.models[0].object.placement.position.x - w.plate.bounds.max.x / 2) < 60)
+            await w.redo()
+            #expect(w.failure == nil && w.models[0].object.filament == 2 && w.models[0].object.painted == [.filaments])
+        }
+    }
+
+    @Test func everyPaintedModelFollowsWhenASlotGoes() async throws {
+        let w = try await workspace()
+        for _ in 0..<2 { await w.addFilament() }
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        for model in w.models {
+            w.selected = model.id
+            let place = model.object.placement.position
+            try await paint(w, .filaments, at: Ray(origin: [Float(place.x), Float(place.y), 100], direction: [0, 0, -1]))
+        }
+        let before = try w.models.map { try #require($0.paint?.surfaces.map(\.slot)) }
+        #expect(before[0] == before[1] && before[0].count == 1)
+        await w.removeFilament(slot: 0)
+        #expect(w.models.map { $0.paint?.surfaces.map(\.slot) } == [[before[0][0] - 1], [before[0][0] - 1]])
+    }
+
+    /// A file from another app can come at any time.
+    @Test func aFileThatArrivesWhilePaintingIsOpenedAfterwards() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        for keeps in [true, false] {
+            let w = try await launch(store)
+            for model in w.models { await w.remove(model.id) }
+            await w.open([try model("cube-20mm.stl")])
+            await w.startPainting(.seam, on: w.models[0].id)
+            await w.saveEverything()
+            await w.open([try model("plate-40x30x4mm.obj")])
+            #expect(w.models.count == 1)
+            await w.finishPainting(keeps: keeps)
+            #expect(w.models.count == 2 && w.failure == nil)
+            await w.openSettings(of: w.models[0].id)
+            await w.open([try model("cube-20mm.stl")])
+            #expect(w.models.count == 2)
+            await w.closeObjectSettings()
+            #expect(w.models.count == 3)
+            w.startCut(w.models[0].id)
+            await w.open([try model("cube-20mm.stl")])
+            #expect(w.models.count == 4 && w.cutting == nil)
+            w.savePlate()
+        }
     }
 
     @Test func aMissingFilamentDoesNotTakeTheLaterOnesAlong() async throws {

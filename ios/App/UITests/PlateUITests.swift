@@ -583,7 +583,8 @@ final class PlateUITests: AppUITestCase {
         openPlate("cube-20mm.stl", realEngine: true)
         selectModel("cube-20mm.stl")
         element(AccessibilityID.Plate.tools).tap()
-        app.buttons[AccessibilityID.Cut.split].firstMatch.tap()
+        app.buttons["Split"].firstMatch.tap()
+        app.buttons["Into Models"].firstMatch.tap()
         XCTAssertTrue(app.alerts["Nothing to Split"].waitForExistence(timeout: 20))
         app.alerts.buttons.firstMatch.tap()
 

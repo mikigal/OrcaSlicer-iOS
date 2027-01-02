@@ -225,6 +225,32 @@ final class PolishUITests: AppUITestCase {
         capture("polish-printers-list-large-text")
     }
 
+    func testCuttingAndParts() {
+        for size in [TextSize.standard, .accessibility] {
+            let end = size == .standard ? "" : "-large-text"
+            launch(screen: "plate", textSize: size, language: .polish, "-open", "cube-20mm.stl")
+            waitForTheCube()
+            element(AccessibilityID.Plate.tools).tap()
+            app.buttons[AccessibilityID.Cut.open].firstMatch.tap()
+            assertVisible(AccessibilityID.Cut.joint)
+            element(AccessibilityID.Cut.joint).tap()
+            capture("polish-cut-joints" + end)
+            app.buttons["Kołki"].firstMatch.tap()
+            sleep(1)
+            capture("polish-cut" + end)
+            element(AccessibilityID.Cut.joint).tap()
+            app.buttons["Części jednego modelu"].firstMatch.tap()
+            XCTAssertTrue(element(AccessibilityID.Cut.start).wait(for: \.isEnabled, toEqual: true, timeout: 10))
+            element(AccessibilityID.Cut.start).tap()
+            XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
+            element(AccessibilityID.Plate.tools).tap()
+            capture("polish-tools" + end)
+            app.buttons[AccessibilityID.ObjectSettings.open].firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'objectSettings.part.'")).firstMatch.waitForExistence(timeout: 10))
+            capture("polish-parts" + end)
+        }
+    }
+
     func testAbout() {
         launch(screen: "settings", language: .polish)
         assertVisible(AccessibilityID.Settings.list)

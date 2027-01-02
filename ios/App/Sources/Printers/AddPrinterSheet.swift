@@ -53,6 +53,8 @@ private struct PrinterForm: View {
     @State private var user: String
     /// Empty while editing: then the saved one stays.
     @State private var secret = ""
+    /// The saved one is not needed any more.
+    @State private var removesSecret = false
     @State private var certificate: String?
     @State private var isConnecting = false
     @State private var problem: PrinterError?
@@ -144,13 +146,17 @@ private struct PrinterForm: View {
         }
     }
 
-    private func secretField(_ title: LocalizedStringKey) -> some View {
+    @ViewBuilder private func secretField(_ title: LocalizedStringKey) -> some View {
+        let isSaved = editing != nil && !removesSecret && !store.savedSecret(id).value.isEmpty
         LabeledContent(title) {
-            SecureField(title, text: $secret, prompt: Text(editing != nil ? "Unchanged" : link.optionalFields.contains(.apiKey) ? "If it needs one" : "Required"))
+            SecureField(title, text: $secret, prompt: Text(isSaved ? "Unchanged" : link.optionalFields.contains(.apiKey) ? "If it needs one" : "Required"))
                 .multilineTextAlignment(.trailing)
                 // Otherwise iOS offers saved passwords of web sites.
                 .textContentType(.oneTimeCode)
                 .accessibilityIdentifier(AccessibilityID.Printers.secret)
+        }
+        if isSaved, secret.isEmpty, !link.optionalFields.isEmpty {
+            Button("Remove the Saved Key", role: .destructive) { removesSecret = true }.accessibilityIdentifier(AccessibilityID.Printers.removeSecret)
         }
     }
 
@@ -161,7 +167,7 @@ private struct PrinterForm: View {
                        model: editing?.model, certificate: certificate)
     }
 
-    private var currentSecret: PrinterSecret { secret.isEmpty && editing != nil ? store.savedSecret(id) : PrinterSecret(secret) }
+    private var currentSecret: PrinterSecret { secret.isEmpty && editing != nil && !removesSecret ? store.savedSecret(id) : PrinterSecret(secret) }
 
     private var isComplete: Bool {
         link.fields.allSatisfy { field in

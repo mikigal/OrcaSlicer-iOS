@@ -74,7 +74,7 @@ final class RealConnectionUITests: AppUITestCase {
     }
 
     func testSendingToOctoPrint() throws { try send(to: "octoprint", key: "abc") }
-    func testSendingToMoonraker() throws { try send(to: "moonraker", key: nil) }
+    func testSendingToMoonraker() throws { try send(to: "moonraker", key: "not needed") }
 
     private func send(to host: String, key: String?) throws {
         let port = try port(of: host)
@@ -86,6 +86,22 @@ final class RealConnectionUITests: AppUITestCase {
         if host == "moonraker" {
             let status = element(AccessibilityID.Printers.status)
             XCTAssertTrue(status.wait(for: \.label, toEqual: "Ready", timeout: 30), status.exists ? status.label : "no state")
+            // It needs no key, so a person can take the saved one away again.
+            for turn in 0..<2 {
+                let edit = element(AccessibilityID.Printers.edit)
+                for _ in 0..<5 where !edit.exists || !edit.isHittable { app.swipeUp() }
+                edit.tap()
+                assertVisible(AccessibilityID.Printers.connect)
+                let remove = element(AccessibilityID.Printers.removeSecret)
+                XCTAssertEqual(remove.exists, turn == 0)
+                if turn == 1 { break }
+                capture("real-edit-\(host)")
+                remove.tap()
+                XCTAssertTrue(remove.waitForNonExistence(timeout: 5))
+                element(AccessibilityID.Printers.connect).tap()
+                XCTAssertTrue(element(AccessibilityID.Printers.connect).waitForNonExistence(timeout: 20))
+            }
+            element(AccessibilityID.Printers.cancel).tap()
         }
         capture("real-printer-\(host)")
         if host == "octoprint" {

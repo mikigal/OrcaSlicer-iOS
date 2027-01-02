@@ -1854,6 +1854,26 @@
         }
       }
     },
+    "Into Models" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na modele"
+          }
+        }
+      }
+    },
+    "Into Parts of One Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na części jednego modelu"
+          }
+        }
+      }
+    },
     "Ironing" : {
       "localizations" : {
         "pl" : {
@@ -2213,6 +2233,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model"
+          }
+        }
+      }
+    },
+    "Model in Parts" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model w częściach"
           }
         }
       }
@@ -2683,6 +2713,16 @@
         }
       }
     },
+    "Paint, modifiers and height ranges can get lost" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Malowanie, modyfikatory i zakresy wysokości mogą zniknąć"
+          }
+        }
+      }
+    },
     "painted" : {
       "localizations" : {
         "pl" : {
@@ -3014,6 +3054,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuń drukarkę"
+          }
+        }
+      }
+    },
+    "Remove the Saved Key" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń zapisany klucz"
           }
         }
       }
@@ -4029,27 +4079,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Podzielono"
-          }
-        }
-      }
-    },
-    "Split into Models" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Podziel na modele"
-          }
-        }
-      }
-    },
-    "Split into Parts" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Podziel na części"
+            "value" : "Podziel"
           }
         }
       }
