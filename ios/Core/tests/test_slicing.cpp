@@ -222,6 +222,14 @@ TEST_CASE("Plates that cannot be printed", "[slicing]")
         CHECK(slice.wait() == SC_VALIDATION_ERROR);
         CHECK(engine.error.message().find("does not fit") != std::string::npos);
     }
+    SECTION("layers without height")
+    {
+        REQUIRE(engine.set(SC_PRESET_PROCESS, "layer_height", GENERATE("0", "0.00005")) == SC_OK);
+        Project project(engine, {model("20mm_cube.obj")});
+        Slice   slice(project);
+        CHECK(slice.wait() == SC_VALIDATION_ERROR);
+        CHECK(std::string(engine.error.raw.setting_key) == "layer_height");
+    }
     SECTION("slicing works again afterwards")
     {
         {

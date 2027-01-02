@@ -160,6 +160,14 @@ void sc_job::check_plate()
         throw Error(SC_VALIDATION_ERROR, "Everything is outside the plate.");
 }
 
+// The engine never finishes with these, and takes all memory. The desktop app corrects them where they are entered.
+static void check_layer_heights(const Print &print)
+{
+    for (const PrintObject *object : print.objects())
+        if (object->config().layer_height.value < EPSILON)
+            throw Error(SC_VALIDATION_ERROR, "The layer height of \"" + object->model_object()->name + "\" is too small.", "layer_height");
+}
+
 void sc_job::process_and_export()
 {
     print->set_status_callback([this](const PrintBase::SlicingStatus &status) {
@@ -173,6 +181,7 @@ void sc_job::process_and_export()
 
     const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
     print->apply(model, config);
+    check_layer_heights(*print);
     if (core::fit_prime_tower(*print, config, core::all_instances(model)))
         print->apply(model, config);
     Model::setExtruderParams(config, int(filament_count));
