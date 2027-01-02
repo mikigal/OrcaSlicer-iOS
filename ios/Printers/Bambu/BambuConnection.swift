@@ -11,6 +11,7 @@ public final class BambuPrinterService: PrinterService {
         let printer: Printer
         let secret: PrinterSecret
         weak var connection: BambuConnection?
+        weak var camera: BambuCamera?
     }
 
     private let texts: BambuErrorTexts
@@ -29,13 +30,27 @@ public final class BambuPrinterService: PrinterService {
     }
 
     public func connection(to printer: Printer, secret: PrinterSecret) -> any PrinterConnection {
+        entries.withLock { connection(in: &$0, printer, secret).connection }
+    }
+
+    /// The camera of a printer, which needs the same access code. Printers have room for one viewer only, so as long as one
+    /// part of the app uses a camera, the others get the same one.
+    public func camera(of printer: Printer, secret: PrinterSecret) -> any PrinterCamera {
         entries.withLock { entries in
-            entries.removeAll { $0.connection == nil }
-            if let known = entries.first(where: { $0.printer == printer && $0.secret == secret })?.connection { return known }
-            let new = BambuConnection(BambuTarget(printer, secret, ports, limits), texts)
-            entries.append(Entry(printer: printer, secret: secret, connection: new))
+            let (connection, index) = connection(in: &entries, printer, secret)
+            if let known = entries[index].camera { return known }
+            let new = BambuCamera(BambuTarget(printer, secret, ports, limits), connection)
+            entries[index].camera = new
             return new
         }
+    }
+
+    private func connection(in entries: inout [Entry], _ printer: Printer, _ secret: PrinterSecret) -> (connection: BambuConnection, index: Int) {
+        entries.removeAll { $0.connection == nil }
+        if let index = entries.firstIndex(where: { $0.printer == printer && $0.secret == secret }), let known = entries[index].connection { return (known, index) }
+        let new = BambuConnection(BambuTarget(printer, secret, ports, limits), texts)
+        entries.append(Entry(printer: printer, secret: secret, connection: new))
+        return (new, entries.count - 1)
     }
 }
 
@@ -169,6 +184,24 @@ actor BambuConnection: PrinterConnection {
             }
             try? await Task.sleep(for: pause)
             pause = min(pause * 2, target.limits.longestPause)
+        }
+    }
+
+    // MARK: Camera
+
+    /// Where the printer sends its live picture.
+    func camera() async throws(PrinterError) -> BambuCameraSource {
+        try await use { channel throws(PrinterError) in
+            _ = try await channel.completeReport()
+            return try await channel.report(within: target.limits.answer, orThrow: .unknownCamera) { $0.camera != nil }.camera ?? .unknown
+        }
+    }
+
+    /// Returns when the printer says something else about its camera than this, or after the limit.
+    func waitForCamera(otherThan source: BambuCameraSource, limit: Duration) async {
+        try? await use { channel throws(PrinterError) in
+            _ = try await channel.completeReport()
+            _ = try await channel.report(within: limit, orThrow: .silent) { $0.camera != nil && $0.camera != source }
         }
     }
 

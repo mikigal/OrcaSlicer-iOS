@@ -419,6 +419,29 @@ struct CameraFormatTests {
         }
     }
 
+    // MARK: Which camera
+
+    @Test func whichCameraAPrinterHas() {
+        func source(_ camera: String, model: String? = nil) -> BambuCameraSource? {
+            var report = BambuReport()
+            _ = report.take(JSON(Data(#"{"print":{"command":"push_status","msg":0,"ipcam":{\#(camera)}}}"#.utf8))!)
+            if let model { _ = report.take(JSON(Data(#"{"info":{"command":"get_version","module":[{"name":"ota","product_name":"\#(model)"}]}}"#.utf8))!) }
+            return report.camera
+        }
+        #expect(source(#""ipcam_dev":"1","rtsp_url":"rtsps://192.168.1.64/streaming/live/1""#) == .video)
+        #expect(source(#""rtsp_url":"rtsp://192.168.1.64/streaming/live/1""#) == .unencrypted)
+        #expect(source(#""rtsp_url":"disable""#) == .off)
+        #expect(source(#""ipcam_dev":"0","rtsp_url":"rtsps://192.168.1.64/streaming/live/1""#) == .missing)
+        // The address is newer than the other field and wins, unless it is empty.
+        #expect(source(#""liveview":{"local":"local"},"rtsp_url":"disable""#) == .off)
+        #expect(source(#""liveview":{"local":"local"},"rtsp_url":"""#) == .pictures)
+        #expect(source(#""liveview":{"local":"rtsps"}"#) == .video && source(#""liveview":{"local":"rtsp"}"#) == .unencrypted && source(#""liveview":{"local":"disabled"}"#) == .off)
+        // Otherwise the model has to tell.
+        #expect(source(#""ipcam_dev":"1""#) == nil)
+        for model in ["A1", "A1 mini", "A2L", "P1P", "P1S"] { #expect(source(#""ipcam_dev":1"#, model: "Bambu Lab " + model) == .pictures) }
+        for model in ["X1 Carbon", "X1E", "H2D", "P2S", "Z9"] { #expect(source("", model: "Bambu Lab " + model) == .unknown) }
+    }
+
     @Test func theAddressForRequests() {
         func host(_ address: String) -> String { BambuTarget(Printer(name: "", link: .bambuLAN, address: address), PrinterSecret(""), BambuPorts(), BambuLimits()).hostInAddress }
         #expect(host("192.168.1.64") == "192.168.1.64" && host("x1c.local:8883") == "x1c.local")

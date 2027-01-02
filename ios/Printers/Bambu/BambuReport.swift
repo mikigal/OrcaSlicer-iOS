@@ -66,6 +66,30 @@ struct BambuReport: Sendable, Equatable {
         return bits & 1 << 29 != 0
     }
 
+    // MARK: Camera
+
+    /// Where the live picture comes from. nil as long as only the model can tell and is not known yet.
+    ///
+    /// The fields and their order are from upstream's `MachineObject::parse_json`, and so are the models: `liveview` in
+    /// resources/printers.
+    var camera: BambuCameraSource? {
+        let camera = print["ipcam"]
+        if let isThere = camera?["ipcam_dev"]?.int, isThere != 1 { return .missing }
+        if let url = camera?["rtsp_url"]?.text, !url.isEmpty {
+            return url == "disable" ? .off : url.hasPrefix("rtsps") ? .video : .unencrypted
+        }
+        switch camera?["liveview"]?["local"]?.text {
+        case "local": return .pictures
+        case "rtsps": return .video
+        case "rtsp": return .unencrypted
+        case "disabled": return .off
+        default: break
+        }
+        guard info["module"] != nil else { return nil }
+        // The others say it in `rtsp_url`, and if they do not, their firmware is too old.
+        return ["Bambu Lab A1", "Bambu Lab A1 mini", "Bambu Lab A2L", "Bambu Lab P1P", "Bambu Lab P1S"].contains(model) ? .pictures : .unknown
+    }
+
     // MARK: State
 
     private var stage: Int? { print["stg_cur"]?.int }
@@ -182,6 +206,18 @@ struct BambuReport: Sendable, Equatable {
         let color = values["tray_color"]?.text ?? ""
         return .init(id: id, label: label, material: material, color: color.count >= 6 && color != "00000000" ? String(color.prefix(6)) : nil)
     }
+}
+
+enum BambuCameraSource: Sendable, Equatable {
+    /// JPEG on a port of its own.
+    case pictures
+    /// RTSP with encryption.
+    case video
+    case unencrypted
+    /// Switched off at the printer.
+    case off
+    case missing
+    case unknown
 }
 
 /// The numbers of trays in orders and in `PrinterState.Tray.id`.

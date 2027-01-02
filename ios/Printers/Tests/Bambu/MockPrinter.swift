@@ -25,11 +25,15 @@ final class MockPrinter: Sendable {
         let counts: [String: Int]
         let state: String
         let clients: Int
+        /// Who watches the camera.
+        let viewers: Int
     }
 
     private struct Start: Decodable {
         let mqtt: UInt16
         let ftps: UInt16
+        let pictures: UInt16
+        let video: UInt16
         let serial: String
         let fingerprint: String
     }
@@ -44,7 +48,9 @@ final class MockPrinter: Sendable {
     private let output = Pipe()
 
     /// - Parameter options: see `bambu_mock.py --help`.
-    init(_ options: String...) throws {
+    convenience init(_ options: String...) throws { try self.init(options) }
+
+    init(_ options: [String]) throws {
         let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../mock/bambu_mock.py").standardized
         process.executableURL = URL(filePath: "/usr/bin/python3")
         process.arguments = [script.path, "--control", "--code", Self.code, "--tick", "0.03", "--delay", "0.2"] + options
@@ -52,7 +58,7 @@ final class MockPrinter: Sendable {
         process.standardOutput = output
         try process.run()
         let start = try JSONDecoder().decode(Start.self, from: Self.line(output))
-        ports = BambuPorts(messages: start.mqtt, files: start.ftps)
+        ports = BambuPorts(messages: start.mqtt, files: start.ftps, pictures: start.pictures, video: start.video)
         serial = start.serial
         fingerprint = start.fingerprint
     }
@@ -88,6 +94,8 @@ final class MockPrinter: Sendable {
     func dropConnections() throws { try ask(["do": "drop"]) }
     func pause(error: Int, stage: Int) throws { try ask(["do": "pause", "error": .number(Double(error)), "stage": .number(Double(stage))]) }
     func fail(error: Int) throws { try ask(["do": "fail", "error": .number(Double(error))]) }
+    /// The printer tells what the faults say about its camera.
+    func tellCamera() throws { try ask(["do": "camera"]) }
     func publish(_ text: String) throws { try ask(["do": "publish", "text": .text(text)]) }
 
     // MARK: The other side
@@ -101,6 +109,7 @@ final class MockPrinter: Sendable {
         limits.confirmation = .seconds(6)
         limits.cleanUp = .seconds(5)
         limits.start = .seconds(1)
+        limits.picture = .seconds(4)
         limits.keepAlive = .seconds(2)
         limits.firstPause = .milliseconds(50)
         limits.longestPause = .milliseconds(400)
@@ -110,9 +119,20 @@ final class MockPrinter: Sendable {
     /// As a person has added it, after confirming the certificate.
     var printer: Printer { Printer(name: "Mock", link: .bambuLAN, address: "127.0.0.1", serialNumber: serial, certificate: fingerprint) }
 
+    /// For parts of the client without the others.
+    func target(code: String = MockPrinter.code) -> BambuTarget { BambuTarget(printer, PrinterSecret(code), ports, Self.limits) }
+
     /// Without the cache of `BambuPrinterService`, so each call is another client.
     func connect(as printer: Printer? = nil, code: String = MockPrinter.code, limits: BambuLimits = MockPrinter.limits) -> BambuConnection {
         BambuConnection(BambuTarget(printer ?? self.printer, PrinterSecret(code), ports, limits), BambuErrorTexts())
+    }
+}
+
+extension MockPrinter {
+    /// A camera of its own, which asks the printer over a connection of its own.
+    func camera(code: String = MockPrinter.code, limits: BambuLimits = MockPrinter.limits) -> BambuCamera {
+        let target = BambuTarget(printer, PrinterSecret(code), ports, limits)
+        return BambuCamera(target, BambuConnection(target, BambuErrorTexts()))
     }
 }
 
