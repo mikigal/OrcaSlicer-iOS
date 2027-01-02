@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Collects the English texts for the error codes of Bambu Lab's printers in one small file for BambuErrorTexts, and the names
-of their models in another one for BambuModelNames.
+"""Collects the English texts for the error codes of Bambu Lab's printers and the names of filaments in one small file for
+BambuErrorTexts, and the names of their models in another one for BambuModelNames.
 
     ios/scripts/core/printer_errors.py                 writes ios/build/Generated/Printers/bambu-errors.json
     ios/scripts/core/printer_errors.py /tmp/out.json   and always bambu-models.json beside it
 
 Upstream ships the texts in resources/hms, one file for each model that is named by the beginning of its serial number, with all
-languages and notices. Most texts are the same everywhere, so the differences are kept apart. The models are in resources/printers.
+languages and notices. Most texts are the same everywhere, so the differences are kept apart. The models and filaments are in
+resources/printers.
 Run it again after an upgrade.
 """
 import collections
@@ -27,6 +28,12 @@ def model_names():
     return names
 
 
+def filament_names():
+    """Number -> name, "GFA00" -> "Bambu PLA Basic". "Generic PLA" says no more than the material, so it is left out."""
+    filaments = json.loads((ios.parent / "resources/printers/bambu_filament_ids.json").read_text(encoding="utf-8"))["filaments"].values()
+    return {filament["bambu_id"]: filament["name"] for filament in filaments if filament["vendor"] != "Generic"}
+
+
 def main():
     output = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ios / "build/Generated/Printers/bambu-errors.json"
     models = {}
@@ -44,9 +51,13 @@ def main():
     common = {code: min(texts, key=lambda text: (-texts[text], text)) for code, texts in sorted(counts.items())}
     differences = {model: {code: text for code, text in sorted(texts.items()) if common[code] != text} for model, texts in models.items()}
 
+    filaments = filament_names()
+    if not filaments:
+        sys.exit("resources/printers/bambu_filament_ids.json has no names any more")
+
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps({"texts": common, "models": differences}, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
-    print(f"{output}: {len(common)} texts, {sum(map(len, differences.values()))} that differ on a model, {output.stat().st_size // 1024} KB")
+    output.write_text(json.dumps({"texts": common, "models": differences, "filaments": filaments}, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+    print(f"{output}: {len(common)} texts, {sum(map(len, differences.values()))} that differ on a model, {len(filaments)} filaments, {output.stat().st_size // 1024} KB")
 
     names = model_names()
     if not names:

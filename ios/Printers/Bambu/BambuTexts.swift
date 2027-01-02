@@ -1,14 +1,16 @@
 import Foundation
 
-/// The printer's error codes as texts for people.
+/// The printer's numbers as texts for people: its error codes, and the filaments that are named on its spools.
 ///
-/// Upstream ships them in resources/hms. ios/scripts/core/printer_errors.py makes one small file of the English ones, which
-/// the app can hand over. Without it only the most frequent codes have a text, and the others show their number.
+/// Upstream ships them in resources/hms and resources/printers. ios/scripts/core/printer_errors.py makes one small file of the
+/// English ones, which the app can hand over. Without it only the most frequent codes have a text, and the others show their number.
 public struct BambuErrorTexts: Sendable {
     private struct File: Decodable {
         let texts: [String: String]
         /// Texts that differ on some printers, by the first three characters of the serial number.
         let models: [String: [String: String]]
+        /// "GFA00" -> "Bambu PLA Basic".
+        let filaments: [String: String]?
     }
 
     private let file: File?
@@ -25,6 +27,9 @@ public struct BambuErrorTexts: Sendable {
         if let text = file?.models[model]?[number] ?? file?.texts[number] ?? Self.frequent[number] { return text }
         return "The printer reports error \(number.prefix(4))-\(number.suffix(4)). Its screen and Bambu Lab's wiki explain it."
     }
+
+    /// The name of a filament. nil for one that is nothing more than its material.
+    func product(_ number: String) -> String? { file?.filaments?[number] }
 
     private static let frequent = [
         "0300400C": "The print was stopped.", "0500400E": "The print was stopped.",
