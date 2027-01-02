@@ -14,6 +14,16 @@ extension PrinterError {
     static let busy = PrinterError(.busy, "The printer is busy. Wait until its print is done.")
     static let storageFull = PrinterError(.storageFull, "The printer has no space left for this file.")
 
+    // The camera. The printer has accepted the access code for its messages when one of these comes.
+    static let noCamera = PrinterError(.rejected, "This printer has no camera, or its camera does not work.")
+    static let cameraOff = PrinterError(.notAllowed, "The live picture is turned off. Turn it on at the printer, in the settings for LAN Only mode.")
+    static let unknownCamera = PrinterError(.rejected, "The printer does not say how it sends its live picture. Update its firmware and try again.")
+    static let unencryptedCamera = PrinterError(.notAllowed, "The printer sends its live picture without encryption. This app does not use it, because others in the network could see it.")
+    static let noPicture = PrinterError(.rejected, "The printer answers, but does not send a live picture. Check that it is turned on in its settings for LAN Only mode.")
+    static let pictureRefused = PrinterError(.notAllowed, "The printer does not show its live picture to this app. Close other programs that show it, and check that LAN Only mode and Developer Mode are on.")
+    static let tooManyViewers = PrinterError(.busy, "The printer shows its live picture to somebody else. Close other programs that show it.")
+    static let unknownPicture = PrinterError(.rejected, "The printer sends its live picture in a way that this app does not understand.")
+
     static func untrusted(_ fingerprint: String, isKnown: Bool) -> PrinterError {
         PrinterError(.untrustedCertificate(fingerprint: fingerprint), isKnown
             ? "The printer shows another certificate than the one you confirmed. Another device may be using its address. Confirm the new one only if you know the reason."

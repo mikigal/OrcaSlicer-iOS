@@ -6,11 +6,17 @@ import SlicerEngine
 public struct BambuPorts: Sendable, Equatable {
     public var messages: UInt16
     public var files: UInt16
+    /// The camera of the A1 and P1.
+    public var pictures: UInt16
+    /// The camera of the X1 and newer models.
+    public var video: UInt16
 
     /// Other ports than the usual ones are for the mock printer.
-    public init(messages: UInt16 = 8883, files: UInt16 = 990) {
+    public init(messages: UInt16 = 8883, files: UInt16 = 990, pictures: UInt16 = 6000, video: UInt16 = 322) {
         self.messages = messages
         self.files = files
+        self.pictures = pictures
+        self.video = video
     }
 }
 
@@ -28,6 +34,8 @@ struct BambuLimits: Sendable {
     var cleanUp: Duration = .seconds(10)
     /// Until an accepted print shows up in the state.
     var start: Duration = .seconds(10)
+    /// For the next picture of the camera. The A1 and P1 send one every second or two (ha-bambulab, unofficial).
+    var picture: Duration = .seconds(20)
     var keepAlive: Duration = .seconds(20)
     var firstPause: Duration = .seconds(1)
     var longestPause: Duration = .seconds(30)
@@ -65,6 +73,12 @@ struct BambuTarget: Sendable {
         certificate = printer.certificate
         self.secret = PrinterSecret(secret.value.filter { !$0.isWhitespace && !$0.isNewline })
         self.limits = limits
+    }
+
+    /// As it is written in an address with a port. An IPv6 address needs brackets, and its "%en0" means nothing to the printer.
+    var hostInAddress: String {
+        let name = "\(host)".split(separator: "%").first.map(String.init) ?? ""
+        return name.contains(":") ? "[\(name)]" : name
     }
 
     func endpoint(_ port: UInt16) -> NWEndpoint { .hostPort(host: host, port: NWEndpoint.Port(rawValue: port) ?? .any) }
