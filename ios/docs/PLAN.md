@@ -17,7 +17,7 @@ Made by the project owner on 2027-01-01.
 | Printers | Everything OrcaSlicer supports. Bambu Lab is mandatory. |
 | Bambu Lab | Our own LAN client for printers in Developer Mode. In parallel, ask Bambu Lab about an official integration. |
 | Code | Our own bridge, renderer and interface. Existing iOS ports are read for ideas; their code is not copied. |
-| Distribution | App Store under a new name, accepting the licence risk in section 8. |
+| Distribution | App Store as WhaleSlicer (`pl.mgalazka.slicer`), accepting the licence risk in section 8. |
 | Team | Two developers, both working through Claude Code, both pushing to `main`. |
 
 ## 2. What the analysis found
@@ -201,6 +201,12 @@ Before pushing an upgrade:
 3. Rebuild the desktop reference G-code for the new version and compare.
 4. Review new settings reported by the layout extractor.
 
+After pushing it, switch off the workflows that are new in the release. Only ours may run here; upstream's would act on pull requests and issues:
+
+```bash
+gh workflow list -R mikigal/OrcaSlicer-iOS --json id,path --jq '.[] | select(.path != ".github/workflows/ios-testflight.yml") | .id' | xargs -n1 gh workflow disable -R mikigal/OrcaSlicer-iOS
+```
+
 ## 8. App Store and licence
 
 This is an engineering summary, not legal advice.
@@ -262,7 +268,5 @@ Needed from the owner:
 | Question | Needed for |
 |---|---|
 | Which real iPhones and which Bambu Lab models can be used for tests? | C0.4, C0.5, A0.3 |
-| App name and bundle identifier | M1, when the identifier is registered |
-| Should GitHub Actions be enabled for an iOS build, with upstream's workflows switched off? | after C0.2 |
 | Do both authors agree to add an App Store permission to the code in `ios/`? It covers only our own code, and it is easiest before outside contributions arrive. | M1 |
 | May the app use Orca Cloud and the profile update service? Ask the OrcaSlicer team. | M5 |
