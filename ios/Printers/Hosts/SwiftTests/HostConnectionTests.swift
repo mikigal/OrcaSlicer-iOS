@@ -83,6 +83,68 @@ struct HostConnectionTests {
         #expect(try mock.record().files["cube.gcode"]?.size == 200_000)
     }
 
+    @Test func thePrintersOfAServerAreListed() async throws {
+        let printers: [[String: Any]] = [["slug": "Delta", "name": "Żółta drukarka", "online": 1], ["slug": "b", "name": "プリンター", "online": 0], ["slug": "c"]]
+        let mock = try MockHost("repetier", ["key": "s3cr3t", "printers": printers])
+        let units = try await mock.service.units(of: mock.printer(), secret: secret)
+        #expect(units == [.init(id: "Delta", name: "Żółta drukarka", isOnline: true), .init(id: "b", name: "プリンター", isOnline: false), .init(id: "c", name: "c", isOnline: nil)])
+        _ = try await mock.connection(secret, unit: units[1].id).identify()
+
+        #expect(await kind { () throws(PrinterError) in _ = try await mock.service.units(of: mock.printer(), secret: PrinterSecret("other")) } == .wrongCredentials)
+        try mock.set(["printers": [String]()])
+        #expect(try await mock.service.units(of: mock.printer(), secret: secret) == [])
+        let other = try MockHost("octoprint", key)
+        #expect(await kind { () throws(PrinterError) in _ = try await other.service.units(of: other.printer(), secret: secret) } == .notAllowed)
+        mock.stop()
+        #expect(await kind { () throws(PrinterError) in _ = try await mock.service.units(of: mock.printer(), secret: secret) } == .unreachable)
+    }
+
+    @Test func aPersonAllowsTheAccess() async throws {
+        let mock = try MockHost("ultimaker", ["person": "allows", "after": 2]), asked = Seen()
+        let outcome = try await mock.service.pair(with: mock.printer(), application: "Plater", user: "Mikołaj’s iPhone") { asked.add(1) }
+        guard case .allowed(let user, let secret) = outcome else { Issue.record("\(outcome)"); return }
+        #expect(asked.values == [1])
+        #expect(user.count == 32 && secret.value.count == 64)
+        #expect(!"\(outcome)".contains(secret.value) && !String(reflecting: outcome).contains(secret.value))
+
+        // As the form goes on: the same printer with what it got.
+        var printer = mock.printer()
+        printer.user = user
+        #expect(try await mock.service.connection(to: printer, secret: secret).identify().model == "Ultimaker S5")
+        #expect(try mock.record().problems == [])
+    }
+
+    @Test func aPersonDoesNotAllowTheAccess() async throws {
+        let refusing = try MockHost("ultimaker", ["person": "refuses"]), alone = try MockHost("ultimaker"), asked = Seen()
+        guard case .refused(let why) = try await refusing.service.pair(with: refusing.printer(), application: "Plater", user: "iPhone", asked: { asked.add(1) }) else { Issue.record(); return }
+        #expect(why.contains("refused"))
+        guard case .noAnswer(let why) = try await alone.service.pair(with: alone.printer(), application: "Plater", user: "iPhone", asked: { asked.add(2) }) else { Issue.record(); return }
+        #expect(why.contains("in time"))
+        #expect(asked.values == [1, 2])
+    }
+
+    @Test func thePrinterCannotBeAsked() async throws {
+        func pairing(_ mock: MockHost, _ application: String = "Plater") async -> PrinterError.Kind? {
+            await kind { () throws(PrinterError) in _ = try await mock.service.pair(with: mock.printer(), application: application, user: "iPhone") { Issue.record("nobody was asked") } }
+        }
+        let mock = try MockHost("ultimaker")
+        #expect(await pairing(mock, "") == .rejected)
+        #expect(await pairing(try MockHost("ultimaker", ["variant": "Ultimaker S7"])) == .rejected)
+        #expect(await pairing(try MockHost("octoprint")) == .notAllowed)
+        mock.stop()
+        #expect(await pairing(mock) == .unreachable)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func cancellingTheTaskStopsWaitingForAPerson() async throws {
+        let mock = try MockHost("ultimaker"), asked = Seen(), service = HostPrinterService(), printer = mock.printer()
+        let task = Task { await kind { () throws(PrinterError) in _ = try await service.pair(with: printer, application: "Plater", user: "iPhone") { asked.add(1) } } }
+        while asked.values.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let clock = ContinuousClock(), start = clock.now
+        task.cancel()
+        #expect(await task.value == .canceled)
+        #expect(clock.now - start < .seconds(1))
+    }
+
     @Test func aCertificateIsConfirmedOnce() async throws {
         let mock = try MockHost("octoprint", ["key": "s3cr3t", "tls": true])
         let fingerprint = try #require(mock.fingerprint)
@@ -215,9 +277,15 @@ private final class MockHost {
         process.waitUntilExit()
     }
 
+    /// Waits two seconds for a person, and not five minutes.
+    let service = HostPrinterService(interval: .milliseconds(20), test: "approval=2")
+
+    func printer(certificate: String? = nil, unit: String? = nil) -> Printer {
+        Printer(name: "Test", link: link, address: fingerprint == nil ? address : "https://" + address, certificate: certificate, unit: unit)
+    }
+
     func connection(_ secret: PrinterSecret, certificate: String? = nil, unit: String? = nil) -> any PrinterConnection {
-        let printer = Printer(name: "Test", link: link, address: fingerprint == nil ? address : "https://" + address, certificate: certificate, unit: unit)
-        return HostPrinterService(interval: .milliseconds(20), test: nil).connection(to: printer, secret: secret)
+        service.connection(to: printer(certificate: certificate, unit: unit), secret: secret)
     }
 
     func record() throws -> Record { try JSONDecoder().decode(Record.self, from: command("record")) }

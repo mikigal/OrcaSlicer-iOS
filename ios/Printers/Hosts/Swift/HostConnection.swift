@@ -6,7 +6,7 @@ public struct HostPrinterService: PrinterService {
     /// How long to wait between two questions for the state.
     private let interval: Duration
     /// See `ph_printer.test`.
-    private let test: String?
+    let test: String?
 
     public init() { self.init(interval: .seconds(2), test: nil) }
 
