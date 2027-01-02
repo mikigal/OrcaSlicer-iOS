@@ -7,8 +7,7 @@ Developer: Mikołaj Gałązka
 ## In progress
 
 - Finding printers in the network (M5)
-- Contract version 21: text and SVG on models
-- Contract version 22: calibration prints
+- Contract version 22: text and SVG on models
 
 ## Next
 
@@ -16,6 +15,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Contract version 21**: calibration prints, all 11 kinds of the desktop app's menu: temperature, max flow rate, pressure advance (tower, line, pattern), flow ratio, retraction, cornering, input shaping (frequency, damping) and VFA. Each is a project of its own with the settings of the test, so the selected presets never change, and it can say which setting the result belongs to. 28 new core test cases slice all kinds; `MockEngine` and the real core pass the same rules (`CalibrationRules.swift`). `compare-desktop.sh` has eight of them as 3MF with identical toolpaths. The desktop's command line cannot make calibrations, so the values by height are checked against upstream's code only. **Nothing of it has been printed**, and input shaping is not compared with the desktop app, because the X1 Carbon cannot do it.
 - **Contract version 20**: several plates, each a project of its own: moving and copying objects between them, a name, the six settings that the desktop app has for a plate, and one 3MF with all of them. And the values of any preset, to compare two. 27 new core test cases; `MockEngine` and the real core pass the same rules (`PlateRules.swift`). `compare-desktop.sh` saves a project with three plates and slices each with both programs: the same toolpaths, but for 9 numbers in 242,919 lines that are rounded in another way.
 - **Contract version 19**: adding parts to an object (shapes or files) as printed parts, cut-outs, modifiers, support blockers and enforcers; placing, renaming, retyping and removing them; and ranges of layers with a layer height, settings and a filament of their own, as in the desktop app. 41 new core test cases; `MockEngine` and the real core pass the same rules (`ModifierRules.swift` and `LayerRangeRules.swift` in `ios/Engine/Tests`). `compare-desktop.sh` has two new cases, and the toolpaths are those of the desktop release. In `MockEngine` modifiers and ranges do not change the toolpaths. Not measured: large files as parts, and a phone.
 - **The live picture of Bambu Lab's printers** (M3), without their network plugin: single JPEGs of the A1 and P1, and H.264 over RTSP of the X1 and newer models, decoded by the system. 48 of the 100 tests of `test-printers.sh` are for it. ffmpeg understands our mock's video too. **No real printer yet**: points 11 to 16 in `ios/Printers/Bambu/README.md` say what to check.
@@ -74,10 +74,19 @@ Developer: Mikołaj Gałązka
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 - A layer height such as 0.001 mm is allowed, and takes very long and much memory.
+- A calibration that was saved as a project loses its steps by height when it is opened again, as in the desktop app. Only the flow ratio is complete then.
 - Pauses, and G-code or changes of the filament at a layer, are not taken over from a 3MF. The app gets a warning.
 - `{plate_number}` in G-code and messages such as "Plate 1: ..." always say 1.
 
 ## Messages for the app lane
+
+**Contract version 21: calibration prints.** Run `package.sh` and `generate.sh` again: `resources/calib` (3.5 MB) goes into the app too. Your source builds unchanged.
+
+- `calibrations()` lists the kinds with their `fields`, so one screen is enough for all. When a person makes a choice that has `values`, put those into the other fields. Read the list again when the printer or the first filament changes. `problem` says why this printer cannot do a kind.
+- While a person types, call `checkCalibration(_:values:)` and show its `problem` and `notes`. Its `values` can differ from what was typed.
+- `createCalibration(_:values:)` gives a project to preview, slice and send like any other. Nothing can be added to it, and it does not slice while another printer or first filament is selected.
+- Keep `calibration(of:)` as JSON, with the kind and the values, because the print takes longer than the project lives. Later show `reading.text` and `reading.fields`, and give the answers to `calibrationResult(_:reading:)`. It returns the settings to save: show `before` and `value`, select the preset, call `changeSetting`, and offer to save the preset.
+- A calibration in a 3MF project is only a model when it is opened again. Make the test again from the kind and the values. The sliced `.gcode.3mf` is complete.
 
 **Contract version 20: several plates**, which you wait for too. Run `package.sh` again. Your source builds unchanged.
 
