@@ -267,8 +267,8 @@ public protocol SlicerEngine: Actor {
     /// Takes an object to another plate, with its parts, settings, filaments, painting, and what its file says about it. It stands in the
     /// same place there, which can be taken: `arrange` finds a free one. For the old project this is as if it was removed.
     ///
-    /// Returns its ID. The object and its parts keep theirs, unless one of them is in `target` already, which happens when a snapshot
-    /// brought the object back to the project it was moved from.
+    /// Returns its ID. The object and its parts keep theirs, unless the object is in `target` already, which happens when a snapshot
+    /// brought it back to the project it was moved from.
     @discardableResult
     func moveObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID
     /// The same for a copy, which gets new IDs. `target` can be the same project.

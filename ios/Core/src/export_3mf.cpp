@@ -151,8 +151,6 @@ sc_status sc_projects_export_3mf(sc_project *const *projects, size_t count, cons
             throw Error(SC_INVALID_ARGUMENT, "There is no plate to save.");
         for (size_t i = 0; i < count; ++i) {
             require(__func__, plates[i]);
-            if (&plates[i]->engine != &plates.front()->engine)
-                throw Error(SC_INVALID_ARGUMENT, "The projects belong to different engines.");
             if (std::find(plates.begin(), plates.begin() + i, plates[i]) != plates.begin() + i)
                 throw Error(SC_INVALID_ARGUMENT, "A project can only be one plate of the file.");
         }

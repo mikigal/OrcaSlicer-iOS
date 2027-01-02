@@ -221,6 +221,7 @@ TEST_CASE("A plate follows the process until it has a setting of its own", "[pla
     CHECK(plate.value("print_sequence") == "by layer");
     REQUIRE(plate.reset("other_layers_print_sequence") == SC_OK);
     REQUIRE(plate.set("first_layer_print_sequence", json::array()) == SC_OK); // the same as a reset
+    CHECK_FALSE(project.handle->plate.config.has("other_layers_print_sequence_nums")); // the engine's number of ranges
     CHECK(plate.changed().size() == 3);
     REQUIRE(plate.reset() == SC_OK);
     CHECK(plate.changed().empty());

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <set>
 
 using namespace Slic3r;
 using core::Error;
@@ -15,29 +14,11 @@ using core::find_object;
 using core::guard;
 using core::require;
 
-static void require_same_engine(const sc_project &project, const sc_project &target)
+// After undo, an object can be in the project it came from and in the other one. Its parts then have the same IDs too, and never
+// without the object: whatever makes a new object gives new IDs to all of it.
+static bool has_object(const Model &model, uint64_t id)
 {
-    if (&project.engine != &target.engine)
-        throw Error(SC_INVALID_ARGUMENT, "The two projects belong to different engines.");
-}
-
-static void collect_ids(const ModelObject &object, std::set<size_t> &ids)
-{
-    ids.insert(object.id().id);
-    for (const ModelVolume *part : object.volumes)
-        ids.insert(part->id().id);
-    for (const ModelInstance *instance : object.instances)
-        ids.insert(instance->id().id);
-}
-
-// After undo, an object can be in the project it came from and in the other one.
-static bool share_ids(const Model &model, const ModelObject &object)
-{
-    std::set<size_t> ids, known;
-    collect_ids(object, ids);
-    for (const ModelObject *other : model.objects)
-        collect_ids(*other, known);
-    return std::any_of(ids.begin(), ids.end(), [&known](size_t id) { return known.count(id) != 0; });
+    return std::any_of(model.objects.begin(), model.objects.end(), [id](const ModelObject *object) { return object->id().id == id; });
 }
 
 // Adds a copy with new IDs, and what the file says about the object.
@@ -58,11 +39,10 @@ sc_status sc_project_object_move(sc_project *project, uint64_t object_id, sc_pro
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, target, moved_id);
-        require_same_engine(*project, *target);
         if (project == target)
             throw Error(SC_INVALID_ARGUMENT, "The object is on this plate already.");
         ModelObject &object = find_object(*project, object_id);
-        if (share_ids(target->model, object)) {
+        if (has_object(target->model, object_id)) {
             *moved_id = add_copy(object, project->files, *target).id().id;
             project->model.delete_object(&object);
             project->files.erase(object_id);
@@ -87,7 +67,6 @@ sc_status sc_project_object_copy(sc_project *project, uint64_t object_id, sc_pro
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, target, copy_id);
-        require_same_engine(*project, *target);
         *copy_id = add_copy(find_object(*project, object_id), project->files, *target).id().id;
     });
 }

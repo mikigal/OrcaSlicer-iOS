@@ -379,11 +379,11 @@ sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
 
-// Takes an object from `project` to `target`, another project of the same engine, with its parts, settings, filaments, painting,
-// and what its file says about it. It stands in the same place of that plate, which can be taken. For the old project this is as if
-// the object was removed.
-// `moved_id` is the ID it has now. The object and its parts keep their IDs, unless one of them is in `target` already. That
-// happens when a snapshot brought the object back to the project it was moved from.
+// Takes an object from `project` to `target`, another project, with its parts, settings, filaments, painting, and what its file
+// says about it. It stands in the same place of that plate, which can be taken. For the old project this is as if the object was
+// removed.
+// `moved_id` is the ID it has now. The object and its parts keep their IDs, unless the object is in `target` already. That
+// happens when a snapshot brought it back to the project it was moved from.
 sc_status sc_project_object_move(sc_project *project, uint64_t object_id, sc_project *target, uint64_t *moved_id, sc_error *error);
 
 // The same for a copy, which gets new IDs. `target` can be the same project; then move the copy, or arrange the plate.
@@ -762,8 +762,8 @@ typedef struct sc_picture_source {
 // follow the steps at sc_project_object_take_over().
 sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error);
 
-// The same with several projects of one engine, which become the plates 1, 2, 3 and so on of the file. Each has its objects, name,
-// settings and picture. A plate can be empty. `pictures` is NULL, or has as many sources as there are projects.
+// The same with several projects, which become the plates 1, 2, 3 and so on of the file. Each has its objects, name, settings and
+// picture. A plate can be empty. `pictures` is NULL, or has as many sources as there are projects.
 // The desktop app puts the plates next to each other and goes by where an object stands. So one far outside its plate can be on
 // another plate there.
 // SC_VALIDATION_ERROR for more than 36 plates, which is all the desktop app can show.
