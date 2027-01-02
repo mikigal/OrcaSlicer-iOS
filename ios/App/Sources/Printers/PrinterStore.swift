@@ -66,7 +66,7 @@ final class PrinterStore {
 
     func add(_ printer: Printer, _ secret: PrinterSecret) throws(PrinterError) {
         guard keychain.save(secret, for: printer.id) else {
-            throw PrinterError(.rejected, String(localized: "The access data cannot be saved in the Keychain of this iPhone."))
+            throw PrinterError(.rejected, String(localized: "The access data cannot be saved in the Keychain of this device."))
         }
         if let i = printers.firstIndex(where: { $0.id == printer.id }) { printers[i] = printer } else { printers.append(printer) }
         save()

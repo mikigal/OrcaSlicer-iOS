@@ -118,14 +118,7 @@ struct PlacementPanel: View {
         }
     }
 
-    /// Wraps onto a second line when the text is large.
-    private func row(@ViewBuilder _ content: () -> some View) -> some View {
-        let content = content()
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { content }
-            VStack(alignment: .leading, spacing: 8) { content }
-        }
-    }
+    private func row(@ViewBuilder _ content: () -> some View) -> some View { FittingRow { content() } }
 
     private func field(_ name: String, _ value: Double, _ unit: String, _ identifier: String, _ commit: @escaping (Double) -> Void) -> some View {
         HStack(spacing: 4) {
@@ -149,5 +142,39 @@ struct PlacementPanel: View {
         var placement = model.object.placement
         if keepsProportions { placement.scale *= length / current } else { placement.scale[axis] *= length / current }
         workspace.place(model.id, at: placement)
+    }
+}
+
+/// Side by side, or below each other when there is no room, for example with large text. It is one view for both, so that a
+/// number that is still being typed stays.
+private struct FittingRow: Layout {
+    private let gap: CGFloat = 10, lineGap: CGFloat = 8
+
+    private func sizes(_ subviews: Subviews) -> [CGSize] { subviews.map { $0.sizeThatFits(.unspecified) } }
+
+    private func fits(_ sizes: [CGSize], _ width: CGFloat?) -> Bool {
+        sizes.map(\.width).reduce(gap * CGFloat(max(0, sizes.count - 1)), +) <= width ?? .infinity
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = sizes(subviews), gaps = CGFloat(max(0, sizes.count - 1)), widths = sizes.map(\.width), heights = sizes.map(\.height)
+        return fits(sizes, proposal.width)
+            ? CGSize(width: widths.reduce(gap * gaps, +), height: heights.max() ?? 0)
+            : CGSize(width: min(widths.max() ?? 0, proposal.width ?? .infinity), height: heights.reduce(lineGap * gaps, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = sizes(subviews), isRow = fits(sizes, bounds.width + 0.5)
+        var x = bounds.minX, y = bounds.minY
+        for (subview, size) in zip(subviews, sizes) {
+            let proposal = ProposedViewSize(width: min(size.width, bounds.width), height: size.height)
+            if isRow {
+                subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: proposal)
+                x += size.width + gap
+            } else {
+                subview.place(at: CGPoint(x: x, y: y), proposal: proposal)
+                y += size.height + lineGap
+            }
+        }
     }
 }

@@ -38,7 +38,7 @@ struct PrinterScreen: View {
             .confirmationDialog("Stop this print? It cannot be continued.", isPresented: $isStopping, titleVisibility: .visible) {
                 Button("Stop Print", role: .destructive) { perform { () async throws(PrinterError) in try await store.stop(printer) } }
             }
-            .confirmationDialog("Remove this printer? Its access data is deleted from this iPhone.", isPresented: $isRemoving, titleVisibility: .visible) {
+            .confirmationDialog("Remove this printer? Its access data is deleted from this device.", isPresented: $isRemoving, titleVisibility: .visible) {
                 Button("Remove Printer", role: .destructive) {
                     store.remove(id)
                     dismiss()

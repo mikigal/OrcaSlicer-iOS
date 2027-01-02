@@ -1528,6 +1528,16 @@
         }
       }
     },
+    "Opens the settings" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwiera ustawienia"
+          }
+        }
+      }
+    },
     "Orient All Models" : {
       "localizations" : {
         "pl" : {
@@ -1823,6 +1833,16 @@
         }
       }
     },
+    "Remove Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń model"
+          }
+        }
+      }
+    },
     "Remove Printer" : {
       "localizations" : {
         "pl" : {
@@ -1833,12 +1853,12 @@
         }
       }
     },
-    "Remove this printer? Its access data is deleted from this iPhone." : {
+    "Remove this printer? Its access data is deleted from this device." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usunąć tę drukarkę? Jej dane dostępu zostaną usunięte z tego iPhone’a."
+            "value" : "Usunąć tę drukarkę? Jej dane dostępu zostaną usunięte z tego urządzenia."
           }
         }
       }
@@ -2199,6 +2219,16 @@
         }
       }
     },
+    "Share G-Code" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udostępnij G-code"
+          }
+        }
+      }
+    },
     "Share Project" : {
       "localizations" : {
         "pl" : {
@@ -2539,12 +2569,12 @@
         }
       }
     },
-    "The access data cannot be saved in the Keychain of this iPhone." : {
+    "The access data cannot be saved in the Keychain of this device." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nie można zapisać danych dostępu w pęku kluczy tego iPhone’a."
+            "value" : "Nie można zapisać danych dostępu w pęku kluczy tego urządzenia."
           }
         }
       }
