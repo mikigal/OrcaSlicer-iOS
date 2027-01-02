@@ -1,11 +1,9 @@
-// Pictures of the plate in G-code and 3MF files. Apple's decoder reads them back.
+// Pictures of the plate in G-code and projects. test_sliced_3mf.cpp has those in the files for printers.
+#include "image.hpp"
 #include "support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
-
-#include <CoreGraphics/CoreGraphics.h>
-#include <ImageIO/ImageIO.h>
 
 #include <boost/beast/core/detail/base64.hpp>
 #include <boost/filesystem/operations.hpp>
@@ -14,22 +12,23 @@
 #include <regex>
 #include <thread>
 
-using Color = std::array<int, 4>;
-using Dimensions  = std::pair<int, int>;
-
 static constexpr const char *MK4 = "Prusa MK4 0.4 nozzle";
+static constexpr Dimensions  IN_3MF{512, 512}; // every slice asks for it too, for the file with the sliced plate
 static constexpr Color       TOP_LEFT{200, 30, 60, 255}, TOP_RIGHT{20, 180, 40, 255}, BOTTOM_LEFT{10, 50, 220, 255}, BOTTOM_RIGHT{0, 0, 0, 0};
 
 // Draws four areas with different colours, so that a picture that is flipped or has its colours mixed up shows.
 struct Painter
 {
-    std::vector<Dimensions>             asked;
-    Dimensions                          refused; // has no picture
-    bool                          started_empty = true;
-    const std::thread::id         thread        = std::this_thread::get_id();
-    bool                          same_thread   = true;
-    sc_picture_source             source{this, [](void *context, int32_t width, int32_t height, uint8_t *rgba) {
-        Painter &painter = *static_cast<Painter *>(context);
+    std::vector<Dimensions> asked;
+    Dimensions              refused; // has no picture
+    bool                    started_empty = true;
+    const std::thread::id   thread        = std::this_thread::get_id();
+    bool                    same_thread   = true;
+    sc_picture_source       source{this, [](void *context, const sc_picture *picture, uint8_t *rgba) {
+        Painter  &painter = *static_cast<Painter *>(context);
+        const int width = picture->width, height = picture->height;
+        if (picture->view != SC_PICTURE_FRONT)
+            return false; // as an app that only has this one
         painter.asked.emplace_back(width, height);
         painter.same_thread &= std::this_thread::get_id() == painter.thread;
         painter.started_empty &= std::all_of(rgba, rgba + size_t(width) * height * 4, [](uint8_t value) { return value == 0; });
@@ -42,44 +41,14 @@ struct Painter
     }};
 };
 
-struct Image
+static void check_areas(const Image &picture)
 {
-    explicit Image(const std::string &file)
-    {
-        CFDataRef        data   = CFDataCreate(nullptr, reinterpret_cast<const UInt8 *>(file.data()), CFIndex(file.size()));
-        CGImageSourceRef source = CGImageSourceCreateWithData(data, nullptr);
-        CGImageRef       image  = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
-        CFRelease(source);
-        CFRelease(data);
-        REQUIRE(image != nullptr);
-        size  = {int(CGImageGetWidth(image)), int(CGImageGetHeight(image))};
-        row   = CGImageGetBytesPerRow(image);
-        bytes = CGImageGetBitsPerPixel(image) / 8;
-        CFDataRef copied = CGDataProviderCopyData(CGImageGetDataProvider(image));
-        pixels.assign(CFDataGetBytePtr(copied), CFDataGetBytePtr(copied) + CFDataGetLength(copied));
-        CFRelease(copied);
-        CGImageRelease(image);
-    }
-
-    Color at(int x, int y) const
-    {
-        const uint8_t *pixel = &pixels[y * row + x * bytes];
-        return {pixel[0], pixel[1], pixel[2], bytes == 4 ? pixel[3] : 255};
-    }
-
-    void check_areas() const
-    {
-        const int x = size.first / 4, y = size.second / 4;
-        CHECK(at(x, y) == TOP_LEFT);
-        CHECK(at(3 * x, y) == TOP_RIGHT);
-        CHECK(at(x, 3 * y) == BOTTOM_LEFT);
-        CHECK(at(3 * x, 3 * y)[3] == 0);
-    }
-
-    Dimensions                 size;
-    size_t               row, bytes;
-    std::vector<uint8_t> pixels;
-};
+    const int x = picture.size.first / 4, y = picture.size.second / 4;
+    CHECK(picture.at(x, y) == TOP_LEFT);
+    CHECK(picture.at(3 * x, y) == TOP_RIGHT);
+    CHECK(picture.at(x, 3 * y) == BOTTOM_LEFT);
+    CHECK(picture.at(3 * x, 3 * y)[3] == 0);
+}
 
 struct Embedded
 {
@@ -126,7 +95,7 @@ TEST_CASE("G-code has the pictures the printer wants", "[pictures]")
     choose_mk4(engine);
     REQUIRE(engine.settings(SC_PRESET_PRINTER)["values"]["thumbnails"] == "16x16/QOI, 313x173/QOI, 440x240/QOI, 480x240/QOI, 640x480/PNG");
     Project                 project(engine, {model("20mm_cube.obj")});
-    const std::vector<Dimensions> wanted = {{16, 16}, {313, 173}, {440, 240}, {480, 240}, {640, 480}};
+    const std::vector<Dimensions> wanted = {{16, 16}, {313, 173}, {440, 240}, {480, 240}, {640, 480}, IN_3MF};
 
     SECTION("all of them, drawn before slicing")
     {
@@ -140,7 +109,7 @@ TEST_CASE("G-code has the pictures the printer wants", "[pictures]")
         CHECK(painter.asked.size() == wanted.size());
 
         const std::vector<Embedded> found = pictures_in(slice.gcode());
-        REQUIRE(found.size() == wanted.size());
+        REQUIRE(found.size() == wanted.size() - 1);
         for (size_t i = 0; i < 4; ++i) {
             CHECK(found[i].tag == "thumbnail_QOI");
             CHECK(found[i].size == wanted[i]);
@@ -150,7 +119,7 @@ TEST_CASE("G-code has the pictures the printer wants", "[pictures]")
         CHECK(found[4].tag == "thumbnail");
         const Image picture(found[4].file);
         CHECK(picture.size == wanted[4]);
-        picture.check_areas();
+        check_areas(picture);
     }
     SECTION("without the one the app could not draw")
     {
@@ -172,9 +141,9 @@ TEST_CASE("G-code has the pictures the printer wants", "[pictures]")
         REQUIRE(engine.set(SC_PRESET_PRINTER, "thumbnails", "64x32/PNG, 64x32/JPG") == SC_OK);
         Painter                     painter;
         const std::vector<Embedded> found = pictures_in(slice(project, &painter.source));
-        CHECK(painter.asked == std::vector<Dimensions>{{64, 32}});
+        CHECK(painter.asked == std::vector<Dimensions>{{64, 32}, IN_3MF});
         REQUIRE(found.size() == 2);
-        Image(found[0].file).check_areas();
+        check_areas(Image(found[0].file));
         CHECK(found[1].tag == "thumbnail_JPG");
         const Image jpg(found[1].file);
         CHECK(jpg.size == Dimensions(64, 32));
@@ -186,7 +155,7 @@ TEST_CASE("G-code has the pictures the printer wants", "[pictures]")
         REQUIRE(engine.set(SC_PRESET_PRINTER, "thumbnails", "") == SC_OK);
         Painter painter;
         CHECK(pictures_in(slice(project, &painter.source)).empty());
-        CHECK(painter.asked.empty());
+        CHECK(painter.asked == std::vector<Dimensions>{IN_3MF});
     }
 }
 
@@ -196,7 +165,7 @@ TEST_CASE("G-code for printers of Bambu Lab has no pictures", "[pictures]")
     Project project(engine, {model("20mm_cube.obj")});
     Painter painter;
     CHECK(pictures_in(slice(project, &painter.source)).empty());
-    CHECK(painter.asked.empty());
+    CHECK(painter.asked == std::vector<Dimensions>{IN_3MF});
 }
 
 TEST_CASE("A saved project has a picture", "[pictures][3mf]")
@@ -214,13 +183,13 @@ TEST_CASE("A saved project has a picture", "[pictures][3mf]")
     SECTION("in the two sizes of the desktop app")
     {
         save(&painter.source);
-        CHECK(painter.asked == std::vector<Dimensions>{{512, 512}});
+        CHECK(painter.asked == std::vector<Dimensions>{IN_3MF});
         CHECK(painter.same_thread);
         const Image large(read_zip_entry(path, "Metadata/plate_1.png")), small(read_zip_entry(path, "Metadata/plate_1_small.png"));
         CHECK(large.size == Dimensions(512, 512));
         CHECK(small.size == Dimensions(128, 128));
-        large.check_areas();
-        small.check_areas();
+        check_areas(large);
+        check_areas(small);
         // File managers and printers find it through these.
         const std::string relations = read_zip_entry(path, "_rels/.rels");
         CHECK(relations.find("/Metadata/plate_1.png") != std::string::npos);
@@ -229,7 +198,7 @@ TEST_CASE("A saved project has a picture", "[pictures][3mf]")
     }
     SECTION("or none")
     {
-        painter.refused = {512, 512};
+        painter.refused = IN_3MF;
         save(GENERATE(true, false) ? &painter.source : nullptr);
         CHECK(read_zip_entry(path, "_rels/.rels").find(".png") == std::string::npos);
         CHECK(read_zip_entry(path, "Metadata/model_settings.config").find(".png") == std::string::npos);

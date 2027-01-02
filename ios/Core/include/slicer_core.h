@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 9
+#define SC_CONTRACT_VERSION 10
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -289,23 +289,49 @@ typedef struct sc_arrange_options {
 sc_status sc_project_arrange(sc_project *project, const uint64_t *object_ids, size_t count, const sc_arrange_options *options,
                              char **json, sc_error *error);
 
+// Pictures of the plate in files. Programs read numbers from the "flat" ones. There, each pixel of an object has exactly the
+// four numbers of its `color`, also the alpha: no light, no smooth edges, no blending.
+typedef enum sc_picture_view {
+    SC_PICTURE_FRONT      = 0, // with light, from the front, one side and above, so that the objects fill the picture
+    SC_PICTURE_FRONT_FLAT = 1, // the same view, flat
+    SC_PICTURE_TOP        = 2, // with light, the plate from straight above, without perspective
+    SC_PICTURE_TOP_FLAT   = 3, // the same view, flat
+} sc_picture_view;
+
+// One object to draw. An object with several instances comes once for each.
+typedef struct sc_picture_object {
+    uint64_t object_id;
+    double   matrix[16]; // from the object's own coordinates to the plate, as in sc_project_objects_json()
+    // Red, green, blue and alpha. The colour of the filament, with an alpha of 255. SC_PICTURE_FRONT_FLAT has 255 - slot as
+    // alpha, which tells programs the filament. SC_PICTURE_TOP_FLAT has the object's number in the file instead of a colour,
+    // red + 256 * green + 65536 * blue. Printers and the desktop app find with it the object a person wants to skip.
+    uint8_t  color[4];
+} sc_picture_object;
+
+typedef struct sc_picture {
+    sc_picture_view          view;
+    int32_t                  width, height;              // pixels
+    double                   min_x, min_y, max_x, max_y; // the part of the plate a view from above shows, from edge to edge
+    const sc_picture_object *objects;                    // all there is to draw
+    size_t                   object_count;
+} sc_picture;
+
 // Draws the plate for files that show a picture of it. The core has no GPU, so the app does it. Where a function takes this,
 // NULL means a file without pictures.
 typedef struct sc_picture_source {
     void *context;
-    // Called on the thread that called the core, before that call returns, once for each size. So the plate is as the core
+    // Called on the thread that called the core, before that call returns, once for each picture. So the plate is as the core
     // sees it, and the app is still in the foreground when a slice starts. Do not call the core from it.
-    // Draw only the objects, seen from the front, one side and above, so that they fill the picture. `rgba` has
-    // width * height * 4 bytes, which start as 0: red, green, blue and alpha of each pixel, row by row from the top left, in
-    // sRGB and not multiplied by alpha. Keep the background transparent.
-    // Return false when there is no picture. The file is then written without it.
-    bool (*draw)(void *context, int32_t width, int32_t height, uint8_t *rgba);
+    // `rgba` has width * height * 4 bytes, which start as 0: red, green, blue and alpha of each pixel, row by row from the
+    // top left, in sRGB and not multiplied by alpha. Keep the background as it is, transparent.
+    // Return false when there is no picture, also for a view the app does not draw. The file is then written without it.
+    bool (*draw)(void *context, const sc_picture *picture, uint8_t *rgba);
 } sc_picture_source;
 
 // Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings, and the
 // plate type. Desktop OrcaSlicer opens it with the same settings. `path` should end in ".3mf". An existing file is only
 // replaced when the new one is complete.
-// The picture has 512 x 512 pixels; the core makes the smaller one itself.
+// Asks for SC_PICTURE_FRONT with 512 x 512 pixels; the core makes the smaller picture itself.
 // Addresses and passwords of printers and the folders the models came from are left out. To open such a file again, call
 // sc_file_settings_apply() and then sc_project_add_file(), which puts the objects in the middle of the plate.
 sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error);
@@ -338,8 +364,9 @@ typedef struct sc_job_callbacks {
 // One job can run at a time; a second one gets SC_BUSY.
 // Settings that cannot be printed, an empty plate and objects that do not fit on it are reported through `finished` as
 // SC_VALIDATION_ERROR. When this function itself fails, `finished` is not called.
-// The printer's setting "thumbnails" has the sizes and formats of the pictures in the G-code. As in the desktop app, G-code
-// for printers of Bambu Lab has none: those printers read them from a sliced 3MF, which the core does not write yet.
+// The printer's setting "thumbnails" has the sizes and formats of the pictures in the G-code, which are SC_PICTURE_FRONT. As
+// in the desktop app, G-code for printers of Bambu Lab has none. Then come the pictures for sc_result_export_3mf(), for every
+// printer: each view once, with 512 x 512 pixels. Objects that are outside the plate are not drawn.
 sc_status sc_slice_start(sc_project *project, const sc_job_callbacks *callbacks, const sc_picture_source *pictures, sc_job **job,
                          sc_error *error);
 
@@ -364,6 +391,17 @@ sc_status sc_result_summary_json(const sc_result *result, char **json, sc_error 
 
 // Writes the G-code to `path`, replacing an existing file only when the new one is complete.
 sc_status sc_result_export_gcode(const sc_result *result, const char *path, sc_error *error);
+
+// Writes the sliced plate as a 3MF, like "Export plate sliced file" in the desktop app: the same G-code with its checksum,
+// the filaments it needs, the settings and the pictures, but no models. Printers of Bambu Lab take only this file, and others
+// do when their setting "use_3mf" is on. `path` should end in ".gcode.3mf"; add ".3mf" to "filename" of the summary for a name.
+// An existing file is only replaced when the new one is complete.
+// Addresses and passwords of printers are left out. sc_file_settings_apply() takes its settings, but there is nothing in it for
+// sc_project_add_file().
+// SC_VALIDATION_ERROR when the printer cannot print the G-code: it leaves the area the printer can reach, or a filament of the
+// first layer does not hold on this type of plate. The desktop app refuses these too, but not toolpaths that run into each
+// other, although that warning is blocking: ask before you write or send such a file.
+sc_status sc_result_export_3mf(const sc_result *result, const char *path, sc_error *error);
 
 typedef enum sc_move {
     SC_MOVE_TRAVEL  = 0,

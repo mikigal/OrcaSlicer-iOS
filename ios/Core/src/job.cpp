@@ -5,6 +5,7 @@
 #include "prime_tower.hpp"
 #include "project.hpp"
 #include "result.hpp"
+#include "sliced_3mf.hpp"
 
 #include <libslic3r/BuildVolume.hpp>
 #include <libslic3r/GCode/Thumbnails.hpp>
@@ -27,6 +28,8 @@ using core::guard;
 using core::require;
 using nlohmann::json;
 
+static const char *const OUT_OF_REACH = "Some of the G-code is outside the area this printer can reach.";
+
 struct sc_job
 {
     sc_job(sc_engine &engine, const sc_project &project, const sc_job_callbacks &callbacks, const sc_picture_source *source)
@@ -37,15 +40,23 @@ struct sc_job
         , is_bbl_printer(engine.presets.is_bbl_vendor())
         , print(std::make_unique<Print>())
     {
-        draw_pictures(source);
+        // The engine writes the settings into the G-code, without addresses and passwords of printers. It forgets this one.
+        config.option<ConfigOptionString>("flashforge_serial_number", true)->value.clear();
+        find_places();
+        // The app can be in the background when the files are written, and cannot draw there.
+        const core::PlatePictures app(source, model, config, core::Shown::Printed);
+        draw_pictures(app);
+        printer_file = std::make_unique<core::Sliced3mf>(engine, app);
     }
 
-    void           draw_pictures(const sc_picture_source *source);
+    void           find_places();
+    void           draw_pictures(const core::PlatePictures &app);
     ThumbnailsList find_pictures(const Vec2ds &sizes) const;
 
     void run();
     void check_plate();
     void process_and_export();
+    void prepare_printer_file(sc_result &sliced, GCodeProcessorResult &gcode);
     void report(int percent, const std::string &stage);
     void warn(const std::string &text, const std::string &setting = {}, bool blocking = false);
     void throw_if_canceled() const
@@ -59,7 +70,9 @@ struct sc_job
     Model                  model;
     DynamicPrintConfig     config;
     const bool             is_bbl_printer;
-    ThumbnailsList         pictures;
+    ThumbnailsList         pictures; // in the G-code
+
+    std::unique_ptr<core::Sliced3mf> printer_file;
 
     std::atomic<bool>      canceled{false};
     std::mutex             print_mutex; // guards the pointer, which sc_job_cancel() uses from another thread
@@ -74,16 +87,23 @@ struct sc_job
     std::unique_ptr<sc_result> result;
 };
 
-// The engine asks for the pictures when it writes the G-code. By then the app can be in the background, where it cannot
-// draw, so they are drawn before slicing.
-void sc_job::draw_pictures(const sc_picture_source *source)
+// Sets the print_volume_state of the instances.
+void sc_job::find_places()
 {
-    if (source == nullptr || (is_bbl_printer && !config.opt_bool("gcode_skip_config_block"))) // as in GCode::_do_export()
+    const BuildVolume volume(config.option<ConfigOptionPoints>("printable_area")->values, config.opt_float("printable_height"),
+                             config.option<ConfigOptionPointsGroups>("extruder_printable_area")->values,
+                             config.option<ConfigOptionFloatsNullable>("extruder_printable_height")->values);
+    model.update_print_volume_state(volume);
+}
+
+void sc_job::draw_pictures(const core::PlatePictures &app)
+{
+    if (is_bbl_printer && !config.opt_bool("gcode_skip_config_block")) // as in GCode::_do_export()
         return;
     for (const auto &[format, size] : GCodeThumbnails::make_and_check_thumbnail_list(config).first) {
         if (!find_pictures({size}).empty())
             continue; // the same size in another format
-        ThumbnailData picture = core::draw_picture(source, int(size.x()), int(size.y()));
+        ThumbnailData picture = app.draw(SC_PICTURE_FRONT, int(size.x()), int(size.y()));
         if (picture.is_valid())
             pictures.push_back(std::move(picture));
     }
@@ -123,10 +143,6 @@ void sc_job::check_plate()
     if (model.objects.empty())
         throw Error(SC_VALIDATION_ERROR, "There is nothing on the plate.");
 
-    const BuildVolume volume(config.option<ConfigOptionPoints>("printable_area")->values, config.opt_float("printable_height"),
-                             config.option<ConfigOptionPointsGroups>("extruder_printable_area")->values,
-                             config.option<ConfigOptionFloatsNullable>("extruder_printable_height")->values);
-    model.update_print_volume_state(volume);
     size_t printed = 0;
     for (const ModelObject *object : model.objects)
         for (size_t i = 0; i < object->instances.size(); ++i) {
@@ -184,7 +200,7 @@ void sc_job::process_and_export()
     throw_if_canceled();
 
     if (gcode.gcode_check_result.error_code != 0)
-        warn("Some of the G-code is outside the area this printer can reach.", {}, true);
+        warn(OUT_OF_REACH, {}, true);
 
     json filaments = json::array();
     for (const auto &[slot, volume] : gcode.print_statistics.total_volumes_per_extruder) {
@@ -198,7 +214,30 @@ void sc_job::process_and_export()
                        {"filaments", std::move(filaments)},
                        {"warnings", warnings},
                        {"filename", print->print_statistics().finalize_output_path(print->output_filename())}};
+    prepare_printer_file(*sliced, gcode);
     result = std::move(sliced);
+}
+
+// Not every G-code may go into this file, and the slice is good without it. So a failure is for those who want the file.
+void sc_job::prepare_printer_file(sc_result &sliced, GCodeProcessorResult &gcode)
+{
+    try {
+        // As PartPlate::is_slice_result_ready_for_print() in the desktop app.
+        if (gcode.toolpath_outside || gcode.gcode_check_result.error_code != 0)
+            throw Error(SC_VALIDATION_ERROR, OUT_OF_REACH);
+        if (gcode.filament_printable_reuslt.has_value()) {
+            const std::vector<int> &filaments = gcode.filament_printable_reuslt.conflict_filament;
+            std::string             numbers;
+            for (int slot : filaments)
+                numbers += (numbers.empty() ? "" : ", ") + std::to_string(slot + 1);
+            throw Error(SC_VALIDATION_ERROR, (filaments.size() > 1 ? "Filaments " : "Filament ") + numbers +
+                                                 " cannot be printed directly on the surface of this plate.");
+        }
+        sliced.printer_file = sliced.gcode.string() + ".3mf";
+        printer_file->write_frame(sliced.printer_file, model, *print, gcode);
+    } catch (...) {
+        sliced.printer_file_failure = core::describe_exception(SC_INTERNAL_ERROR);
+    }
 }
 
 void sc_job::run()
@@ -219,6 +258,7 @@ void sc_job::run()
         print.reset();
     }
     model.clear_objects();
+    printer_file.reset();
 
     if (status == SC_OK)
         report(100, "Done");

@@ -139,6 +139,10 @@ struct MockEngineTests {
         try await checkProjectExportRules(MockEngine(behavior: .instant))
     }
 
+    @Test func exportingASlicedPlateFollowsTheContract() async throws {
+        try await checkSlicedExportRules(MockEngine(behavior: .instant))
+    }
+
     @Test func takingOverFileSettingsFollowsTheContract() async throws {
         try await checkFileSettingsRules(MockEngine(behavior: .instant))
     }

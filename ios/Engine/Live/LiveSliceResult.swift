@@ -33,4 +33,8 @@ final class LiveSliceResult: SliceResult, @unchecked Sendable {
     func exportGCode(to url: URL) throws(EngineError) {
         try check { sc_result_export_gcode(pointer, url.path(percentEncoded: false), $0) }
     }
+
+    func export3MF(to url: URL) throws(EngineError) {
+        try check { sc_result_export_3mf(pointer, url.path(percentEncoded: false), $0) }
+    }
 }

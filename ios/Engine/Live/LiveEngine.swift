@@ -219,7 +219,7 @@ public actor LiveEngine: SlicerEngine {
                           indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
     }
 
-    public func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError) {
+    public func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError) {
         let project = try handle(project)
         try check { error in
             withPictures(pictures) { sc_project_export_3mf(project.pointer, url.path(percentEncoded: false), $0, error) }
@@ -235,7 +235,7 @@ public actor LiveEngine: SlicerEngine {
 
     // MARK: Slicing
 
-    public func slice(_ project: ProjectID, pictures: PictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
+    public func slice(_ project: ProjectID, pictures: PlatePictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
         async throws(EngineError) -> any SliceResult {
         let project = try handle(project)
         let observer = SliceObserver(progress)

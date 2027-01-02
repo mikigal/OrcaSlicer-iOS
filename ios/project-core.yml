@@ -20,6 +20,12 @@ targets:
       - path: ../resources/filament_mixing
         type: folder
         buildPhase: *engineResources
+      # The names Bambu Lab's printers have for filaments.
+      - path: ../resources/printers/bambu_filament_ids.json
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: EngineResources/printers
     dependencies:
       - framework: build/SlicerCore.xcframework
         embed: false

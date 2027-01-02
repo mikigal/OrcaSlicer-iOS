@@ -1,5 +1,6 @@
 import CSlicerCore
 import Foundation
+import simd
 
 // Owners of the core's handles, and the two ways to call it.
 
@@ -74,17 +75,31 @@ func decode<T: Decodable>(
 }
 
 /// Lends the source to the core for one call. The core does not keep it.
-func withPictures(_ source: PictureSource?, _ call: (UnsafePointer<sc_picture_source>?) -> sc_status) -> sc_status {
+func withPictures(_ source: PlatePictureSource?, _ call: (UnsafePointer<sc_picture_source>?) -> sc_status) -> sc_status {
     guard let source else { return call(nil) }
     return withUnsafePointer(to: source) { source in
-        var pictures = sc_picture_source(context: UnsafeMutableRawPointer(mutating: source)) { context, width, height, rgba in
-            let source = context!.assumingMemoryBound(to: PictureSource.self).pointee
-            let count = Int(width) * Int(height) * 4
-            guard let drawn = source(Int(width), Int(height)), drawn.count == count else { return false }
-            rgba!.update(from: drawn, count: count)
+        var pictures = sc_picture_source(context: UnsafeMutableRawPointer(mutating: source)) { context, wanted, rgba in
+            let source = context!.assumingMemoryBound(to: PlatePictureSource.self).pointee
+            guard let picture = PlatePicture(wanted!.pointee), let drawn = source(picture),
+                  drawn.count == picture.width * picture.height * 4 else { return false }
+            rgba!.update(from: drawn, count: drawn.count)
             return true
         }
         return call(&pictures)
+    }
+}
+
+extension PlatePicture {
+    /// Nil for a view this app does not know.
+    init?(_ picture: sc_picture) {
+        guard let view = View(rawValue: Int32(picture.view.rawValue)) else { return nil }
+        self.init(view: view, width: Int(picture.width), height: Int(picture.height),
+                  area: (PlatePoint(x: picture.min_x, y: picture.min_y), PlatePoint(x: picture.max_x, y: picture.max_y)),
+                  objects: UnsafeBufferPointer(start: picture.objects, count: picture.object_count).map { object in
+                      let matrix = withUnsafeBytes(of: object.matrix) { $0.loadUnaligned(as: simd_double4x4.self) }
+                      let (red, green, blue, alpha) = object.color
+                      return Object(id: object.object_id, matrix: matrix, color: SIMD4(red, green, blue, alpha))
+                  })
     }
 }
 

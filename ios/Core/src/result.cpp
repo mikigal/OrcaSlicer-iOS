@@ -56,6 +56,7 @@ sc_result::~sc_result()
 {
     boost::system::error_code ignored;
     fs::remove(gcode, ignored);
+    fs::remove(printer_file, ignored);
 }
 
 void sc_result::set_moves(const std::vector<GCodeProcessorResult::MoveVertex> &source)

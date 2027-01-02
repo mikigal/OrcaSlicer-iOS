@@ -20,7 +20,7 @@ struct Unmap
 
 struct sc_result
 {
-    // Takes over the G-code file and deletes it at the end.
+    // Takes over the G-code file and deletes it at the end, like `printer_file`.
     explicit sc_result(boost::filesystem::path gcode) : gcode(std::move(gcode)) {}
     ~sc_result();
     sc_result(const sc_result &)            = delete;
@@ -30,6 +30,8 @@ struct sc_result
     void set_moves(const std::vector<Slic3r::GCodeProcessorResult::MoveVertex> &source);
 
     boost::filesystem::path       gcode;
+    boost::filesystem::path       printer_file;         // the sliced 3MF, but without the G-code; see Sliced3mf
+    core::Failure                 printer_file_failure; // why there is none
     nlohmann::json                summary;
     // Whole pages straight from the system. Metal uses them without a copy, and the simulator crashes when such memory
     // comes from the heap.

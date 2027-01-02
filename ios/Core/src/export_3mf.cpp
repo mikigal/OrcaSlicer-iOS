@@ -1,4 +1,5 @@
 // Saving the plate as a project, like Plater::save_project() and Plater::export_3mf() in the desktop app.
+#include "export_3mf.hpp"
 #include "engine.hpp"
 #include "picture.hpp"
 #include "prime_tower.hpp"
@@ -37,6 +38,24 @@ static void list_changed_filament_settings(const sc_engine &engine, DynamicPrint
     }
 }
 
+DynamicPrintConfig core::file_config(sc_engine &engine)
+{
+    core::require_printer(engine);
+    DynamicPrintConfig config;
+    {
+        const core::ChangedFilaments changed(engine);
+        config = engine.presets.full_config_secure();
+    }
+    config.erase("flashforge_serial_number"); // the engine forgets this one
+    list_changed_filament_settings(engine, config);
+    return config;
+}
+
+std::string core::printer_model_id(sc_engine &engine)
+{
+    return engine.presets.printers.get_edited_preset().get_printer_type(&engine.presets);
+}
+
 // The place where a slice puts the tower now.
 static void place_prime_tower(sc_project &project, DynamicPrintConfig &config)
 {
@@ -48,30 +67,22 @@ static void place_prime_tower(sc_project &project, DynamicPrintConfig &config)
         config.apply_only(settings, {"wipe_tower_x", "wipe_tower_y"});
 }
 
-static constexpr int PICTURE_SIZE = 512; // the desktop app's THUMBNAIL_SIZE_3MF
-
 static void write_project(sc_project &project, const std::string &path, const sc_picture_source *pictures)
 {
-    core::require_printer(project.engine);
-    PresetBundle      &presets = project.engine.presets;
-    DynamicPrintConfig config;
-    {
-        const core::ChangedFilaments changed(project.engine);
-        config = presets.full_config_secure(); // without addresses and passwords of printers
-    }
-    list_changed_filament_settings(project.engine, config);
+    DynamicPrintConfig config = core::file_config(project.engine);
     place_prime_tower(project, config);
 
     PlateData plate;
     plate.plate_index      = 0;
     plate.filament_maps    = config.option<ConfigOptionInts>("filament_map", true)->values;
-    plate.printer_model_id = presets.printers.get_edited_preset().get_printer_type(&presets);
+    plate.printer_model_id = core::printer_model_id(project.engine);
     plate.nozzle_diameters = config.option("nozzle_diameter")->serialize();
     for (size_t object = 0; object < project.model.objects.size(); ++object)
         for (size_t instance = 0; instance < project.model.objects[object]->instances.size(); ++instance)
             plate.objects_and_instances.emplace_back(int(object), int(instance));
 
-    plate.plate_thumbnail = core::draw_picture(pictures, PICTURE_SIZE, PICTURE_SIZE);
+    plate.plate_thumbnail = core::PlatePictures(pictures, project.model, config, core::Shown::All)
+                                .draw(SC_PICTURE_FRONT, core::PICTURE_SIZE_3MF, core::PICTURE_SIZE_3MF);
 
     StoreParams params;
     params.path            = path;

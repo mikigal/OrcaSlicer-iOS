@@ -2,7 +2,7 @@ add_library(slicer_core STATIC
     include/slicer_core.h
     src/common.cpp src/common.hpp
     src/engine.cpp src/engine.hpp
-    src/export_3mf.cpp
+    src/export_3mf.cpp src/export_3mf.hpp
     src/file_settings.cpp
     src/job.cpp
     src/picture.cpp src/picture.hpp
@@ -11,6 +11,7 @@ add_library(slicer_core STATIC
     src/project.cpp src/project.hpp
     src/result.cpp src/result.hpp
     src/settings.cpp src/settings.hpp
+    src/sliced_3mf.cpp src/sliced_3mf.hpp
     src/user_presets.cpp src/user_presets.hpp
 )
 target_include_directories(slicer_core PUBLIC include PRIVATE src)

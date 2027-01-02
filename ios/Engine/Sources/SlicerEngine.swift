@@ -1,5 +1,6 @@
 import CSlicerCore
 import Foundation
+import simd
 
 /// The app's view of the slicing core. Each method maps to one or a few functions of slicer_core.h.
 ///
@@ -108,8 +109,8 @@ public protocol SlicerEngine: Actor {
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
     /// existing file is only replaced when the new one is complete. `applyFileSettings` and `addFile` open it again.
     ///
-    /// `pictures` is asked for 512 x 512 pixels, before this returns.
-    func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError)
+    /// `pictures` is asked for the view from the front with 512 x 512 pixels, before this returns.
+    func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError)
 
     /// Slices the plate with the selected presets. The project and the selection are copied at the start, so both
     /// can change while it runs. Only one slice runs at a time; another call fails with `.busy`.
@@ -117,19 +118,54 @@ public protocol SlicerEngine: Actor {
     /// `progress` is called on an arbitrary thread; hop to the main actor before touching UI state.
     /// Cancelling the calling task cancels the slice, which then throws `.canceled`.
     ///
-    /// `pictures` is asked before slicing starts, once for each size in the printer's setting "thumbnails". Printers of
+    /// `pictures` is asked before slicing starts: for the view from the front in each size in the printer's setting
+    /// "thumbnails", for the G-code, and then for every view with 512 x 512 pixels, for `SliceResult.export3MF`. Printers of
     /// Bambu Lab want none in the G-code, as in the desktop app.
-    func slice(_ project: ProjectID, pictures: PictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
+    func slice(_ project: ProjectID, pictures: PlatePictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
         async throws(EngineError) -> any SliceResult
 }
 
-/// Draws the plate for files that show a picture of it, because the core has no GPU. Gets a width and a height, and returns
-/// red, green, blue and alpha of each pixel, row by row from the top left: sRGB, not multiplied by alpha. Draw only the
-/// objects, on a transparent background.
+/// Draws the plate for files that show a picture of it, because the core has no GPU. Returns red, green, blue and alpha of each
+/// pixel, row by row from the top left: sRGB, not multiplied by alpha. Draw only the objects, on a transparent background.
 ///
 /// Called on the engine's thread, which waits for it. Take the models along: do not call the engine from it. Return nil when
-/// there is no picture; the file is then written without it.
+/// there is no picture, also for a view the app does not draw; the file is then written without it.
+public typealias PlatePictureSource = @Sendable (PlatePicture) -> [UInt8]?
+
+/// The same for an app that only draws the view from the front. Gets a width and a height.
 public typealias PictureSource = @Sendable (_ width: Int, _ height: Int) -> [UInt8]?
+
+/// `sc_picture`: a picture to draw.
+public struct PlatePicture: Sendable {
+    public enum View: Int32, Sendable, CaseIterable {
+        /// With light, from the front, one side and above, so that the objects fill the picture.
+        case front = 0     // SC_PICTURE_FRONT
+        /// The same view, flat: each pixel of an object has exactly the four numbers of its `color`, also the alpha. No light,
+        /// no smooth edges, no blending. Programs read the filament from it.
+        case frontFlat = 1 // SC_PICTURE_FRONT_FLAT
+        /// With light, the plate from straight above, without perspective. Shows `area`.
+        case top = 2       // SC_PICTURE_TOP
+        /// The same view, flat. Printers find with it the object a person wants to skip.
+        case topFlat = 3   // SC_PICTURE_TOP_FLAT
+    }
+
+    /// An object with several instances comes once for each.
+    public struct Object: Sendable, Equatable {
+        public let id: ObjectID
+        /// From the object's own coordinates to the plate, as in `ModelObject`.
+        public let matrix: simd_double4x4
+        /// Red, green, blue and alpha. The filament's colour, or numbers for programs in the flat views.
+        public let color: SIMD4<UInt8>
+    }
+
+    public let view: View
+    public let width: Int
+    public let height: Int
+    /// The part of the plate the views from above show, from edge to edge.
+    public let area: (min: PlatePoint, max: PlatePoint)
+    /// All there is to draw.
+    public let objects: [Object]
+}
 
 extension SlicerEngine {
     /// As the desktop app does it.
@@ -139,15 +175,29 @@ extension SlicerEngine {
     }
 }
 
-/// Files without pictures.
+/// Files without pictures, or with the view from the front only.
 extension SlicerEngine {
     public func exportProject(_ project: ProjectID, to url: URL) throws(EngineError) {
-        try exportProject(project, to: url, pictures: nil)
+        try exportProject(project, to: url, pictures: PlatePictureSource?.none)
+    }
+
+    public func exportProject(_ project: ProjectID, to url: URL, pictures: PictureSource?) throws(EngineError) {
+        try exportProject(project, to: url, pictures: Self.onlyFront(pictures))
     }
 
     public func slice(_ project: ProjectID, progress: @escaping @Sendable (SliceProgress) -> Void) async throws(EngineError)
         -> any SliceResult {
-        try await slice(project, pictures: nil, progress: progress)
+        try await slice(project, pictures: PlatePictureSource?.none, progress: progress)
+    }
+
+    public func slice(_ project: ProjectID, pictures: PictureSource?, progress: @escaping @Sendable (SliceProgress) -> Void)
+        async throws(EngineError) -> any SliceResult {
+        try await slice(project, pictures: Self.onlyFront(pictures), progress: progress)
+    }
+
+    private static func onlyFront(_ source: PictureSource?) -> PlatePictureSource? {
+        guard let source else { return nil }
+        return { picture in picture.view == .front ? source(picture.width, picture.height) : nil }
     }
 }
 
@@ -157,4 +207,13 @@ public protocol SliceResult: AnyObject, Sendable {
     func preview() throws(EngineError) -> PreviewData
     /// Writes the G-code, replacing an existing file only when the new one is complete.
     func exportGCode(to url: URL) throws(EngineError)
+    /// Writes the sliced plate as a 3MF, like "Export plate sliced file" in the desktop app: the same G-code with the settings,
+    /// the filaments it needs and the pictures, but no models. Printers of Bambu Lab take only this file, and others do when
+    /// their setting "use_3mf" is on. The name should be `summary.filename` with ".3mf" at the end. An existing file is only
+    /// replaced when the new one is complete.
+    ///
+    /// Fails with `.validationError` and a message for the user when the printer cannot print the G-code: it leaves the area the
+    /// printer can reach, or a filament of the first layer does not hold on this type of plate. As in the desktop app, it does
+    /// not fail when toolpaths run into each other, although that warning is blocking: ask before you write or send such a file.
+    func export3MF(to url: URL) throws(EngineError)
 }

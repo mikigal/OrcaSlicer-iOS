@@ -6,12 +6,14 @@ final class MockSliceResult: SliceResult {
     private let moves: AlignedBuffer<sc_preview_move>
     private let layers: AlignedBuffer<sc_preview_layer>
     private let header: [String]
+    private let pictures: [String]
 
-    init(summary: SliceSummary, moves: [sc_preview_move], layers: [sc_preview_layer], header: [String]) {
+    init(summary: SliceSummary, moves: [sc_preview_move], layers: [sc_preview_layer], header: [String], pictures: [String]) {
         self.summary = summary
         self.moves = AlignedBuffer(moves)
         self.layers = AlignedBuffer(layers)
         self.header = header
+        self.pictures = pictures
     }
 
     func preview() throws(EngineError) -> PreviewData {
@@ -19,12 +21,26 @@ final class MockSliceResult: SliceResult {
     }
 
     func exportGCode(to url: URL) throws(EngineError) {
-        let text = MockGCodeWriter.gcode(moves: moves.buffer, layers: layers.buffer, header: header)
+        try write(gcode, to: url)
+    }
+
+    /// Not a real 3MF file, only something to share: no printer takes it. Says what a real one would have, then the G-code.
+    func export3MF(to url: URL) throws(EngineError) {
+        guard !summary.warnings.contains(where: \.blocking) else {
+            throw EngineError(.validationError, "Some of the G-code is outside the area this printer can reach.")
+        }
+        let entries = ["Metadata/plate_1.gcode", "Metadata/slice_info.config"] + pictures
+        try write("Written by MockEngine, not a 3MF file.\n" + entries.map { $0 + "\n" }.joined() + "\n" + gcode, to: url)
+    }
+
+    private var gcode: String { MockGCodeWriter.gcode(moves: moves.buffer, layers: layers.buffer, header: header) }
+
+    private func write(_ text: String, to url: URL) throws(EngineError) {
         do {
             // .atomic writes a temporary file and moves it into place, so a failed write keeps the old file.
             try Data(text.utf8).write(to: url, options: .atomic)
         } catch {
-            throw EngineError(.fileError, "The G-code cannot be saved to \(url.lastPathComponent).")
+            throw EngineError(.fileError, "\(url.lastPathComponent) cannot be saved.")
         }
     }
 }

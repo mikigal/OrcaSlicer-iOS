@@ -84,6 +84,10 @@ import Testing
         try await checkProjectExportRules(engine())
     }
 
+    @Test func exportingASlicedPlateFollowsTheContract() async throws {
+        try await checkSlicedExportRules(engine())
+    }
+
     @Test func takingOverFileSettingsFollowsTheContract() async throws {
         try await checkFileSettingsRules(engine())
     }
