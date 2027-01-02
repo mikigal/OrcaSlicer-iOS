@@ -69,7 +69,7 @@ struct BambuNoticeTests {
 
     @Test func whoIsSilentIsForgotten() {
         let start = ContinuousClock.now
-        var notices = BambuNotices()
+        var notices = BambuNotices(limit: 10)
         func hear(_ serial: String, _ address: String = "192.0.2.7", at seconds: Int) throws { notices.hear(try #require(read(Self.notice(serial: serial, address: address))), at: start + .seconds(seconds)) }
         func addresses() -> [String: String] { Dictionary(uniqueKeysWithValues: notices.announcements.map { ($0.printer.id, $0.printer.address) }) }
         #expect(throws: Never.self) {
@@ -87,7 +87,7 @@ struct BambuNoticeTests {
     }
 
     @Test func goodbye() throws {
-        var notices = BambuNotices()
+        var notices = BambuNotices(limit: 10)
         notices.hear(try #require(read(Self.notice())), at: .now)
         #expect(notices.announcements.count == 1)
         let goodbye = try #require(read(Self.notice(more: "NTS: ssdp:byebye\r\n")))
@@ -100,7 +100,7 @@ struct BambuNoticeTests {
     }
 
     @Test func tooManyPrinters() throws {
-        var notices = BambuNotices()
+        var notices = BambuNotices(limit: 200)
         for number in 0..<300 { notices.hear(try #require(read(Self.notice(serial: "SERIAL\(1000 + number)"))), at: .now) }
         #expect(notices.announcements.count == 200)
         // Those that are known still change.

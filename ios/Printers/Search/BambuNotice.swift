@@ -59,13 +59,16 @@ enum BambuNotice: Equatable {
 
 /// The printers of Bambu Lab that have announced themselves lately.
 struct BambuNotices {
+    let limit: Int
     private var heard: [String: (printer: FoundPrinter, at: ContinuousClock.Instant)] = [:]
+
+    init(limit: Int) { self.limit = limit }
 
     var announcements: [Announcement] { heard.values.map { Announcement(printer: $0.printer, marks: [$0.printer.id]) } }
 
     mutating func hear(_ notice: BambuNotice, at now: ContinuousClock.Instant) {
         switch notice {
-        case .here(let printer): if heard[printer.id] != nil || heard.count < SearchReport.limit { heard[printer.id] = (printer, now) }
+        case .here(let printer): if heard[printer.id] != nil || heard.count < limit { heard[printer.id] = (printer, now) }
         case .gone(let serial): heard[serial] = nil
         }
     }

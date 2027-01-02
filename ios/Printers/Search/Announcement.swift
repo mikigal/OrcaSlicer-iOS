@@ -12,9 +12,6 @@ struct Announcement: Sendable, Equatable {
 
 /// What one part of the search knows at the moment.
 struct SearchReport: Sendable, Equatable {
-    /// Of each part. Nobody has so many printers, so the rest would be a fault or an attack.
-    static let limit = 200
-
     var announcements: [Announcement] = []
     var problem: PrinterSearchProblem?
 }
