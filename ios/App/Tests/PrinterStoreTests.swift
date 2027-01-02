@@ -39,7 +39,8 @@ struct PrinterStoreTests {
     }
 
     @Test func aFileIsSentAndPrinted() async throws {
-        let store = store(), printer = bambu()
+        // Slow enough that the print is not over before it is stopped, also on a busy Mac.
+        let store = PrinterStore(service: MockPrinterService(step: .milliseconds(50)), defaults: nil, keychain: keychain, isSimulated: true), printer = bambu()
         try store.add(printer, code)
         let watching = Task { await store.watch(printer) }
         defer { watching.cancel() }
@@ -50,10 +51,10 @@ struct PrinterStoreTests {
         #expect(store.isSending)
         await store.finishSending()
         #expect(isFinished && !store.isSending)
-        for _ in 0..<200 where store.states[printer.id]?.activity != .printing { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<1000 where store.states[printer.id]?.activity != .printing { try await Task.sleep(for: .milliseconds(5)) }
         #expect(store.states[printer.id]?.job == "cube")
         try await store.stop(printer)
-        try await Task.sleep(for: .milliseconds(20))
+        for _ in 0..<1000 where store.states[printer.id]?.activity == .printing { try await Task.sleep(for: .milliseconds(5)) }
         #expect(store.states[printer.id]?.activity == .failed("Stopped"))
     }
 
