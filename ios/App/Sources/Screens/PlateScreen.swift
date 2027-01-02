@@ -47,7 +47,7 @@ private struct PlateView: View {
         var hasMoved = false
     }
 
-    private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) }
+    private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) } + PresetFile.types
 
     var body: some View {
         CanvasAndControls(isWide: isWide) {

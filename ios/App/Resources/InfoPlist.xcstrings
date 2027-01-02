@@ -55,6 +55,24 @@
         }
       }
     },
+    "Presets" : {
+      "comment" : "Name of a kind of file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presets"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile"
+          }
+        }
+      }
+    },
     "STEP Model" : {
       "comment" : "Name of a kind of file",
       "extractionState" : "manual",

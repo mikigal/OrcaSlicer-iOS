@@ -164,18 +164,18 @@ private struct PresetPicker: View {
         let mine = kind == .printer ? workspace.printers.filter { matches($0.id) } : []
         let presets = (workspace.presets[kind] ?? []).filter { preset in preset.compatible && matches(preset.name) && !mine.contains { $0.id == preset.name } }
         List {
+            let own = presets.filter { !$0.system }
+            if !mine.isEmpty { Section { myPrinters(mine) } header: { title("My Printers") } }
+            if !own.isEmpty { Section { rows(own) } header: { title("My Presets") } }
             if kind == .printer {
-                if !mine.isEmpty { Section { myPrinters(mine) } header: { title("My Printers") } }
                 Section {
-                    rows(presets)
+                    rows(presets.filter(\.system))
                     NavigationLink("More Manufacturers") { VendorList(workspace: workspace) }
                         .accessibilityIdentifier(AccessibilityID.Presets.vendors)
                 } header: {
                     title("Other Printers")
                 }
             } else {
-                let own = presets.filter { !$0.system }
-                if !own.isEmpty { Section { rows(own) } header: { title("My Presets") } }
                 Section { rows(presets.filter(\.system)) }
             }
         }
@@ -209,8 +209,17 @@ private struct PresetPicker: View {
                 .accessibilityAddTraits(preset.name == current ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityID.Presets.preset(preset.name))
                 .swipeActions { if !preset.system { deleteButton(preset) } }
-                .contextMenu { if !preset.system { deleteButton(preset) } }
+                .contextMenu {
+                    if !preset.system {
+                        shareButton(preset)
+                        deleteButton(preset)
+                    }
+                }
         }
+    }
+
+    private func shareButton(_ preset: Preset) -> some View {
+        ShareLink(item: SharedPreset(preset.name, kind, workspace: workspace), preview: SharePreview(preset.name))
     }
 
     private func deleteButton(_ preset: Preset) -> some View {
@@ -231,7 +240,7 @@ private struct PresetPicker: View {
                 .accessibilityAddTraits(printer.id == current ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityID.Presets.myPrinter(printer.id))
                 .deleteDisabled(printer.id == current)
-                .contextMenu { if let own = workspace.presets[.printer]?.first(where: { $0.name == printer.id && !$0.system }) { deleteButton(own) } }
+                .contextMenu { if let own = workspace.presets[.printer]?.first(where: { $0.name == printer.id && !$0.system }) { shareButton(own); deleteButton(own) } }
         }
         .onDelete { for name in $0.map({ printers[$0].id }) { workspace.forgetPrinter(name) } }
     }

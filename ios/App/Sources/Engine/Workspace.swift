@@ -106,6 +106,14 @@ final class Workspace {
         fileprivate let hasPlaces: Bool
     }
 
+    /// A file with presets, whose content a person has not seen yet.
+    struct PresetImport: Identifiable {
+        let id = UUID()
+        /// Our copy.
+        let file: URL
+        let presets: [FilePreset]
+    }
+
     /// A 3MF project with several plates. The app has one.
     struct PlateChoice: Identifiable {
         let id = UUID()
@@ -152,6 +160,7 @@ final class Workspace {
     var failure: String?
     /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
     private(set) var offeredSettings: [ProjectSettings] = []
+    private(set) var presetImport: PresetImport?
     /// Projects that are not open yet, because a person has to choose one of their plates.
     private(set) var offeredPlates: [PlateChoice] = []
     /// The screen shows them one after another.
@@ -462,6 +471,47 @@ final class Workspace {
         if failure == nil { rememberPrinter() }
     }
 
+    /// Reads a file with presets, so that a person can decide.
+    private func look(into url: URL) async {
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        let folder = Self.exportFolder.appending(path: UUID().uuidString), file = folder.appending(path: url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: file)
+            presetImport = PresetImport(file: file, presets: try await engine.presetsInFile(file))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            report(error)
+        }
+    }
+
+    func closePresetImport() {
+        guard let file = presetImport?.file else { return }
+        presetImport = nil
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    func importPresets(_ wanted: PresetImport, replacing: PresetNames) async {
+        await settings.finishChanges()
+        await changeSelection { [self] in
+            let done = try await engine.importPresets(wanted.file, replacing: replacing).filter(\.imported)
+            guard !done.isEmpty else { return }
+            tell(Notice(title: String(localized: "Presets Imported"), text: done.map(\.name).formatted(.list(type: .and))))
+        }
+    }
+
+    /// Writes one of a person's own presets to a file of the desktop app.
+    func exportPreset(_ kind: PresetKind, _ name: String, as fileName: String) async throws -> URL {
+        let folder = Self.projectFolder.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: fileName)
+        var names = PresetNames()
+        names[kind] = [name]
+        try await engine.exportPresets(names, to: file)
+        return file
+    }
+
     func installVendor(_ id: String) async {
         await changeSelection { [self] in try await engine.installVendor(id: id) }
     }
@@ -479,8 +529,10 @@ final class Workspace {
         }
     }
 
-    /// Opening several files is one step for undo.
-    func open(_ urls: [URL]) async {
+    /// Opening several files is one step for undo. Files with presets are shown first.
+    func open(_ all: [URL]) async {
+        for file in all.filter(PresetFile.isOne) { await look(into: file) }
+        let urls = all.filter { !PresetFile.isOne($0) }
         guard !urls.isEmpty else { return }
         openings += 1
         defer { openings -= 1 }

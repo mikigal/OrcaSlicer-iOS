@@ -129,6 +129,15 @@ nonisolated enum AccessibilityID {
         static func filament(_ value: Int) -> String { "paint.filament.\(value)" }
     }
 
+    enum ImportPresets {
+        static let open = "importPresets.open"
+        static let start = "importPresets.start"
+        static let cancel = "importPresets.cancel"
+        static let gcode = "importPresets.gcode"
+        static func preset(_ name: String) -> String { "importPresets.preset.\(name)" }
+        static func replace(_ name: String) -> String { "importPresets.replace.\(name)" }
+    }
+
     enum SavePreset {
         static let name = "savePreset.name"
         static let problem = "savePreset.problem"

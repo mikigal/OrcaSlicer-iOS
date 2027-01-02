@@ -25,6 +25,18 @@
 				<string>org.iso.step</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Presets</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER).presets</string>
+			</array>
+		</dict>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
@@ -37,6 +49,26 @@
 	<!-- iOS knows STL and OBJ. Nobody declares these two for everyone. -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<!-- Presets of the desktop app. It declares no type of its own. -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).presets</string>
+			<key>UTTypeDescription</key>
+			<string>Presets</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>orca_printer</string>
+					<string>orca_filament</string>
+					<string>orca_bundle</string>
+				</array>
+			</dict>
+		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>org.3mf.model</string>

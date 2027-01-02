@@ -1,0 +1,8 @@
+{
+  "version": "2.5.5.0",
+  "from": "User",
+  "inherits": "Bambu Lab X1 Carbon 0.4 nozzle",
+  "printer_settings_id": "Workshop X1C",
+  "name": "Workshop X1C",
+  "machine_end_gcode": "M104 S0\nM84"
+}

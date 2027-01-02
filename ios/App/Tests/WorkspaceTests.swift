@@ -476,6 +476,34 @@ struct WorkspaceTests {
         #expect(w.presets[.process]?.contains { $0.name == "Strong" } == false)
     }
 
+    @Test func presetsTravelInFiles() async throws {
+        let w = try await workspace()
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "6")
+        try await w.savePreset(.process, slot: 0, as: "Strong", replacing: false)
+        let file = try await w.exportPreset(.process, "Strong", as: "Strong.zip")
+        #expect(PresetFile.isOne(file))
+
+        let other = try await workspace()
+        await other.open([file, try model("cube-20mm.stl")])
+        #expect(other.models.count == 1 && other.failure == nil)
+        var found = try #require(other.presetImport)
+        #expect(found.presets.map(\.name) == ["Strong"] && found.presets[0].problem == nil && !found.presets[0].exists)
+        #expect(other.presets[.process]?.contains { $0.name == "Strong" } == false, "nothing happens before somebody agrees")
+        await other.importPresets(found, replacing: PresetNames())
+        other.closePresetImport()
+        #expect(other.failure == nil && other.notice?.text == "Strong" && other.presetImport == nil)
+        await other.select(.process, "Strong")
+        #expect(other.settings.presets[.process]?.values["wall_loops"] == .text("6"))
+
+        // Again, only when it may replace the one that is there.
+        await other.open([file])
+        found = try #require(other.presetImport)
+        #expect(found.presets[0].exists)
+        other.closePresetImport()
+        await other.open([try model("damaged.stl").deletingLastPathComponent().appending(path: "missing.zip")])
+        #expect(other.presetImport == nil && other.failure != nil)
+    }
+
     @Test func aDeletedPrinterIsNoLongerMine() async throws {
         let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle"
         await w.settings.change(.init(kind: .printer, key: "machine_end_gcode", index: 0), to: "M84")

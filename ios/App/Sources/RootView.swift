@@ -36,6 +36,9 @@ struct RootView: View {
         .sheet(isPresented: .constant(session.workspace?.isFirstRun == true)) {
             if let workspace = session.workspace { FirstRunScreen(workspace: workspace) }
         }
+        .sheet(item: Binding(get: { session.workspace?.presetImport }, set: { if $0 == nil { session.workspace?.closePresetImport() } })) { file in
+            if let workspace = session.workspace { ImportPresetsSheet(workspace: workspace, file: file) }
+        }
         // "Open with" in Files and other apps.
         .onOpenURL { url in
             navigation.tab = .plate

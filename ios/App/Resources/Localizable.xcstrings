@@ -391,12 +391,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld trójkąt"
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -407,6 +401,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld trójkątów"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trójkąt"
                 }
               },
               "other" : {
@@ -666,6 +666,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wszystkie ustawienia na tej stronie wymagają wyższego trybu. Możesz go zmienić w rogu ekranu."
+          }
+        }
+      }
+    },
+    "Also adds the presets of %@." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doda też profile producenta: %@."
           }
         }
       }
@@ -1464,6 +1474,36 @@
         }
       }
     },
+    "Import" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importuj"
+          }
+        }
+      }
+    },
+    "Import Presets" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importuj profile"
+          }
+        }
+      }
+    },
+    "Import Presets…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importuj profile…"
+          }
+        }
+      }
+    },
     "In LAN Only mode the printer leaves Bambu Lab's cloud. The Bambu Handy app and printing from outside your network stop working until you turn it off again." : {
       "localizations" : {
         "pl" : {
@@ -2213,6 +2253,16 @@
         }
       }
     },
+    "Other" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inne"
+          }
+        }
+      }
+    },
     "Other Printers" : {
       "localizations" : {
         "pl" : {
@@ -2359,6 +2409,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Profile"
+          }
+        }
+      }
+    },
+    "Presets Imported" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaimportowano profile"
           }
         }
       }
@@ -2574,6 +2634,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zastąp"
+          }
+        }
+      }
+    },
+    "Replace the one you have" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zastąp ten, który masz"
           }
         }
       }
@@ -3866,6 +3936,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie można uruchomić slicera"
+          }
+        }
+      }
+    },
+    "These presets have G-code of their own, which moves the printer: %@. Import them only if you trust who made them." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te profile mają własny G-code, który steruje drukarką: %@. Importuj je tylko, jeśli ufasz autorowi."
           }
         }
       }

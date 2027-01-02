@@ -17,6 +17,7 @@ struct SettingsScreen: View {
     private var detail: Destination? { isWide && !query.isEmpty ? .results : shown }
     @State private var resetting: SettingsSection?
     @State private var saving: SettingsSection?
+    @State private var isImporting = false
     @State private var query = ""
     /// Made once, when the engine is ready.
     @State private var search: SettingsSearch?
@@ -82,6 +83,12 @@ struct SettingsScreen: View {
             }
             // A new stack for each page: an editor above the old one closes and hands over its text.
             .id(detail)
+        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: PresetFile.types) { result in
+            switch result {
+            case .success(let file): Task { await workspace.open([file]) }
+            case .failure(let error): workspace.show(error)
+            }
         }
         .sheet(item: $saving) { section in
             SavePresetSheet(workspace: workspace, kind: section.preset, slot: section.preset == .filament ? model.filamentSlot : 0)
@@ -153,6 +160,11 @@ struct SettingsScreen: View {
                     }
                     .foregroundStyle(Color.subdued)
                 }
+            }
+            Section {
+                Button("Import Presets…") { isImporting = true }
+                    .tint(.actionText)
+                    .accessibilityIdentifier(AccessibilityID.ImportPresets.open)
             }
             Section {
                 NavigationLink("About", value: Destination.about).accessibilityIdentifier(AccessibilityID.About.open)

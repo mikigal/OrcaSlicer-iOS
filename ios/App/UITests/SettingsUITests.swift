@@ -107,6 +107,30 @@ final class SettingsUITests: AppUITestCase {
         XCTAssertTrue(own.waitForNonExistence(timeout: 5))
     }
 
+    /// A file of the desktop app, with the real core when it is linked.
+    func testImportingPresets() throws {
+        launch(screen: "plate", realEngine: true, "-open", "workshop-printer.json")
+        let start = element(AccessibilityID.ImportPresets.start)
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
+        // It moves the printer, and it can come from anybody.
+        assertVisible(AccessibilityID.ImportPresets.gcode)
+        capture("presets-import")
+        // The system draws the title, and the row grows with the text.
+        try auditAccessibility(unclipped: ["Import Presets", element(AccessibilityID.ImportPresets.gcode).label])
+        start.tap()
+        XCTAssertTrue(app.alerts.buttons["OK"].firstMatch.waitForExistence(timeout: 20))
+        app.alerts.buttons["OK"].firstMatch.tap()
+        openPresets()
+        element(AccessibilityID.Presets.printer).tap()
+        let own = element(AccessibilityID.Presets.preset("Workshop X1C"))
+        for _ in 0..<5 where !own.exists || !own.isHittable { app.swipeUp() }
+        XCTAssertTrue(own.exists)
+        capture("presets-imported")
+        own.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Share…"].firstMatch.waitForExistence(timeout: 5) || app.buttons["Share"].firstMatch.exists)
+        capture("presets-menu")
+    }
+
     /// The rules of the desktop app: without supports their settings are grey, and ironing is left out.
     func testSettingsWithoutEffect() throws {
         launch(screen: "settings", "-settings-page", "process.support", "-settings-mode", "simple")

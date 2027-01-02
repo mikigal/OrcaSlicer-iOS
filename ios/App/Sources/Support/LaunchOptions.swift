@@ -10,7 +10,8 @@ import SwiftUI
 ///     -settings-mode simple|advanced|expert|develop
 ///     -open NAME,NAME           sample models to put on the plate, for example cube-20mm.stl
 ///     -first-run yes|no         asks for the printer, or does not; without it only when none was chosen yet
-///     -remembers new|yes        keeps presets and plate in a place for tests; new starts with an empty one. Without it MockEngine
+///     -remembers new|yes        keeps presets and plate in a place for tests; new starts with an empty one
+///                               and deletes own presets. Without it MockEngine
 ///                               forgets everything, and the plate is forgotten with -open
 ///     -printers demo            adds a simulated printer
 ///     -printers real            real connections, also with MockEngine: for the pretended printer in ios/Printers/mock
@@ -62,6 +63,8 @@ struct LaunchOptions {
             if remembers == "new" {
                 Self.testPlates.clear()
                 UserDefaults.standard.removePersistentDomain(forName: Self.testSuite)
+                // The real engine keeps own presets in files.
+                try? FileManager.default.removeItem(at: .applicationSupportDirectory.appending(path: "Engine/user"))
             }
         }
         let printers = Self.value(of: "-printers", in: arguments)
