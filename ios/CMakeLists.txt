@@ -141,6 +141,17 @@ correct_engine_source(GCode.cpp
                 release_layers(print, layers_to_print[precomputed.index - 2].second, m_seam_placer);
 ")
 
+# A prime tower needs its walls and a little room between them. The engine divides by this room without asking whether there
+# is any. A tower with ribs gets its width from what it purges, and can be only three lines wide: on printers of FELIX for
+# food, with lines of 3.75 mm, the slice never ended. The same happened with a small "prime_tower_width" and a thick
+# nozzle. In WipeTower2.cpp the walls take three lines.
+correct_engine_source(GCode/WipeTower2.cpp
+    "    float width = m_wipe_tower_width - 3*m_perimeter_width;
+"
+    "    m_wipe_tower_width = std::max(m_wipe_tower_width, 4.f * m_perimeter_width);
+    float width = m_wipe_tower_width - 3*m_perimeter_width;
+")
+
 # See compat/reserve_moves.cpp. This is the last thing the engine prepares before it writes the first G-code.
 correct_engine_source(GCode/GCodeProcessor.cpp
     "void GCodeProcessor::configure_exclusion_volume_path_check(const PrintConfig &config)
