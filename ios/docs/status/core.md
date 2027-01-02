@@ -6,13 +6,15 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- Nothing
+- Contract version 13: settings and filament for each object and part, and keeping them, painting and places when a 3MF is read, if the app asks for it
+- Contract version 14: import and export of user presets
+- Contract version 15: splitting into objects and parts, cutting
+- `ios/Printers`: the client for Bambu Lab printers and the other print hosts, tested on mock servers only
 
 ## Next
 
-- What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
-- Not run yet with contract versions 10 to 12: the app's own unit tests (`SlicerAppTests`), the UI tests and `compare-app.sh`. Since 2027-01-02, 02:47, no app starts in the simulators of this Mac, not even Apple's. Passed on the same state: all 106 core tests, the 94 tests of the engine and the renderer, and `compare-simulator.sh` without its first step. The app builds.
-- Import and export of user presets
+- Painting supports and seams
+- Not run yet with contract versions 10 to 12: all UI tests on the three simulators. Passed: all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 
 ## Done
@@ -50,7 +52,7 @@ Developer: Mikołaj Gałązka
 
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
-- Slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, and cannot be canceled. The loop is in the engine, in `WipeTower2::finish_layer()`. The cause is not examined.
+- With the prime tower switched on, slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, cannot be canceled, and fills the memory. The cause is in the engine: a tower with ribs gets its width from what it purges, here 11.25 mm, which is three lines of this nozzle. `WipeTower2::set_toolchange()` takes three lines off and divides by the rest, which is 0. Upstream's `main` still does the same on 2027-01-02. Another wall type for the tower helps (`wipe_tower_wall_type`, tried with `cone`). The fix is a smallest width where `WipeTower2::generate()` sets it, which would be an edit of upstream's code, so Mikołaj decides.
 - The engine leaves out a person's preset whose file is damaged or whose parent is missing. Only the log says so, and the file stays. A preset of a vendor that is installed later hides a person's preset with the same name, as in the desktop app.
 - With their usual filament, some printers of DeltaMaker and FELIX have a bed temperature of 0 for the selected plate. The G-code is written without a warning, and only the file for a printer is refused. The desktop app refuses both.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
