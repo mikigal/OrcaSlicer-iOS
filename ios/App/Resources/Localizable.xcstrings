@@ -2590,6 +2590,16 @@
         }
       }
     },
+    "Save Changes First…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Najpierw zapisz zmiany…"
+          }
+        }
+      }
+    },
     "Save Preset" : {
       "localizations" : {
         "pl" : {

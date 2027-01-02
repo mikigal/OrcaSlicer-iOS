@@ -273,6 +273,32 @@ final class PlateUITests: AppUITestCase {
         capture("plate-again")
     }
 
+    /// Changed settings can be saved before another preset takes their place.
+    func testSavingBeforeAnotherPreset() {
+        launch(screen: "settings", "-settings-page", "process.strength", "-settings-mode", "simple")
+        let loops = element(AccessibilityID.Settings.control("wall_loops"))
+        XCTAssertTrue(loops.waitForExistence(timeout: 10))
+        loops.tap()
+        loops.typeText("6")
+        tapKeyboardDone()
+        assertValue(loops, "6")
+        tab("Plate").tap()
+        openPresets()
+        let process = element(AccessibilityID.Presets.process)
+        process.tap()
+        element(AccessibilityID.Presets.preset("0.16mm Optimal @BBL X1C")).tap()
+        XCTAssertTrue(element(AccessibilityID.Presets.saveFirst).waitForExistence(timeout: 5))
+        capture("presets-save-first")
+        element(AccessibilityID.Presets.saveFirst).tap()
+        XCTAssertTrue(element(AccessibilityID.SavePreset.save).waitForExistence(timeout: 5))
+        XCTAssertTrue(element(AccessibilityID.SavePreset.save).wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        element(AccessibilityID.SavePreset.save).tap()
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '0.16mm Optimal'"), object: process)
+        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 10), .completed, process.label)
+        process.tap()
+        XCTAssertTrue(element(AccessibilityID.Presets.preset("0.20mm Standard @BBL X1C - Copy")).waitForExistence(timeout: 5))
+    }
+
     func testMyPrintersKeepTheirPresets() {
         openPlate("cube-20mm.stl")
         openPresets()

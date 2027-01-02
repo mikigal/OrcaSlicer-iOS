@@ -98,6 +98,8 @@ private struct PresetLink<Name: View>: View {
     let isInColumn: Bool
     @ViewBuilder let name: Name
     @State private var isOpen = false
+    /// Where to go after the changes are saved.
+    @State private var savingBefore: String?
 
     var body: some View {
         if isInColumn {
@@ -110,11 +112,25 @@ private struct PresetLink<Name: View>: View {
                 .contentShape(.rect)
             }
             .popover(isPresented: $isOpen, arrowEdge: .trailing) {
-                NavigationStack { PresetPicker(workspace: workspace, kind: kind, slot: slot).failureAlert(workspace) }
+                NavigationStack {
+                    PresetPicker(workspace: workspace, kind: kind, slot: slot) { preset in
+                        // The popover closes together with the question in it, so the form opens from here, after that.
+                        isOpen = false
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(600))
+                            savingBefore = preset
+                        }
+                    }
+                    .failureAlert(workspace)
+                }
                     .frame(idealWidth: 400, idealHeight: 560)
                     // The models below would make the text hard to read.
                     .presentationBackground(Color(.systemGroupedBackground))
                     .blocksMenuBar()
+            }
+            .sheet(isPresented: Binding(get: { savingBefore != nil }, set: { if !$0 { savingBefore = nil } })) {
+                let next = savingBefore
+                SavePresetSheet(workspace: workspace, kind: kind, slot: slot) { if let next { Task { await workspace.select(kind, slot: slot, next) } } }
             }
         } else {
             NavigationLink { PresetPicker(workspace: workspace, kind: kind, slot: slot) } label: { name }
@@ -127,9 +143,13 @@ private struct PresetPicker: View {
     let workspace: Workspace
     let kind: PresetKind
     let slot: Int
+    /// Opens the form elsewhere. nil opens it on the next screen.
+    var saveFirst: ((String) -> Void)?
     @State private var search = ""
     @State private var confirming: String?
     @State private var deleting: Preset?
+    /// Where to go after the changes are saved.
+    @State private var savingBefore: String?
     @Environment(\.dismiss) private var dismiss
 
     private var current: String? {
@@ -168,7 +188,13 @@ private struct PresetPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Your changed settings of the current presets will be lost.", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { preset in
+            Button("Save Changes First…") { if let saveFirst { saveFirst(preset) } else { savingBefore = preset } }
+                .accessibilityIdentifier(AccessibilityID.Presets.saveFirst)
             Button("Change Preset", role: .destructive) { select(preset) }
+        }
+        .navigationDestination(isPresented: Binding(get: { savingBefore != nil }, set: { if !$0 { savingBefore = nil } })) {
+            let next = savingBefore
+            SavePresetForm(workspace: workspace, kind: kind, slot: slot) { if let next { select(next) } }
         }
     }
 
