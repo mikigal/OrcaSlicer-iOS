@@ -109,9 +109,10 @@ typedef struct ph_progress {
 // {"name": "cube.gcode", "started": true}
 // "name" is what the printer calls the file.
 //
-// After PH_CANCELED and PH_INTERRUPTED no print has started and the file is incomplete. OctoPrint, AstroBox, Moonraker,
-// PrusaLink and Duet drop it. MKS, ESP3D and FlashAir write to their card while they receive, so a part of the file can stay
-// there. What the others do is not documented. Canceling in the moment after the last byte can come too late.
+// After PH_CANCELED and PH_INTERRUPTED no print has started and the file is incomplete. OctoPrint, Moonraker, Prusa's own
+// firmware and Duet receive it under another name, so it never appears among their files. MKS, ESP3D and FlashAir write to
+// their card directly, and a part of the file can stay there. What the others do is not documented. Canceling in the moment
+// after the last byte can come too late.
 ph_status ph_send(ph_connection *connection, const ph_file *file, const ph_progress *progress, ph_canceler *canceler, char **json,
                   ph_error *error);
 

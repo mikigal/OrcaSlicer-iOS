@@ -169,6 +169,7 @@ struct Answer
     NSUInteger              number;
     std::string             certificate; // confirmed by a person
     std::string             rejected_certificate;
+    bool                    only_confirmed; // the system does not trust it, but a person does
     uint64_t                sent;
     uint64_t                expected;
     size_t                  limit;
@@ -224,8 +225,11 @@ static std::string fingerprint_of(SecTrustRef trust)
         std::lock_guard<std::mutex> lock(mutex);
         confirmed = certificate;
     }
-    const bool accepted = trust != nullptr && (SecTrustEvaluateWithError(trust, nullptr) || (!fingerprint.empty() && fingerprint == confirmed));
+    const bool trusted  = trust != nullptr && SecTrustEvaluateWithError(trust, nullptr);
+    const bool accepted = trusted || (trust != nullptr && !fingerprint.empty() && fingerprint == confirmed);
     if (accepted) {
+        std::lock_guard<std::mutex> lock(mutex);
+        only_confirmed = !trusted;
         answer(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:trust]);
         return;
     }
@@ -438,7 +442,9 @@ static std::string target_of(NSURL *url)
     return path;
 }
 
-static void describe_error(NSError *error, const std::string &host, bool sending, Answer &answer)
+// App Transport Security: iOS itself only allows plain HTTP and confirmed certificates for IP addresses, names without a point and
+// names that end with ".local".
+static void describe_error(NSError *error, const std::string &host, bool sending, bool only_confirmed, Answer &answer)
 {
     const NSInteger code = [error.domain isEqualToString:NSURLErrorDomain] ? error.code : 0;
     switch (code) {
@@ -454,15 +460,17 @@ static void describe_error(NSError *error, const std::string &host, bool sending
         break;
     case NSURLErrorAppTransportSecurityRequiresSecureConnection:
         answer.problem = Problem::NotAllowed;
-        answer.text    = "iOS does not allow an unencrypted connection to " + host + ". Use the IP address of the printer, or https://.";
+        answer.text    = "iOS does not allow an unencrypted connection to " + host + ". Use the IP address of the printer.";
         break;
     case NSURLErrorSecureConnectionFailed:
     case NSURLErrorServerCertificateHasBadDate:
     case NSURLErrorServerCertificateUntrusted:
     case NSURLErrorServerCertificateHasUnknownRoot:
     case NSURLErrorServerCertificateNotYetValid:
-        answer.problem = Problem::Unreachable;
-        answer.text    = "No safe connection to " + host + " is possible. If the printer has none, use the address without https://.";
+        answer.problem = only_confirmed ? Problem::NotAllowed : Problem::Unreachable;
+        answer.text    = only_confirmed ?
+                             "iOS does not accept the certificate of " + host + " for this name. Use the IP address of the printer." :
+                             "No safe connection to " + host + " is possible. If the printer has none, use the address without https://.";
         break;
     case NSURLErrorNotConnectedToInternet: {
         // So iOS answers when a person has not allowed the app to find devices in the home network.
@@ -559,6 +567,7 @@ Answer Http::priv::request(Operation &operation, NSURL *target, const std::strin
         transfer->number      = task.taskIdentifier;
         transfer->certificate = operation.certificate;
         transfer->rejected_certificate.clear();
+        transfer->only_confirmed = false;
         transfer->sent     = 0;
         transfer->expected = 0;
         transfer->limit    = limit > 0 ? limit : DEFAULT_SIZE_LIMIT;
@@ -696,7 +705,7 @@ Answer Http::priv::request(Operation &operation, NSURL *target, const std::strin
     // success that broke off does not.
     const NSInteger status = transfer->response.statusCode;
     if (transfer->error != nil && (transfer->response == nil || status < 400)) {
-        describe_error(transfer->error, host, sent > 0 || body.has_file(), answer);
+        describe_error(transfer->error, host, sent > 0 || body.has_file(), transfer->only_confirmed, answer);
         return answer;
     }
     if (transfer->response == nil) {
