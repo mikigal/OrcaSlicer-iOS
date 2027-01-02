@@ -37,6 +37,14 @@ pack() {
         -Wl,-force_load,"$core/Core/libslicer_core.a" "${archives[@]}" -o "$out/SlicerCore.o"
     xcrun --sdk "$1" libtool -static -o "$out/libSlicerCore.a" "$out/SlicerCore.o"
     rm "$out/SlicerCore.o"
+
+    # Private system calls, for which App Store review can reject the app. ios/deps/boost_user.hpp keeps them out of Boost.
+    local undefined
+    undefined="$(nm -u "$out/libSlicerCore.a")"
+    if grep ulock <<< "$undefined"; then
+        echo "$1: the core uses private system calls; run build-deps.sh again" >&2
+        return 1
+    fi
 }
 
 pids=()
