@@ -150,6 +150,8 @@ private struct PresetPicker: View {
     @State private var deleting: Preset?
     /// Where to go after the changes are saved.
     @State private var savingBefore: String?
+    /// With the selected one.
+    @State private var comparing: String?
     @Environment(\.dismiss) private var dismiss
 
     private var current: String? {
@@ -196,6 +198,9 @@ private struct PresetPicker: View {
             let next = savingBefore
             SavePresetForm(workspace: workspace, kind: kind, slot: slot) { if let next { select(next) } }
         }
+        .navigationDestination(isPresented: Binding(get: { comparing != nil }, set: { if !$0 { comparing = nil } })) {
+            if let comparing, let current { ComparePresets(workspace: workspace, kind: kind, first: current, second: comparing) }
+        }
     }
 
     /// The system's color for headers is too pale in a popover.
@@ -210,12 +215,17 @@ private struct PresetPicker: View {
                 .accessibilityIdentifier(AccessibilityID.Presets.preset(preset.name))
                 .swipeActions { if !preset.system { deleteButton(preset) } }
                 .contextMenu {
+                    compareButton(preset.name)
                     if !preset.system {
                         shareButton(preset)
                         deleteButton(preset)
                     }
                 }
         }
+    }
+
+    @ViewBuilder private func compareButton(_ name: String) -> some View {
+        if let current, name != current { Button("Compare with the Selected One", systemImage: "arrow.left.arrow.right") { comparing = name } }
     }
 
     private func shareButton(_ preset: Preset) -> some View {
@@ -240,7 +250,10 @@ private struct PresetPicker: View {
                 .accessibilityAddTraits(printer.id == current ? .isSelected : [])
                 .accessibilityIdentifier(AccessibilityID.Presets.myPrinter(printer.id))
                 .deleteDisabled(printer.id == current)
-                .contextMenu { if let own = workspace.presets[.printer]?.first(where: { $0.name == printer.id && !$0.system }) { shareButton(own); deleteButton(own) } }
+                .contextMenu {
+                    compareButton(printer.id)
+                    if let own = workspace.presets[.printer]?.first(where: { $0.name == printer.id && !$0.system }) { shareButton(own); deleteButton(own) }
+                }
         }
         .onDelete { for name in $0.map({ printers[$0].id }) { workspace.forgetPrinter(name) } }
     }

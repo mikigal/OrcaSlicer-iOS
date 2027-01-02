@@ -238,6 +238,127 @@ struct WorkspaceTests {
         #expect(w.models[0].object.filament == 1 && w.models[0].object.painted == [.filaments])
     }
 
+    /// Right after a launch no earlier step holds the plate.
+    @Test func aRemovedPlateComesBackWithItsFiles() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        var w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        await w.addBed()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        w.savePlate()
+        w = try await launch(store)
+        #expect(w.shown == 1 && !w.canUndo)
+        await w.removeBed(w.beds[1].id)
+        await w.undo()
+        #expect(w.failure == nil && w.beds.count == 2 && w.shown == 1 && w.models.map(\.object.name) == ["plate-40x30x4mm.obj"])
+        w.savePlate()
+        w = try await launch(store)
+        #expect(w.notice == nil && w.failure == nil && w.models.count == 1 && w.modelCount(w.beds[0]) == 1)
+    }
+
+    /// Redo of a step on a plate that is not the one on the screen.
+    @Test func redoShowsThePlateItChangesAndKeepsItsFiles() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        await w.addBed()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        let (one, two) = (w.beds[0].id, w.beds[1].id)
+        await w.show(one)
+        try await paint(w, .seam, at: fromAbove)
+        await w.show(two)
+        await w.undo()
+        #expect(w.beds[w.shown].id == one && w.models[0].object.painted.isEmpty)
+        await w.show(two)
+        await w.redo()
+        #expect(w.beds[w.shown].id == one && w.models[0].object.painted == [.seam] && w.failure == nil)
+        await w.undo()
+        #expect(w.beds[w.shown].id == one && w.models[0].object.painted.isEmpty)
+        await w.redo()
+        await w.show(two)
+        await w.show(one)
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.notice == nil && next.failure == nil && next.models[0].object.painted == [.seam])
+    }
+
+    @Test func allPlatesOfAProjectComeBesideWhatIsThere() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl"), try model("mock-parts.3mf")])
+        await w.openAll(try #require(w.offeredPlates.first))
+        #expect(w.failure == nil && w.beds.count == 3 && w.shown == 1 && w.models.count == 2 && w.modelCount(w.beds[0]) == 1 && w.modelCount(w.beds[2]) == 1)
+        await w.undo()
+        #expect(w.beds.count == 1 && w.models.count == 1)
+        await w.redo()
+        #expect(w.beds.count == 3 && w.shown == 1 && w.failure == nil)
+    }
+
+    /// What a smaller printer took away from a plate that is not shown comes back before it is written anywhere.
+    @Test(arguments: [false, true]) func hiddenPlatesAreCompleteInFiles(removes: Bool) async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle", mini = "Bambu Lab A1 mini 0.4 nozzle"
+        await w.select(.printer, mini)
+        await w.select(.printer, x1c)
+        for _ in 0..<2 { await w.addFilament() }
+        await w.open([try model("cube-20mm.stl")])
+        try await giveFilament(2, w)
+        try await paint(w, .filaments, at: fromAbove)
+        await w.addBed()
+        await w.select(.printer, mini)
+        await w.select(.printer, x1c)
+        while w.notice != nil { w.closeNotice() }
+        if removes {
+            await w.removeFilament(slot: 0)
+            await w.show(w.beds[0].id)
+            #expect(w.models[0].object.filament == 1 && w.models[0].object.painted == [.filaments] && w.failure == nil)
+            return
+        }
+        let saved = try await w.exportProject()
+        #expect(w.shown == 1)
+        let next = try await workspace()
+        await next.open([saved])
+        await next.openAll(try #require(next.offeredPlates.first))
+        await next.useSettings(of: try #require(next.offeredSettings.first))
+        #expect(next.models[0].object.filament == 2 && next.models[0].object.painted == [.filaments])
+    }
+
+    @Test func aSliceBelongsToItsPlate() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        await w.addBed()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        await w.show(w.beds[0].id)
+        w.slice()
+        await w.undo()
+        await w.openAll(.init(file: URL(filePath: "/"), plates: []))
+        #expect(w.shown == 0, "plates do not change while one is sliced")
+        await w.finishSlicing()
+        #expect(w.output != nil && !w.isOutdated)
+        // Only the slice after the new name has it.
+        await w.show(w.beds[1].id)
+        await w.renameBed(w.beds[1].id, to: "Lid")
+        w.slice()
+        await w.finishSlicing()
+        #expect(!w.isOutdated)
+        await w.undo()
+        #expect(w.isOutdated)
+        // A preset that is saved can be another one for hidden plates too.
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        await w.show(w.beds[0].id)
+        w.slice()
+        await w.finishSlicing()
+        await w.show(w.beds[1].id)
+        try await w.savePreset(.process, slot: 0, as: "Mine", replacing: false)
+        await w.show(w.beds[0].id)
+        #expect(w.isOutdated)
+        w.dropHiddenSlices()
+        await w.show(w.beds[1].id)
+        w.dropHiddenSlices()
+        await w.show(w.beds[0].id)
+        #expect(w.output == nil)
+    }
+
     @Test func aProjectWithPlatesIsOpenedAndSaved() async throws {
         let w = try await workspace()
         await w.open([try model("mock-parts.3mf")])

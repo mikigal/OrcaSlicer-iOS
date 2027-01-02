@@ -259,3 +259,26 @@ private extension UIView {
         return nil
     }
 }
+
+@MainActor
+struct ComparePresetsTests {
+    @Test func presetsAreComparedByTheirPages() async throws {
+        let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: nil, firstRun: false)
+        let names = (w.presets[.process] ?? []).filter(\.compatible).map(\.name)
+        let a = try await w.storedSettings(.process, names[0]), b = try await w.storedSettings(.process, names[1]), definitions = w.settings.definitions
+        #expect(ComparePresets.pages(a, a, .process, definitions).isEmpty)
+        let pages = ComparePresets.pages(a, b, .process, definitions), all = pages.flatMap(\.differences)
+        #expect(!all.isEmpty && Set(all.map(\.id)).count == all.count)
+        for difference in all { #expect(difference.values[0] != difference.values[1], "\(difference.id)") }
+        let expected = a.values.keys.filter { a.values[$0]?.texts != b.values[$0]?.texts && definitions[$0] != nil }
+        #expect(Set(all.map(\.id)).isSuperset(of: expected))
+    }
+
+    @Test func aValueForEveryNozzleIsSaidOnce() async throws {
+        let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: nil, firstRun: false)
+        let speed = try #require(w.settings.definitions["outer_wall_speed"]), code = try #require(w.settings.definitions["machine_end_gcode"])
+        #expect(ComparePresets.text(["200", "200"], speed) == speed.display("200"))
+        #expect(ComparePresets.text(["200", "350"], speed) == speed.display("200") + ", " + speed.display("350"))
+        #expect(ComparePresets.text([""], code) == "Empty")
+    }
+}

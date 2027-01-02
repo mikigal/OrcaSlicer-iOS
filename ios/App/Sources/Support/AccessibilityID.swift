@@ -101,6 +101,11 @@ nonisolated enum AccessibilityID {
         static let process = "presets.process"
         static let addFilament = "presets.addFilament"
         static let vendors = "presets.vendors"
+        static let comparison = "presets.comparison"
+        static let compareFirst = "presets.compare.first"
+        static let compareSecond = "presets.compare.second"
+        static let same = "presets.compare.same"
+        static func difference(_ key: String) -> String { "presets.compare.\(key)" }
         static let done = "presets.done"
         static func filament(_ slot: Int) -> String { "presets.filament.\(slot)" }
         static func preset(_ name: String) -> String { "presets.preset.\(name)" }

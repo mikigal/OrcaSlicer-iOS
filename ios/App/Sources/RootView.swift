@@ -39,6 +39,7 @@ struct RootView: View {
         .sheet(item: Binding(get: { session.workspace?.presetImport }, set: { if $0 == nil { session.workspace?.closePresetImport() } })) { file in
             if let workspace = session.workspace { ImportPresetsSheet(workspace: workspace, file: file) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in session.workspace?.dropHiddenSlices() }
         // "Open with" in Files and other apps.
         .onOpenURL { url in
             navigation.tab = .plate

@@ -124,6 +124,9 @@
         }
       }
     },
+    "%@ (%lld)" : {
+      "shouldTranslate" : false
+    },
     "%@ 90°" : {
       "shouldTranslate" : false
     },
@@ -1166,6 +1169,26 @@
         }
       }
     },
+    "Compare Presets" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porównanie presetów"
+          }
+        }
+      }
+    },
+    "Compare with the Selected One" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porównaj z wybranym"
+          }
+        }
+      }
+    },
     "Cone" : {
       "localizations" : {
         "pl" : {
@@ -1508,6 +1531,24 @@
         }
       }
     },
+    "Empty (setting)" : {
+      "comment" : "A setting without a value",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Empty"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puste"
+          }
+        }
+      }
+    },
     "Erase" : {
       "localizations" : {
         "pl" : {
@@ -1678,6 +1719,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zakończono"
+          }
+        }
+      }
+    },
+    "First" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pierwszy"
           }
         }
       }
@@ -3367,12 +3418,6 @@
         "pl" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Usunąć tę płytę razem z %lld modelem? Cofnięcie ją przywraca."
-                }
-              },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -3383,6 +3428,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Usunąć tę płytę razem z %lld modelami? Cofnięcie ją przywraca."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usunąć tę płytę razem z %lld modelem? Cofnięcie ją przywraca."
                 }
               },
               "other" : {
@@ -4010,6 +4061,16 @@
         }
       }
     },
+    "Second" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drugi"
+          }
+        }
+      }
+    },
     "Selected model: %@" : {
       "localizations" : {
         "pl" : {
@@ -4106,6 +4167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ustawienia z projektu"
+          }
+        }
+      }
+    },
+    "Settings you changed but did not save are not compared." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porównanie pomija zmienione, ale niezapisane ustawienia."
           }
         }
       }
@@ -4938,6 +5009,16 @@
         }
       }
     },
+    "These presets have the same settings." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te presety mają takie same ustawienia."
+          }
+        }
+      }
+    },
     "Third-Party Licenses" : {
       "localizations" : {
         "pl" : {
@@ -5277,9 +5358,6 @@
           }
         }
       }
-    },
-    "%@ (%lld)" : {
-      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

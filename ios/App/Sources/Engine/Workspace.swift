@@ -141,6 +141,8 @@ final class Workspace {
         fileprivate var output: Output?
         /// The output is from this content, and from the settings of this revision.
         fileprivate var fits: Int?
+        /// Grows each time a plate is put away.
+        fileprivate var left = 0
     }
 
     /// All plates at one moment, for undo. Equal when they look the same.
@@ -154,7 +156,9 @@ final class Workspace {
 
         var beds: [Bed]
         /// The one that was changed after this moment. Undo shows it.
-        let shown: Int
+        var shown: Int
+        /// The one that is shown when this step is done. Another one when a model or the plate itself goes.
+        var after: Int?
 
         var items: [Item] { beds.flatMap(\.content.items) }
         static func == (a: State, b: State) -> Bool { a.beds == b.beds }
@@ -280,6 +284,7 @@ final class Workspace {
     private(set) var shown = 0
     private var project: ProjectID { beds[shown].project }
     private var nextBed = 1
+    private var leaves = 0
     /// Every plate of the engine, also those that only undo needs.
     private var projects: Set<ProjectID>
     /// Grows with the changes that matter for all plates: presets and settings.
@@ -299,7 +304,9 @@ final class Workspace {
     private var nextKey = 0
     private var removals = 0
     private var arrived: [URL] = []
-    /// Where a session began that is over, until its step is recorded.
+    /// Files that are being opened.
+    private var openFiles: Set<URL> = []
+    /// Where a session or a change of the plates began, until its step is recorded. It may be the only one that needs a file.
     private var ending: State?
     private var nextVersion = 1
     /// Models that lack something of their file, because this printer has fewer filaments. It comes back with them.
@@ -554,6 +561,7 @@ final class Workspace {
         await changeSelection { [self] in
             // Our files of other plates have the numbers from before too, and they are written again as the plates are then.
             let others = beds.indices.filter { i in i != shown && beds[i].content.items.contains { !$0.source.content.isEmpty } }
+            try await completeHidden()
             for i in others { try await bring(i) }
             try await engine.removeFilament(slot: slot)
             slotIsGone()
@@ -602,6 +610,7 @@ final class Workspace {
             if kind == .printer { rememberPrinter() }
             do { try await engine.savePreset(kind, slot: slot, as: name, replacing: replacing) } catch { return failed = error }
             revision += 1
+            presetRevision += 1
             try await reload()
         }
         if let failed { throw failed }
@@ -654,6 +663,9 @@ final class Workspace {
             tell(Notice(title: String(localized: "Presets Imported"), text: done.map(\.name).formatted(.list(type: .and))))
         }
     }
+
+    /// The settings of a preset as it is stored, to compare it with another one.
+    func storedSettings(_ kind: PresetKind, _ name: String) async throws -> PresetSettings { try await engine.presetSettings(kind, name: name) }
 
     /// Writes one of a person's own presets to a file of the desktop app.
     func exportPreset(_ kind: PresetKind, _ name: String, as fileName: String) async throws -> URL {
@@ -708,7 +720,7 @@ final class Workspace {
             for url in urls {
                 do { try await add(url) } catch { report(error) }
             }
-            if now != before { history.record(before) }
+            if now != before { record(before) }
         }
     }
 
@@ -768,18 +780,24 @@ final class Workspace {
         await perform { [self] in
             let before = now
             try await add(project.file, plate: plate)
-            history.record(before)
+            record(before)
         }
     }
 
     /// Opens every plate of a project as one of ours. The first goes on the shown one when that is empty.
     func openAll(_ project: PlateChoice) async {
         guard offeredPlates.contains(where: { $0.id == project.id }) else { return }
+        await job?.value
         offeredPlates.removeAll { $0.id == project.id }
         openings += 1
         defer { openings -= 1 }
+        // No model names it yet.
+        openFiles.insert(project.file)
+        defer { openFiles.remove(project.file) }
         await perform { [self] in
             let before = now
+            ending = before
+            defer { ending = nil }
             try await orGoBack(to: before) {
                 var added: [Int] = [], first: Int?
                 for plate in project.plates {
@@ -798,7 +816,7 @@ final class Workspace {
                     self.leave()
                     try await self.enter(first)
                 }
-                self.history.record(before)
+                self.record(before)
                 // The places of a plate fit when nothing else is on it, and nothing is.
                 await self.offerSettings(of: project.file, added, hasPlaces: true)
             }
@@ -930,7 +948,7 @@ final class Workspace {
             let before = now
             try await engine.removeObject(id, from: project)
             revision += 1
-            history.record(before)
+            record(before)
             try await reloadModels()
         }
     }
@@ -948,7 +966,7 @@ final class Workspace {
                 guard let copy = keys.first(where: { $0.value == key })?.key else { return }
                 try await engine.placeObject(copy, at: model.object.placement, in: project)
                 let outside = try await engine.arrange([copy], in: project)
-                history.record(before)
+                record(before)
                 try await reloadModels()
                 selected = copy
                 tellOutside(outside)
@@ -1090,7 +1108,7 @@ final class Workspace {
             }
             for bed in names.indices {
                 if bed > 0 {
-                    try await reloadModels()
+                    do { try await reloadModels() } catch { report(error) }
                     leave()
                     (shown, models, latest) = (bed, [], nil)
                 }
@@ -1108,10 +1126,13 @@ final class Workspace {
                     for key in round { left[key] = nil }
                     do { try await load(plateStore.url(of: first.value), sources.filter { round.contains($0.key) }) } catch { for key in round { placements[key] = nil } }
                 }
-                for object in try await engine.objects(in: project) {
-                    guard let key = keys[object.id], let placement = placements.removeValue(forKey: key) else { continue }
-                    try await engine.placeObject(object.id, at: placement, in: project)
-                }
+                // An error here must not take the other plates along.
+                do {
+                    for object in try await engine.objects(in: project) {
+                        guard let key = keys[object.id], let placement = placements.removeValue(forKey: key) else { continue }
+                        try await engine.placeObject(object.id, at: placement, in: project)
+                    }
+                } catch { report(error) }
             }
             lost += saved.models.filter { model in !keys.values.contains { sources[$0]?.index == model.index && sources[$0]?.plate == model.plate && sources[$0]?.file == plateStore.url(of: model) } }
                 .map { ($0.file as NSString).lastPathComponent }
@@ -1293,7 +1314,7 @@ final class Workspace {
         }
         let outside = moving.isEmpty ? [] : try await engine.arrange(moving, in: project)
         try await keep(new)
-        history.record(before)
+        record(before)
         try await reloadModels()
         selected = new.count == 1 ? new[0] : nil
         tellOutside(outside)
@@ -1457,7 +1478,7 @@ final class Workspace {
         var problem: String?
         await perform { [self] in
             do {
-                guard objectSettings === session else {
+                guard objectSettings === session || ending != nil else {
                     // What was typed last can come when the settings have just closed. Then it is a step of its own.
                     let before = now
                     return try await orGoBack(to: before) {
@@ -1531,7 +1552,7 @@ final class Workspace {
             revision += 1
             try await orGoBack(to: before) {
                 try await self.keep(id)
-                self.history.record(before)
+                self.record(before)
                 try await self.reloadModels()
             }
             tell(Notice(title: String(localized: "Simplified"), text: String(localized: "“\(old.object.name)” has \(triangles) triangles now, before \(old.object.triangles).")))
@@ -1619,10 +1640,12 @@ final class Workspace {
         ending = session.before
         defer { ending = nil }
         for settings in [session.settings] + session.parts.values { await settings.finishChanges() }
+        // A new name can still be on its way.
+        await finishChanges()
         if session.hasChanged {
             await perform { [self] in
                 guard models.contains(where: { $0.id == session.id }) else { return }
-                history.record(session.before)
+                record(session.before)
                 do { try await keep(session.id) } catch {
                     try? await reloadModels()
                     throw error
@@ -1665,7 +1688,7 @@ final class Workspace {
                 do {
                     if try await engine.applyPainting(session.id) || wasSaved {
                         revision += 1
-                        history.record(before)
+                        record(before)
                         try await keep(session.model.id)
                         try await reloadModels()
                     }
@@ -1719,6 +1742,9 @@ final class Workspace {
         }
     }
 
+    /// iOS needs memory. They can be made again.
+    func dropHiddenSlices() { for i in beds.indices { beds[i].output = nil } }
+
     func addBed() async {
         guard canChangeBeds else { return }
         await perform { [self] in
@@ -1726,7 +1752,7 @@ final class Workspace {
             try await appendBed()
             leave()
             try await enter(beds.count - 1)
-            history.record(before)
+            record(before)
         }
     }
 
@@ -1735,11 +1761,13 @@ final class Workspace {
         guard canChangeBeds, beds.count > 1, let i = beds.firstIndex(where: { $0.id == id }) else { return }
         await perform { [self] in
             let before = now
+            ending = before
+            defer { ending = nil }
             leave()
             let next = i == shown ? (i == beds.count - 1 ? i - 1 : i) : shown - (i < shown ? 1 : 0)
             beds.remove(at: i)
             try await enter(next)
-            history.record(before)
+            record(before)
         }
     }
 
@@ -1753,7 +1781,7 @@ final class Workspace {
             // The name is in the snapshots too.
             if i == shown { latest = try await engine.snapshot(of: project) } else { beds[i].content.snapshot = try await engine.snapshot(of: beds[i].project) }
             revision += 1
-            history.record(before)
+            record(before)
         }
     }
 
@@ -1762,6 +1790,8 @@ final class Workspace {
         guard canChangeBeds, let model = models.first(where: { $0.id == id }), target != beds[shown].id else { return }
         await perform { [self] in
             let before = now, from = shown
+            ending = before
+            defer { ending = nil }
             do {
                 if target == nil { try await appendBed() }
                 guard let to = target.map({ id in beds.firstIndex { $0.id == id } }) ?? beds.count - 1 else { return }
@@ -1778,7 +1808,7 @@ final class Workspace {
                 if stripped.contains(model.key) { stripped.insert(nextKey) }
                 nextKey += 1
                 let outside = try await engine.arrange([moved], in: project)
-                history.record(before)
+                record(before)
                 revision += 1
                 try await reloadModels()
                 selected = moved
@@ -1806,10 +1836,16 @@ final class Workspace {
     private func leave() {
         beds[shown].content = content
         beds[shown].models = models
-        // Previews of large prints need too much memory to keep several.
-        let isSmall = (output?.preview.moves.count ?? 0) < 2_000_000
-        beds[shown].fits = output != nil && !isOutdated && isSmall ? presetRevision : nil
-        beds[shown].output = beds[shown].fits == nil ? nil : output
+        beds[shown].fits = output != nil && !isOutdated ? presetRevision : nil
+        beds[shown].output = output
+        leaves += 1
+        beds[shown].left = leaves
+        // Previews of large prints need too much memory to keep many. The ones a person has seen last stay.
+        var moves = 0
+        for i in beds.indices.sorted(by: { beds[$0].left > beds[$1].left }) {
+            moves += beds[i].output?.preview.moves.count ?? 0
+            if moves > 2_000_000 { beds[i].output = nil }
+        }
     }
 
     /// Shows a plate as it was put away, and lets it follow what has happened to the printer since then.
@@ -1820,6 +1856,8 @@ final class Workspace {
         beds[i].output = nil
         selected = nil
         stopMeasuring()
+        // It is about the other plate.
+        if case .failed = slicing { slicing = .idle }
         do {
             try await bring(i)
             // A model that was loaded again since then had another ID.
@@ -1842,6 +1880,24 @@ final class Workspace {
             try? await reloadModels()
             throw error
         }
+    }
+
+    /// Gives the models on plates that are not shown back what a printer with fewer filaments has taken away, as far as it is
+    /// possible now.
+    private func completeHidden() async throws {
+        let last = shown, chosen = selected, count = try await engine.selection().filaments.count
+        let lacking = beds.indices.filter { i in
+            let content = beds[i].content
+            return i != last && (content.removals != removals || content.filaments != count) && content.items.contains { !$0.source.content.isEmpty }
+        }
+        guard !lacking.isEmpty else { return }
+        for i in lacking {
+            leave()
+            try await enter(i)
+        }
+        leave()
+        try await enter(last)
+        selected = chosen
     }
 
     /// Makes the engine's plate what we know about it.
@@ -1889,19 +1945,31 @@ final class Workspace {
     }
 
     /// A painting or the settings of a model are one step, and that is not finished.
-    private var canStep: Bool { restorings == 0 && !isOpening && !hasTool && objectSettings == nil }
+    private var canStep: Bool { restorings == 0 && !isOpening && !hasTool && objectSettings == nil && !isSlicing }
     var canUndo: Bool { history.canUndo && canStep }
     var canRedo: Bool { history.canRedo && canStep }
 
-    func undo() async { await restore { $0.undo(from: $1) } }
-    func redo() async { await restore { $0.redo(from: $1) } }
+    func undo() async { await restore(\.undoStates) { $0.undo(from: $1) } }
+    func redo() async { await restore(\.redoStates) { $0.redo(from: $1) } }
 
-    private func restore(_ step: @escaping (inout PlateHistory<State>, State) -> State?) async {
-        guard !hasTool, objectSettings == nil else { return }
+    /// Call it after the change, with the state from before.
+    private func record(_ before: State) {
+        var before = before
+        before.after = beds[shown].id
+        history.record(before)
+    }
+
+    private func restore(_ states: KeyPath<PlateHistory<State>, [State]>, _ step: @escaping (inout PlateHistory<State>, State) -> State?) async {
+        guard canStep else { return }
         restorings += 1
         defer { restorings -= 1 }
         await perform { [self] in
-            guard let target = step(&history, now) else { return }
+            guard let last = history[keyPath: states].last else { return }
+            // The way back shows the plate that this changes, and not the one a person happens to look at.
+            var current = now
+            if let after = last.after, current.beds.contains(where: { $0.id == after }) { current.shown = after }
+            current.after = last.shown
+            guard let target = step(&history, current) else { return }
             try await go(to: target)
         }
     }
@@ -1913,8 +1981,9 @@ final class Workspace {
             var bed = known[old.id] ?? Bed(id: old.id, project: old.project)
             bed.name = old.name
             // The engine gets it when the plate is shown.
-            if bed.content != old.content { bed.fits = nil }
+            if bed.content != old.content || known[old.id]?.name != old.name { bed.fits = nil }
             bed.content = old.content
+            for item in old.content.items { sources[item.key] = item.source }
             return bed
         }
         try await enter(beds.firstIndex { $0.id == target.shown } ?? 0)
@@ -1948,7 +2017,7 @@ final class Workspace {
         let items = (history.states + [beforePainting, objectSettings?.before, placingPart?.before, ending].compactMap(\.self)).flatMap(\.items), used = Set(models.map(\.key)).union(items.map(\.key)).union(beds.flatMap(\.content.items).map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
-        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(offeredPlates.map(\.file))
+        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(beds.flatMap(\.content.items).map(\.source.file)).union(offeredPlates.map(\.file)).union(openFiles)
         // Each is alone in a folder of ours. Nothing else may ever be deleted here.
         for folder in files.subtracting(needed).map({ $0.deletingLastPathComponent() }) where folder.deletingLastPathComponent().standardizedFileURL.path == modelsFolder.standardizedFileURL.path {
             try? FileManager.default.removeItem(at: folder)
@@ -2072,7 +2141,7 @@ final class Workspace {
             try await reloadModels()
             if now != before {
                 revision += 1
-                history.record(before)
+                record(before)
             }
             tellOutside(outside)
         }
@@ -2131,7 +2200,7 @@ final class Workspace {
     /// - Parameter continuing: part of the same gesture as the call before, which undo takes back as a whole.
     func place(_ id: ObjectID, at placement: ObjectPlacement, continuing: Bool = false) {
         guard !isBusy, let model = models.first(where: { $0.id == id }), continuing || model.object.placement != placement else { return }
-        if !continuing { history.record(now) }
+        if !continuing { record(now) }
         wanted[id] = placement
         guard placing == nil else { return }
         placing = enqueue { [self] in
@@ -2230,6 +2299,7 @@ final class Workspace {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let file = folder.appending(path: projectName)
                 if beds.count > 1 {
+                    try await completeHidden()
                     for i in beds.indices where i != shown { try await bring(i) }
                     try await engine.exportProjects(beds.map(\.project), to: file, pictures: allPictures)
                 } else {
@@ -2275,9 +2345,16 @@ final class Workspace {
                 // The engine copies the plate when the call reaches it. A change that gets in between makes the result
                 // outdated, which is the safe side.
                 let sliced = revision, needs3MF = needs3MF, hostsNeed3MF = hostsNeed3MF
+                let bed = beds[shown].id
                 let result = try await engine.slice(project, pictures: pictureSource) { step in Task { @MainActor in self.show(step) } }
                 let folder = Self.exportFolder.appending(path: UUID().uuidString)
-                output = try await Self.prepare(result, revision: sliced, needs3MF: needs3MF, hostsNeed3MF: hostsNeed3MF, in: folder, device: Graphics.shared?.device)
+                let made = try await Self.prepare(result, revision: sliced, needs3MF: needs3MF, hostsNeed3MF: hostsNeed3MF, in: folder, device: Graphics.shared?.device)
+                // The settings of an opened project can have shown another plate meanwhile.
+                guard beds[shown].id == bed else {
+                    try? FileManager.default.removeItem(at: folder)
+                    throw CancellationError()
+                }
+                output = made
                 keepExport(folder)
                 slicing = .idle
                 finished()

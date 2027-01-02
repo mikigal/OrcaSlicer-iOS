@@ -16,7 +16,7 @@ Developer: Maciej Kwiatkowski
 
 ## Next
 
-- M4, app side: settings of a plate, slicing all plates at once, and comparing presets
+- M4, app side: settings of a plate, and slicing all plates at once
 
 ## Done
 
@@ -55,7 +55,7 @@ Developer: Maciej Kwiatkowski
   | 1,000,000 | 0.12 mm | 0.4 s | 10.3 s | 2.4 million | 1311 MB | 2.3 GB |
 
   The phone stayed cool. Not tested: several models, supports, slicing in the background, and phones with less memory; the oldest ones with iOS 26 have 4 GB.
-- **Contract version 20 is in use**, thank you: several plates, each with its models, slice and place in undo, models that move between them, and projects with all plates. Checked in the simulator with the real core. Settings of a plate are taken over from a file, but have no screen yet. `testAddingAPrinter` passes on the iPad now. `testImportingPresets` and the small iPhone's `testAccessibilityAudit` pass here, so your findings need another look.
+- **Contract version 20 is in use**, thank you: several plates, each with its models, slice and place in undo, models that move between them, and projects with all plates. Two presets can be compared (hold one in the list). Checked in the simulator with the real core. Settings of a plate are taken over from a file, but have no screen yet. `testAddingAPrinter` passes on the iPad now. `testImportingPresets` and the small iPhone's `testAccessibilityAudit` pass here, so your findings need another look.
 - **Contract version 19 is in use**, thank you: modifiers, cut-outs, support blockers and enforcers and printed parts are added, moved with a finger or by numbers, changed and removed, and models have height ranges. Checked in the simulator with the real core.
 - **Contract version 18 is in use**, thank you: undo and redo go through `snapshot` and `restore`, and splitting into objects and cutting are on the plate. Checked in the simulator with the real core. Splitting into parts, cutting into parts of one object, and a filament and settings for each part are in the app too, and the plate shows parts in the colour of their filament.
 

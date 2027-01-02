@@ -823,6 +823,31 @@ final class PlateUITests: AppUITestCase {
         slice()
     }
 
+    func testComparingPresets() throws {
+        openPlate("cube-20mm.stl", realEngine: true)
+        openPresets()
+        element(AccessibilityID.Presets.process).tap()
+        let other = element(AccessibilityID.Presets.preset("0.16mm Optimal @BBL X1C"))
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !other.isHittable { app.swipeUp() }
+        other.press(forDuration: 1)
+        app.buttons["Compare with the Selected One"].firstMatch.tap()
+        XCTAssertTrue(element(AccessibilityID.Presets.difference("layer_height")).waitForExistence(timeout: 20))
+        XCTAssertFalse(element(AccessibilityID.Presets.difference("wall_loops")).exists)
+        capture("presets-compare")
+        // Another one, and back.
+        for (name, result) in [("0.20mm Standard @BBL X1C", AccessibilityID.Presets.same), ("0.16mm Optimal @BBL X1C", AccessibilityID.Presets.difference("layer_height"))] {
+            element(AccessibilityID.Presets.compareSecond).tap()
+            let preset = element(AccessibilityID.Presets.preset(name))
+            XCTAssertTrue(preset.waitForExistence(timeout: 10))
+            for _ in 0..<4 where !preset.isHittable { app.swipeUp() }
+            preset.tap()
+            XCTAssertTrue(element(result).waitForExistence(timeout: 10))
+        }
+        // Last, because other text sizes close a popover.
+        try auditAccessibility()
+    }
+
     func testAnotherPrinter() {
         openPlate("cube-20mm.stl")
         openPresets()
