@@ -71,8 +71,8 @@ final class SecureStream: Sendable {
 
     func read(atMost count: Int = 65536) async throws(PrinterError) -> Data? { try await connection.read(atMost: count) }
     func write(_ data: Data) async throws(PrinterError) { try await connection.write(data) }
-    /// Ends both directions, after the bytes that were written. The system has no way to end only one: it sends the end of an
-    /// encrypted stream not before this, whatever one asks for.
+    /// Ends both directions. The system has no way to end only one: it sends the end of an encrypted stream not before this,
+    /// whatever one asks for. Bytes that were written can get lost when the other side is slow, see `Tunnel.Lane.drained`.
     func cancel() { connection.cancel() }
 }
 

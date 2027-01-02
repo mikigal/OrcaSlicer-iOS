@@ -147,7 +147,11 @@ actor FTPSClient {
             defer { watch.cancel() }
             var sent = 0
             while sent < size, let part = try? file.read(upToCount: min(32768, size - sent)), !part.isEmpty {
+                let isLast = sent + part.count == size
+                // The connection must not end before everything is on its way. An encrypted piece is larger than it was before.
+                let before = isLast ? try await lane.drained(atLeast: sent) : 0
                 try await data.write(part)
+                if isLast { _ = try await lane.drained(atLeast: before + part.count) }
                 sent += part.count
             }
             guard sent == size else {

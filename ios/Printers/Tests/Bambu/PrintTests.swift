@@ -106,6 +106,25 @@ import Testing
         #expect(progress.withLock { $0.count { $0 < 1 } } > 5)
     }
 
+    /// The system keeps the last bytes back while the printer is slow. Without waiting for them, some of a hundred files miss
+    /// their end.
+    @Test func manyFilesInASlowNetwork() async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for number in 0..<8 {
+                group.addTask {
+                    let mock = try MockPrinter("--data-rate", "4000000")
+                    for round in 0..<8 {
+                        // The last piece has some hundred bytes.
+                        let file = try SampleFile.make(122 * 32768 + 300 * number + 30 * round)
+                        try await mock.connect().send(file.url, as: "cube", options: .init()) { _ in }
+                        #expect(try mock.record().files["cube.gcode.3mf"]?.sha256 == file.sha256)
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     @Test(arguments: [("cut-upload", false), ("cut-upload", true), ("lose-bytes", false), ("lose-bytes", true), ("cut-rename", true), ("full", false), ("full", true)])
     func aBrokenTransferLeavesNothing(fault: String, canRename: Bool) async throws {
         let mock = canRename ? try MockPrinter("--fault", fault) : try MockPrinter("--fault", fault, "--fault", "no-rename")
@@ -248,13 +267,15 @@ import Testing
         #expect(await states.value.last?.activity == .idle)
         let again = Task { await self.states(of: connection) { _ in false } }
         try await Task.sleep(for: .milliseconds(500))
+        // Two, or one when the second stream began before the connection of the first one was closed.
+        let logins = try #require(try mock.record().counts["logins"])
         try mock.dropConnections()
         try await Task.sleep(for: .seconds(2))
         again.cancel()
         let all = await again.value.map(\.activity)
         #expect(all.first == .connecting && all.last == .idle)
-        #expect(try mock.record().counts["logins"] == 3)
-        #expect(try mock.record().counts["pushall"] == 3)
+        #expect(try mock.record().counts["logins"] == logins + 1)
+        #expect(try mock.record().counts["pushall"] == logins + 1)
     }
 
     /// The connection stays open on this side, and only the missing answers tell that nobody is there.
