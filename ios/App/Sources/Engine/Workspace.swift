@@ -135,6 +135,8 @@ final class Workspace {
         fileprivate let project: ProjectID
         /// Empty for one that is only counted.
         fileprivate(set) var name = ""
+        /// The settings that only this plate has, by the keys of `PlateSetting`.
+        fileprivate(set) var settings: [String: SettingValue] = [:]
         // The rest is up to date only while another one is shown.
         fileprivate var content = Content()
         fileprivate var models: [Model] = []
@@ -151,6 +153,7 @@ final class Workspace {
             let id: Int
             let project: ProjectID
             let name: String
+            let settings: [String: SettingValue]
             let content: Content
         }
 
@@ -291,6 +294,8 @@ final class Workspace {
     private var presetRevision = 0
     private var job: Task<Void, Never>?
     private var continued: ContinuedWork?
+    private var all: Task<Void, Never>?
+    private(set) var slicesAll = false
     /// The latest wish for each object, while the engine is busy with an earlier one.
     private var wanted: [ObjectID: ObjectPlacement] = [:]
     private var placing: Task<Void, Never>?
@@ -908,6 +913,7 @@ final class Workspace {
             let warnings = try await engine.takeOverPlate(number, of: offer.file, in: project)
             if !warnings.isEmpty { tell(Notice(title: Self.projectTitle, text: warnings.map(\.text.translated).joined(separator: "\n\n"))) }
             beds[shown].name = try await engine.plateName(of: project)
+            beds[shown].settings = try await ownSettings(of: project)
         }
         try await takeOver(isAlone ? [.settings, .painting, .places] : [.settings, .painting], offer.keys)
     }
@@ -1056,8 +1062,9 @@ final class Workspace {
             }
         }
         // One plate without a name is what earlier versions wrote.
-        if beds.count > 1 || !beds[0].name.isEmpty {
+        if beds.count > 1 || !beds[0].name.isEmpty || !beds[0].settings.isEmpty {
             plate.beds = beds.map(\.name)
+            plate.bedSettings = beds.contains { !$0.settings.isEmpty } ? beds.map(\.settings) : nil
             plate.shown = shown
         }
         plate.settings = changedSettings
@@ -1105,6 +1112,9 @@ final class Workspace {
                 if i > 0 { try await appendBed() }
                 if !name.isEmpty { try await engine.setPlateName(name, of: beds[i].project) }
                 beds[i].name = name
+                // One can be for another printer.
+                for (key, value) in saved.bedSettings.flatMap({ $0.indices.contains(i) ? $0[i] : nil }) ?? [:] { try? await engine.changePlateSetting(key, to: value, of: beds[i].project) }
+                beds[i].settings = try await ownSettings(of: beds[i].project)
             }
             for bed in names.indices {
                 if bed > 0 {
@@ -1820,6 +1830,39 @@ final class Workspace {
         }
     }
 
+    private func ownSettings(of project: ProjectID) async throws -> [String: SettingValue] {
+        let settings = try await engine.plateSettings(of: project)
+        return settings.values.filter { settings.changed[$0.key] != nil }
+    }
+
+    /// What the shown plate is printed with, and what it would be without settings of its own.
+    func bedSettings() async -> ObjectSettings? {
+        do { return try await engine.plateSettings(of: project) } catch {
+            report(error)
+            return nil
+        }
+    }
+
+    /// - Parameter value: nil follows the process and the chosen type of plate again.
+    /// - Returns: why it did not work.
+    func changeBed(_ setting: PlateSetting, to value: SettingValue?) async -> String? {
+        guard canChangeBeds else { return nil }
+        var problem: String?
+        await perform { [self] in
+            let before = now
+            do {
+                if let value { try await engine.changePlateSetting(setting.rawValue, to: value, of: project) } else { try await engine.resetPlateSetting(setting.rawValue, of: project) }
+                let settings = try await ownSettings(of: project)
+                guard settings != beds[shown].settings else { return }
+                beds[shown].settings = settings
+                latest = try await engine.snapshot(of: project)
+                revision += 1
+                record(before)
+            } catch { problem = (error as? EngineError)?.message.translated ?? error.localizedDescription }
+        }
+        return problem
+    }
+
     private func appendBed() async throws {
         let project = try await engine.createProject()
         projects.insert(project)
@@ -1941,7 +1984,7 @@ final class Workspace {
     }
 
     private var now: State {
-        State(beds: beds.enumerated().map { i, bed in .init(id: bed.id, project: bed.project, name: bed.name, content: i == shown ? content : bed.content) }, shown: beds[shown].id)
+        State(beds: beds.enumerated().map { i, bed in .init(id: bed.id, project: bed.project, name: bed.name, settings: bed.settings, content: i == shown ? content : bed.content) }, shown: beds[shown].id)
     }
 
     /// A painting or the settings of a model are one step, and that is not finished.
@@ -1980,8 +2023,9 @@ final class Workspace {
         beds = target.beds.map { old in
             var bed = known[old.id] ?? Bed(id: old.id, project: old.project)
             bed.name = old.name
+            bed.settings = old.settings
             // The engine gets it when the plate is shown.
-            if bed.content != old.content || known[old.id]?.name != old.name { bed.fits = nil }
+            if bed.content != old.content || known[old.id]?.name != old.name || known[old.id]?.settings != old.settings { bed.fits = nil }
             bed.content = old.content
             for item in old.content.items { sources[item.key] = item.source }
             return bed
@@ -2326,6 +2370,28 @@ final class Workspace {
 
     var isSlicing: Bool { if case .running = slicing { true } else { false } }
 
+    /// Slices every plate that has models and no slice that is up to date, one after the other. Ends with the first one that fails,
+    /// which is shown then, and otherwise goes back to the plate from before.
+    func sliceAll(finished: @escaping () -> Void = {}) {
+        guard canChangeBeds, !slicesAll else { return }
+        slicesAll = true
+        all = Task {
+            defer { slicesAll = false }
+            let first = beds[shown].id
+            for bed in beds.map(\.id) {
+                guard slicesAll else { return }
+                await show(bed)
+                guard beds[shown].id == bed else { return }
+                if models.isEmpty || output != nil && !isOutdated { continue }
+                slice()
+                await job?.value
+                guard output != nil, !isOutdated else { return }
+            }
+            await show(first)
+            finished()
+        }
+    }
+
     /// Starts slicing and returns at once. `finished` is called after a slice that worked.
     func slice(finished: @escaping () -> Void = {}) {
         guard !isSlicing else { return }
@@ -2387,10 +2453,16 @@ final class Workspace {
         }
     }
 
-    func cancelSlicing() { job?.cancel() }
+    func cancelSlicing() {
+        slicesAll = false
+        job?.cancel()
+    }
 
     /// Waits for the running slice, for tests.
-    func finishSlicing() async { await job?.value }
+    func finishSlicing() async {
+        await all?.value
+        await job?.value
+    }
 
     /// Writes the G-code and prepares the picture, away from the main thread.
     private nonisolated static func prepare(_ result: any SliceResult, revision: Int, needs3MF: Bool, hostsNeed3MF: Bool, in folder: URL, device: (any MTLDevice)?) async throws -> Output {

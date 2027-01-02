@@ -630,6 +630,16 @@
         }
       }
     },
+    "A spiral vase prints well only without supports, with one wall and without infill at the top." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waza wychodzi dobrze tylko bez podpór, z jedną ścianą i bez wypełnienia u góry."
+          }
+        }
+      }
+    },
     "About" : {
       "localizations" : {
         "pl" : {
@@ -965,6 +975,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rozmieszczanie"
+          }
+        }
+      }
+    },
+    "As Usual (%@)" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak zwykle (%@)"
           }
         }
       }
@@ -3210,6 +3230,16 @@
         }
       }
     },
+    "Print Order" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kolejność druku"
+          }
+        }
+      }
+    },
     "Printed Part" : {
       "localizations" : {
         "pl" : {
@@ -3523,6 +3553,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wymagane"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnij"
           }
         }
       }
@@ -4161,6 +4201,16 @@
         }
       }
     },
+    "Settings of the Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia płyty"
+          }
+        }
+      }
+    },
     "Settings of the Project" : {
       "localizations" : {
         "pl" : {
@@ -4413,6 +4463,16 @@
         }
       }
     },
+    "Slice All Plates" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potnij wszystkie płyty"
+          }
+        }
+      }
+    },
     "Slice the plate to see its toolpaths." : {
       "localizations" : {
         "pl" : {
@@ -4519,6 +4579,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kula"
+          }
+        }
+      }
+    },
+    "Spiral Vase" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryb wazy"
           }
         }
       }
@@ -5305,6 +5375,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmiany dotyczą tylko tej części. Cała reszta jest taka jak w modelu."
+          }
+        }
+      }
+    },
+    "What you change here is for this plate only. Everything else follows the process and the printer." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmiany dotyczą tylko tej płyty. Cała reszta jest taka jak w procesie i drukarce."
           }
         }
       }

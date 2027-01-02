@@ -117,6 +117,9 @@ nonisolated enum AccessibilityID {
     enum Beds {
         static let menu = "beds.menu"
         static let add = "beds.add"
+        static let settingsDone = "beds.settings.done"
+        static let problem = "beds.settings.problem"
+        static func setting(_ key: String) -> String { "beds.settings.\(key)" }
     }
 
     enum Cut {

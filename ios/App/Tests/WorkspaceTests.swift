@@ -323,6 +323,54 @@ struct WorkspaceTests {
         #expect(next.models[0].object.filament == 2 && next.models[0].object.painted == [.filaments])
     }
 
+    @Test func aPlateHasSettingsOfItsOwn() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        await w.addBed()
+        #expect(await w.changeBed(.printSequence, to: .text("by object")) == nil)
+        #expect(await w.changeBed(.plateType, to: .text("no such type")) != nil)
+        let type = try #require(w.plate.types.last).id
+        #expect(await w.changeBed(.plateType, to: .text(type)) == nil)
+        #expect(w.beds.map(\.settings) == [[:], ["print_sequence": .text("by object"), "curr_bed_type": .text(type)]] && w.failure == nil)
+        await w.undo()
+        #expect(w.beds[1].settings == ["print_sequence": .text("by object")])
+        await w.redo()
+        await w.show(w.beds[0].id)
+        await w.show(w.beds[1].id)
+        #expect(await w.bedSettings()?.values["curr_bed_type"] == .text(type))
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.beds.map(\.settings) == w.beds.map(\.settings) && next.failure == nil)
+        #expect(await next.changeBed(.plateType, to: nil) == nil)
+        #expect(next.beds[1].settings.count == 1)
+    }
+
+    @Test func allPlatesAreSliced() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        await w.addBed()
+        await w.addBed()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        await w.show(w.beds[0].id)
+        var isDone = false
+        w.sliceAll { isDone = true }
+        await w.finishSlicing()
+        #expect(isDone && w.shown == 0 && w.output != nil && !w.isOutdated && !w.slicesAll)
+        await w.show(w.beds[2].id)
+        #expect(w.output != nil && !w.isOutdated)
+        // Cancelling stops the rest too.
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        await w.show(w.beds[0].id)
+        isDone = false
+        w.sliceAll { isDone = true }
+        while !w.isSlicing { await Task.yield() }
+        w.cancelSlicing()
+        await w.finishSlicing()
+        #expect(!isDone && !w.slicesAll && !w.isSlicing)
+    }
+
     @Test func aSliceBelongsToItsPlate() async throws {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])

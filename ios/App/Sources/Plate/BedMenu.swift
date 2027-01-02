@@ -9,6 +9,7 @@ struct BedMenu: View {
     @State private var renaming: Int?
     @State private var name = ""
     @State private var removing: Int?
+    @State private var showsSettings = false
 
     var body: some View {
         let beds = workspace.beds, shown = beds[workspace.shown]
@@ -35,7 +36,9 @@ struct BedMenu: View {
                     name = shown.name
                     renaming = shown.id
                 }
+                Button("Settings of the Plate", systemImage: "slider.horizontal.3") { showsSettings = true }
                 if beds.count > 1 {
+                    Button("Slice All Plates", systemImage: "square.3.layers.3d") { workspace.sliceAll { AppNavigation.shared.tab = .preview } }
                     Button("Remove Plate", systemImage: "trash", role: .destructive) { if workspace.models.isEmpty { remove(shown.id) } else { removing = shown.id } }
                 }
             }
@@ -56,6 +59,7 @@ struct BedMenu: View {
         .accessibilityLabel("Plate: \(workspace.title(shown))")
         .accessibilityValue("\(workspace.shown + 1) of \(beds.count)")
         .accessibilityIdentifier(AccessibilityID.Beds.menu)
+        .sheet(isPresented: $showsSettings) { BedSettingsSheet(workspace: workspace) }
         .alert("Rename Plate", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

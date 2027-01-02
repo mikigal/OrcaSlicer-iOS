@@ -10,6 +10,8 @@ struct PlateStore {
         var settings: [Settings] = []
         /// The names of the plates. nil for a single one without a name.
         var beds: [String]?
+        /// Their own settings, when one has some.
+        var bedSettings: [[String: SettingValue]]?
         /// Which of them was on the screen.
         var shown: Int?
     }
