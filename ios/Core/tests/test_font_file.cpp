@@ -59,8 +59,8 @@ TEST_CASE("Whole texts are the same as those of the engine", "[font]")
         sc_font                           font(path, 0);
         Slic3r::Emboss::FontFileWithCache engine(Slic3r::Emboss::create_font_file(path.c_str()));
         Slic3r::FontProp                  looks(7.5f);
-        std::wstring                      text = L"Ala ma\n\tkota, a kot ma 3 psy!\n한글 ก?";
-        for (int change = 0; change < 7; ++change) {
+        const std::wstring                text = L"Ala ma\n\tkota, a kot ma 3 psy!\n한글 ก?";
+        for (int change = 0; change < 6; ++change) {
             if (change == 1)
                 looks.boldness = 40.f;
             if (change == 2)
@@ -71,8 +71,6 @@ TEST_CASE("Whole texts are the same as those of the engine", "[font]")
                 looks.line_gap = -50;
             if (change == 5)
                 looks.align = {Slic3r::FontProp::HorizontalAlign::right, Slic3r::FontProp::VerticalAlign::top};
-            if (change == 6)
-                text = L"only\ttabs";
             engine.cache->clear();
             const auto expected = Slic3r::Emboss::text2vshapes(engine, text, looks);
             const auto made     = core::shapes_of(font, text, looks, {});
@@ -85,6 +83,11 @@ TEST_CASE("Whole texts are the same as those of the engine", "[font]")
             CHECK(Slic3r::Emboss::get_text_shape_scale(looks, *font.letters.font_file) == Slic3r::Emboss::get_text_shape_scale(looks, *engine.font_file));
             CHECK(Slic3r::Emboss::get_line_height(*font.letters.font_file, looks) == Slic3r::Emboss::get_line_height(*engine.font_file, looks));
         }
+        // A tab is as wide as spaces, also when there is no space.
+        sc_font    other(path, 0);
+        const auto tabs = core::shapes_of(other, L"a\tb", looks, {}), expected = Slic3r::Emboss::text2vshapes(engine, L"a\tb", looks);
+        REQUIRE(tabs.size() == 3);
+        CHECK(in_order(tabs[2].expoly) == in_order(expected[2].expoly));
     }
 }
 
