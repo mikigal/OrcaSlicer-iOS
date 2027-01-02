@@ -122,6 +122,9 @@ struct EngineTextsTests {
         ("The address is not valid: it cannot have the character \"?\".", "Adres jest nieprawidłowy: nie może mieć znaku „?”."),
         ("server has no printer with the name B. It has: A, C.", "server nie ma drukarki o nazwie B. Ma: A, C."),
         ("server has no printer with the name B. It has: Default.", "server nie ma drukarki o nazwie B. Ma: Default."),
+        ("Failed to start a new task: filament loading/unloading not completed. [0502-400D]", "Nie udało się rozpocząć nowego zadania: załadunek/rozładunek filamentu nie został ukończony. [0502-400D]"),
+        ("The nozzle is too cold to move filament. Heat it to 170 °C or more first.", "Dysza jest za zimna, żeby przesuwać filament. Najpierw rozgrzej ją do co najmniej 170 °C."),
+        ("0.4 mm, hardened steel", "0.4 mm, stal hartowana"),
         ("Something new.", "Something new."), ("", ""),
     ]) func whatPrintersSayIsTranslated(english: String, expected: String) {
         #expect(polish.filled(english) == expected)

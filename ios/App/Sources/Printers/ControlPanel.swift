@@ -49,7 +49,7 @@ struct ControlPanel: View {
                         VStack(spacing: 2) {
                             Text("\(Int(nozzle.temperature.current.rounded()))").font(.title.weight(.semibold).monospacedDigit()).foregroundStyle(nozzle.temperature.target > 0 ? Color.changed : Color.primary)
                             Text("/ \(Int(nozzle.temperature.target.rounded())) °C").font(.footnote.monospacedDigit()).foregroundStyle(Color.subdued)
-                            if let kind = nozzle.kind { Text(kind.fromPrinter).font(.caption).foregroundStyle(Color.subdued) }
+                            if let kind = nozzle.kind { Text(kind.fromPrinter).font(.caption).foregroundStyle(Color.subdued).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                         }
                         // One nozzle stands in the middle, two stand where they are in the printer.
                         .frame(maxWidth: .infinity)

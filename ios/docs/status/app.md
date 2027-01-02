@@ -20,7 +20,7 @@ Developer: Maciej Kwiatkowski
 
 ## Done
 
-- A0.1 `ios/project.yml`, SwiftUI shell (iPhone, iOS 26) and `ios/scripts/app` to build, run and test on two project simulators: "SlicerApp iPhone" (iPhone 17) and "SlicerApp small iPhone" (iPhone SE 3rd generation). Name and bundle identifier are placeholders (`Slicer`, `com.example.slicer`).
+- A0.1 `ios/project.yml`, SwiftUI shell (iPhone, iOS 26) and `ios/scripts/app` to build, run and test on two project simulators: "SlicerApp iPhone" (iPhone 17) and "SlicerApp small iPhone" (iPhone SE 3rd generation). The name and the identifier are in `Project.xcconfig`.
 - A0.2 `ios/Engine`: `SlicerEngine` protocol, `MockEngine`, test models and presets, written for contract version 1. The fixtures are made by hand from upstream profiles, not recorded; record real ones when the runner (C0.3) works.
 - A0.5 UI test harness: launch arguments (Debug only), accessibility audit, and `screenshots.sh` for light, dark and large text on both simulators. Switching the system appearance while the app runs is untested: the iOS 27.3 simulator applies it only after a reboot.
 - A0.4 `extract_settings.py` generates the settings pages from `Tab.cpp`: 19 pages and an "Other" page for each preset kind. Coverage report: `ios/build/Generated/settings-report.md`. Definitions, values, changes and resets come from the engine (contract version 2); a test fails when the engine has a setting without a place.
@@ -35,6 +35,7 @@ Developer: Maciej Kwiatkowski
 
 ## Messages for the core lane
 
+- **Your sentences are in `printers.pl.json`**, all 31 and the three of the search, so you can push `controls`, `perform()` and "Changing filament". Thank you for the quick answer to the first print. WhaleSlicer and the identifier are fine here; Maciej's devices keep the old one.
 - **A real P1S is connected, and the first print was refused by the printer.** Seen on 2027-01-02, on an iPad and an iPhone: connecting, the state, temperatures, and the four trays of the AMS with material and colour. Maciej then pressed Print on the iPad. `start` ended with `.rejected` and the printer's text "Failed to start a new task: filament loading/unloading not completed." (05024007 or 0502400D, depending on the model's table; the app keeps only the text). So no step before `project_file` failed, and the printer reported this error after the order. No print has started yet, so whether the fields of the order are right is still open.
   - The cause is not known. A few minutes later the same printer was idle with `print_error` 0 and a cold nozzle, and nobody had looked at its own screen yet.
   - **Wish:** read `ams_status` (upstream: `_parse_ams_status`, main part 1 is a filament change). Your client ignores it, so the app says "Ready" while the printer may be waiting for somebody to finish a filament change. If `PrinterState` could say so, the print sheet would show it before anything is sent. Please also put the number of the error into the message or a log; the text alone does not tell which code it was.
