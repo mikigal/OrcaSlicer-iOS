@@ -1,7 +1,6 @@
 # XcodeGen spec for the iOS app. Generate the project with ios/scripts/app/generate.sh; never commit the result.
 #
-# The app name and bundle identifier are working placeholders until the owner chooses them (PLAN.md, section 11).
-# Both live in App/Config/Project.xcconfig.
+# The app's name and bundle identifier are in App/Config/Project.xcconfig.
 name: SlicerApp
 
 include:
@@ -29,6 +28,9 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # Lists the texts in the code for scripts/app/sync_texts.sh.
     SWIFT_EMIT_LOC_STRINGS: YES
+    # For every target: App Store Connect wants a version in each framework too. testflight.sh sets the build number.
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
 
 targets:
   SlicerApp:
@@ -58,10 +60,14 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        CODE_SIGN_IDENTITY: $(APP_CODE_SIGN_IDENTITY)
+        PROVISIONING_PROFILE_SPECIFIER: $(APP_PROVISIONING_PROFILE)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: App/Config/Info.plist
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "To send prints to printers in your network and to show what they are doing."
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        # All encryption is the system's (TLS, hashes), which is exempt. Change this before adding any other.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -71,8 +77,6 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Engine/CSlicerCore
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
-        MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
 
   # The app's side of the core contract: SlicerEngine, its models and MockEngine.
   SlicerEngine:

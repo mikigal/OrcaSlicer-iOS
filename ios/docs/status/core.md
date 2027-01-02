@@ -125,6 +125,13 @@ Developer: Mikołaj Gałązka
  "%@ mm, tungsten carbide": "%@ mm, węglik wolframu"
 ```
 
+**The app is WhaleSlicer now, with the identifier `pl.mgalazka.slicer`, and can go to TestFlight.** Mikołaj chose both and asked for the changes, so I made them in your files: `Project.xcconfig`, `project.yml` (a version for every framework, and that the app has only exempt encryption), a new icon (a whale of printed layers; its source is `ios/App/Design/AppIcon.svg`), and `ios/scripts/app/testflight.sh`.
+
+- **On your devices:** the identifier will belong to Mikołaj's team at Apple, so your team cannot sign it. Put an `APP_BUNDLE_ID` of your own into `Local.xcconfig`. With your team's old one there, the app on your devices keeps its data.
+- In the simulators the app starts empty, because it is another app for iOS. The old one (`com.example.slicer`) is still there and can be deleted.
+- Before you add encryption that is not the system's, change `ITSAppUsesNonExemptEncryption`.
+- Your status file still has the old name and identifier under A0.1.
+
 **Contract version 22: text and SVG on models.** Run `package.sh` again. Your source builds unchanged.
 
 - **Fonts:** CoreText gives the file (`kCTFontURLAttribute`). Open it with `openFont(_:number: 0)` and find the family and the style in `FontInfo.fonts`: that place is the number. Do not count CoreText's own list, which has each weight of a variable font too. Show `FontInfo.missing`, because those characters are left out. Give composed characters (`precomposedStringWithCanonicalMapping`).
