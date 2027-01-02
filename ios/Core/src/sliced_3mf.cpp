@@ -1,6 +1,7 @@
 // Writing the sliced plate as a 3MF, like Plater::export_gcode_3mf() and PartPlateList::store_to_3mf_structure() in the
 // desktop app.
 #include "sliced_3mf.hpp"
+#include "engine.hpp"
 #include "export_3mf.hpp"
 #include "result.hpp"
 
@@ -40,10 +41,11 @@ struct Temporary
     }
 };
 
-core::Sliced3mf::Sliced3mf(sc_engine &engine, const PlatePictures &pictures)
-    : m_filament_ids(engine.presets.is_bbl_vendor() ? engine.resources_dir / "printers" / "bambu_filament_ids.json" : fs::path())
-    , m_config(file_config(engine))
-    , m_printer_model_id(printer_model_id(engine))
+core::Sliced3mf::Sliced3mf(const sc_project &project, const PlatePictures &pictures)
+    : m_filament_ids(project.engine.presets.is_bbl_vendor() ? project.engine.resources_dir / "printers" / "bambu_filament_ids.json" : fs::path())
+    , m_config(file_config(project.engine))
+    , m_printer_model_id(printer_model_id(project.engine))
+    , m_plate{project.plate.name, used_settings(project)}
     , m_front(pictures.draw(SC_PICTURE_FRONT, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))
     , m_front_flat(pictures.draw(SC_PICTURE_FRONT_FLAT, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))
     , m_top(pictures.draw(SC_PICTURE_TOP, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))
@@ -152,6 +154,8 @@ void core::Sliced3mf::write_frame(const fs::path &path, Model &model, const Prin
     PlateBBoxData first_layer = find_first_layer(print, gcode);
     m_config.apply_only(print.full_print_config(), {"wipe_tower_x", "wipe_tower_y"}, true); // the slice can have moved it
     plate.printer_model_id    = m_printer_model_id;
+    plate.plate_name          = m_plate.name;
+    plate.config.apply(m_plate.config);
     plate.nozzle_diameters    = m_config.option("nozzle_diameter")->serialize();
 
     const json  catalog = read_catalog(m_filament_ids);

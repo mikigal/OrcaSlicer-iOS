@@ -204,7 +204,7 @@ static ArrangeParams arrange_params(const Print &print, const sc_arrange_options
 // The IDs of the objects for which there is no room.
 static std::set<uint64_t> arrange(sc_project &project, const std::vector<ModelObject *> &objects, const sc_arrange_options &options)
 {
-    DynamicPrintConfig config = core::slicing_config(project.engine);
+    DynamicPrintConfig config = core::slicing_config(project);
     const bool         is_bbl = project.engine.presets.is_bbl_vendor();
     Print              print;
     print.is_BBL_printer() = is_bbl;
@@ -287,7 +287,7 @@ sc_status sc_project_orient(sc_project *project, const uint64_t *object_ids, siz
         if (count > 0)
             require(__func__, object_ids);
         std::vector<ModelObject *> objects = find_objects(*project, object_ids, count);
-        const DynamicPrintConfig   config  = core::slicing_config(project->engine);
+        const DynamicPrintConfig   config  = core::slicing_config(*project);
         orientation::OrientMeshs   items;
         for (auto object = objects.begin(); object != objects.end();) {
             items.push_back(orient_mesh(**object, config));

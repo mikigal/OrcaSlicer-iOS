@@ -347,9 +347,11 @@ void core::apply_changes(sc_engine &engine)
         if (const auto found = changes.find(edited.name); found != changes.end())
             edited.config.apply(found->second);
     }
-    for (sc_project *project : engine.projects)
+    for (sc_project *project : engine.projects) {
         for (ModelObject *object : project->model.objects)
             fit_filaments(*object, slots.size());
+        fit_filaments(project->plate, slots.size());
+    }
     update_plate_type(engine);
 }
 

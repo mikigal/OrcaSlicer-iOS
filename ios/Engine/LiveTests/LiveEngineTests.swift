@@ -152,6 +152,10 @@ import Testing
         try await checkFileObjectRules(engine())
     }
 
+    @Test func platesFollowTheContract() async throws {
+        try await checkPlateRules(engine())
+    }
+
     @Test func picturesFollowTheContract() async throws {
         try await checkPictureRules(engine())
     }

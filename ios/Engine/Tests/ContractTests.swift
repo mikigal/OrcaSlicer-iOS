@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 19)
+        #expect(SC_CONTRACT_VERSION == 20)
     }
 
     @Test func statusesMapBothWays() {
@@ -161,7 +161,7 @@ struct ContractTests {
 
     @Test func filePlatesDecode() throws {
         let plates = try sample([FilePlate].self, "file-plates.json")
-        #expect(plates.map(\.number) == [1, 2] && plates[1].name == "Lids" && plates[1].objects.count == 2)
+        #expect(plates.map(\.number) == [1, 2] && plates[1].name == "Lids" && plates[1].objects.count == 2 && plates[1].settings == ["spiral_mode"])
     }
 
     @Test func summaryDecodes() throws {

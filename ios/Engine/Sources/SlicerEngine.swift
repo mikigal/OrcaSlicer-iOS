@@ -101,7 +101,7 @@ public protocol SlicerEngine: Actor {
     @discardableResult
     func applyFileSettings(_ url: URL) throws(EngineError) -> AppliedFileSettings
 
-    // Projects
+    // Projects. Each is one plate: for several plates, use a project for each.
     func createProject() throws(EngineError) -> ProjectID
     /// Unknown IDs are ignored.
     func destroyProject(_ project: ProjectID)
@@ -130,8 +130,9 @@ public protocol SlicerEngine: Actor {
     /// that is not above 0 fail with `.invalidArgument`, and the object stays as it is.
     func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError)
-    /// The objects at this moment, for undo: their shapes, parts and settings, how they stand, and their IDs. Presets and their
-    /// settings are not in it. Take one before each change, and give it to `restore`. It costs little, because it shares the
+    /// The objects at this moment, for undo: their shapes, parts and settings, how they stand, and their IDs. Also the name and the
+    /// settings of the plate. To undo that an object was moved to another plate, restore both projects. Presets and their settings are
+    /// not in it. Take one before each change, and give it to `restore`. It costs little, because it shares the
     /// triangles with the project. As long as it exists, it keeps those of removed objects.
     func snapshot(of project: ProjectID) throws(EngineError) -> any ProjectSnapshot
     /// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. Works any
@@ -258,6 +259,49 @@ public protocol SlicerEngine: Actor {
     /// Changes the limits and keeps the settings. Fails like `addLayerRange`.
     func moveLayerRange(_ range: LayerRange.ID, from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError)
     func removeLayerRange(_ range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError)
+
+    // Plates
+    /// Takes an object to another plate, with its parts, settings, filaments, painting, and what its file says about it. It stands in the
+    /// same place there, which can be taken: `arrange` finds a free one. For the old project this is as if it was removed.
+    ///
+    /// Returns its ID. The object and its parts keep theirs, unless one of them is in `target` already, which happens when a snapshot
+    /// brought the object back to the project it was moved from.
+    @discardableResult
+    func moveObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID
+    /// The same for a copy, which gets new IDs. `target` can be the same project.
+    @discardableResult
+    func copyObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID
+    /// Empty at first. Files have it, and a preset can use it as {plate_name} in G-code and file names.
+    func plateName(of project: ProjectID) throws(EngineError) -> String
+    /// Fails with `.validationError` for more than 250 characters, and for line breaks.
+    func setPlateName(_ name: String, of project: ProjectID) throws(EngineError)
+    /// Settings of the plate, which replace those of the process and the selected plate type. Slicing, arranging and files follow
+    /// them. They are the ones in `PlateSetting`, and `settingDefinitions()` has only those that a process has too.
+    ///
+    /// The objects do not change with the plate. A vase prints well only without supports, for example: the desktop app offers to change
+    /// such settings when a person chooses `spiralMode`.
+    func plateSettings(of project: ProjectID) throws(EngineError) -> ObjectSettings
+    /// As `changeSetting(_:to:of:part:in:)`. Fails with `.validationError` for a plate type that the selected printer does not have. When
+    /// a printer without it is selected later, the plate has the selected type. The orders of filaments follow the filament slots.
+    func changePlateSetting(_ key: String, to value: SettingValue, of project: ProjectID) throws(EngineError)
+    /// Goes back to the process, the selected plate type, and the order the engine chooses. For all settings when `key` is nil.
+    func resetPlateSetting(_ key: String?, of project: ProjectID) throws(EngineError)
+    /// As `settingRules(_:slot:)`, for the values of the plate.
+    func plateSettingRules(of project: ProjectID) throws(EngineError) -> [SettingRule]
+    /// Gives the plate the name and the settings it has in a 3MF project, and the place of its prime tower there. They replace what the
+    /// project has. `number` is that of a `FilePlate`, also of one without objects.
+    ///
+    /// To open all plates of a file, call `applyFileSettings` once, and then for each plate `createProject`, `addFile` if it has
+    /// objects, `takeOver` for each of them, and this.
+    ///
+    /// Returns what could not be taken over.
+    @discardableResult
+    func takeOverPlate(_ number: Int, of url: URL, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning]
+    /// As `exportProject`, with each project as a plate of the file, in this order. They can be empty.
+    ///
+    /// The desktop app puts the plates next to each other and goes by where an object stands. So one far outside its plate can be on
+    /// another plate there. Fails with `.validationError` for more than 36 plates, which is all the desktop app can show.
+    func exportProjects(_ projects: [ProjectID], to url: URL, pictures: ProjectPictureSource?) throws(EngineError)
 
     // Painting
     /// Starts painting on an object, with what is painted already. Nothing reaches the project before `applyPainting`. Several can

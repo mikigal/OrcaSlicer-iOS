@@ -1,7 +1,9 @@
 // Engine set-up and presets.
 #include "engine.hpp"
 #include "object_settings.hpp"
+#include "plate_settings.hpp"
 #include "prime_tower.hpp"
+#include "project.hpp"
 #include "settings.hpp"
 #include "user_presets.hpp"
 
@@ -199,9 +201,9 @@ static const VendorProfile::PrinterModel *printer_model(const PresetBundle &pres
     return base == nullptr ? nullptr : PresetUtils::system_printer_model(*base);
 }
 
-// What the desktop app offers in its sidebar for the selected printer. Empty when it shows nothing.
-static std::vector<BedType> selectable_plate_types(PresetBundle &presets)
+std::vector<BedType> core::selectable_plate_types(sc_engine &engine)
 {
+    PresetBundle        &presets = engine.presets;
     std::vector<BedType> types;
     if (!presets.is_bbl_vendor() && !presets.printers.get_edited_preset().config.opt_bool("support_multi_bed_types"))
         return types;
@@ -218,14 +220,14 @@ static std::vector<BedType> selectable_plate_types(PresetBundle &presets)
 
 bool core::has_plate_types(sc_engine &engine)
 {
-    return !selectable_plate_types(engine.presets).empty();
+    return !selectable_plate_types(engine).empty();
 }
 
 void core::update_plate_type(sc_engine &engine)
 {
     PresetBundle              &presets = engine.presets;
     Preset                    &printer = presets.printers.get_edited_preset();
-    const std::vector<BedType> types   = selectable_plate_types(presets);
+    const std::vector<BedType> types   = selectable_plate_types(engine);
     BedType                    type    = printer.get_default_bed_type(&presets);
     if (!types.empty()) {
         if (const auto chosen = engine.plate_types.find(printer.name); chosen != engine.plate_types.end())
@@ -331,6 +333,7 @@ void core::select(sc_engine &engine, Selection &&selection)
 
     engine.plate_types[selection.printer] = selection.project.opt_enum<BedType>("curr_bed_type");
     update_plate_type(engine);
+    forget_tower_places(engine);
     if (!selection.project.has("wipe_tower_x"))
         place_prime_tower(engine);
 }
@@ -528,6 +531,8 @@ sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error)
             throw Error(SC_INVALID_ARGUMENT, "This printer needs all its filament slots.");
         const RemovedFilament removed{slot, count - 1};
         core::forget_filament(*engine, removed);
+        for (sc_project *project : engine->projects)
+            core::forget_filament(project->plate, removed);
         engine->removed_filaments.push_back(removed);
         presets.update_num_filaments((unsigned int) slot);
         presets.filaments.select_preset_by_name(presets.filament_presets.front(), true); // as in select_filament()
@@ -566,7 +571,7 @@ sc_status sc_plate_json(sc_engine *engine, char **out, sc_error *error)
             exclude = json::array(); // "0x0" means none
         const ConfigOptionDef &def   = *print_config_def.get("curr_bed_type");
         json                   types = json::array();
-        for (const BedType type : selectable_plate_types(engine->presets))
+        for (const BedType type : core::selectable_plate_types(*engine))
             for (size_t i = 0; i < def.enum_values.size(); ++i)
                 if (def.enum_keys_map->at(def.enum_values[i]) == type)
                     types.push_back({{"type", def.enum_values[i]}, {"label", def.enum_labels[i]}});
@@ -583,7 +588,7 @@ sc_status sc_plate_type_select(sc_engine *engine, const char *type, sc_error *er
     return guard(error, SC_PRESET_ERROR, [&] {
         require(__func__, engine, type);
         require_printer(*engine);
-        const std::vector<BedType> types = selectable_plate_types(engine->presets);
+        const std::vector<BedType> types = core::selectable_plate_types(*engine);
         const auto                &names = *print_config_def.get("curr_bed_type")->enum_keys_map;
         const auto                 found = names.find(type);
         if (found == names.end() || std::find(types.begin(), types.end(), BedType(found->second)) == types.end())

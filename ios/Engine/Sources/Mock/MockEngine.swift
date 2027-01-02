@@ -43,6 +43,8 @@ public actor MockEngine: SlicerEngine {
     private var settings: MockSettings
     private var plates: [String: BuildPlate] // by printer, with the chosen types
     private var projects: [ProjectID: [MockObject]] = [:]
+    /// Names and settings. Missing for a plate that has neither.
+    private var ownPlates: [ProjectID: MockPlate] = [:]
     private var nextProjectID: UInt64 = 1
     private var paintings: [PaintingID: MockPainting] = [:]
     private var nextPaintingID: UInt64 = 1
@@ -116,6 +118,7 @@ public actor MockEngine: SlicerEngine {
             try checkCompatible(name, in: fixture.filaments, kind: "filament")
             if slot == selected.filaments.count {
                 selected.filaments.append(name)
+                fitPlates()
             } else {
                 selected.filaments[slot] = name
             }
@@ -141,6 +144,7 @@ public actor MockEngine: SlicerEngine {
                 return object
             }
         }
+        for project in ownPlates.keys { ownPlates[project]!.forgetFilament(slot) }
         // As the settings of objects.
         let process = try settings.settings(.process, selected.process).values
         var named = MockOwnSettings(changes: process.filter { MockOwnSettings.filamentKeys.contains($0.key) })
@@ -454,6 +458,7 @@ public actor MockEngine: SlicerEngine {
         }
         plates[printer.name]?.type = saved.plateType
         for (project, objects) in projects { projects[project] = objects.map { $0.fitting(selected.filaments.count) } }
+        fitPlates()
 
         func match(_ kind: PresetKind, _ name: String) -> [String: Any] { ["name": name, "preset": preset(kind, name, in: saved)] }
         var changed: Set<String> = []
@@ -488,6 +493,7 @@ public actor MockEngine: SlicerEngine {
 
     public func destroyProject(_ project: ProjectID) {
         projects[project] = nil
+        ownPlates[project] = nil
     }
 
     public func filePlates(_ url: URL) throws(EngineError) -> [FilePlate] {
@@ -561,7 +567,7 @@ public actor MockEngine: SlicerEngine {
     }
 
     public func snapshot(of project: ProjectID) throws(EngineError) -> any ProjectSnapshot {
-        MockSnapshot(objects: try objectsOf(project), removedFilaments: removedFilaments.count)
+        MockSnapshot(objects: try objectsOf(project), removedFilaments: removedFilaments.count, plate: ownPlates[project] ?? MockPlate())
     }
 
     public func restore(_ snapshot: any ProjectSnapshot, in project: ProjectID) throws(EngineError) {
@@ -573,6 +579,106 @@ public actor MockEngine: SlicerEngine {
             for slot in removed { object.forgetFilament(slot) }
             return object.fitting(selected.filaments.count)
         }
+        var plate = snapshot.plate
+        for slot in removed { plate.forgetFilament(slot) }
+        plate.fit(selected.filaments.count)
+        ownPlates[project] = plate
+    }
+
+    // MARK: Plates
+
+    public func moveObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID {
+        let index = try index(of: object, in: project), taken = try objectsOf(target).reduce(into: Set()) { $0.formUnion($1.allIDs) }
+        guard project != target else { throw EngineError(.invalidArgument, "The object is on this plate already.") }
+        var moved = projects[project]!.remove(at: index)
+        if !moved.allIDs.isDisjoint(with: taken) { moved = moved.copy(newID: newID) }
+        projects[target]!.append(moved)
+        return moved.id
+    }
+
+    public func copyObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID {
+        let index = try index(of: object, in: project)
+        _ = try objectsOf(target)
+        let copy = projects[project]![index].copy(newID: newID)
+        projects[target]!.append(copy)
+        return copy.id
+    }
+
+    public func plateName(of project: ProjectID) throws(EngineError) -> String {
+        _ = try objectsOf(project)
+        return ownPlates[project]?.name ?? ""
+    }
+
+    public func setPlateName(_ name: String, of project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        try MockPlate.check(name: name)
+        ownPlates[project, default: MockPlate()].name = name
+    }
+
+    public func plateSettings(of project: ProjectID) throws(EngineError) -> ObjectSettings {
+        _ = try objectsOf(project)
+        let process = try settings(.process, slot: 0), plate = try plate(), own = ownPlates[project]?.used(on: plate) ?? [:]
+        var below = process.values.filter { PlateSetting(rawValue: $0.key) != nil }
+        below[PlateSetting.plateType.rawValue] = .text(plate.type)
+        for key in [PlateSetting.firstLayerOrder, .otherLayersOrder] { below[key.rawValue] = .list([]) }
+        return ObjectSettings(values: below.merging(own) { $1 }, changed: below.filter { own[$0.key] != nil }, variants: process.variants)
+    }
+
+    public func changePlateSetting(_ key: String, to value: SettingValue, of project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        var changed = ownPlates[project] ?? MockPlate()
+        try changed.set(key, to: value, settings: settings, plate: plate(), filaments: selected.filaments.count)
+        ownPlates[project] = changed
+    }
+
+    public func resetPlateSetting(_ key: String?, of project: ProjectID) throws(EngineError) {
+        _ = try objectsOf(project)
+        guard let key else {
+            ownPlates[project]?.changes = [:]
+            return
+        }
+        try MockPlate.check(key: key)
+        ownPlates[project]?.changes[key] = nil
+    }
+
+    public func plateSettingRules(of project: ProjectID) throws(EngineError) -> [SettingRule] {
+        let own = try plateSettings(of: project).values, values = try settings(.process, slot: 0).values.merging(own) { $1 }
+        var rules = MockSettingRules.rules(for: .process, values, definitions: settings.definitions, ofObject: true).filter { own[$0["key"] as! String] != nil }
+        if try plate().types.isEmpty {
+            rules.insert(["key": PlateSetting.plateType.rawValue, "enabled": false, "visible": true,
+                          "reason": "The selected printer does not support multiple bed types."], at: 0)
+        }
+        return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_project_setting_rules_json")
+    }
+
+    public func takeOverPlate(_ number: Int, of url: URL, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning] {
+        _ = try objectsOf(project)
+        guard let file = try MockProjectFile.read(url), file.plateList.indices.contains(number - 1) else {
+            throw EngineError(.invalidArgument, "\(url.lastPathComponent) has no plate \(number).")
+        }
+        var plate = MockPlate(name: file.plates?[number - 1] ?? "", changes: file.plateSettings?[number - 1] ?? [:], filaments: file.filaments.count)
+        let used = plate.used(on: try self.plate()), slots = selected.filaments.count
+        var warnings: [[String: Any]] = plate.changes.keys.filter { used[$0] == nil }.map {
+            ["text": "This printer has no such plate type to choose. The selected type is used.", "setting": $0]
+        }
+        plate.changes = used
+        for key in [PlateSetting.firstLayerOrder.rawValue, PlateSetting.otherLayersOrder.rawValue] where used[key] != nil && plate.filaments > slots {
+            warnings.append(["text": "The file has \(plate.filaments) filaments. Those that are missing here are left out.", "setting": key])
+        }
+        plate.fit(slots)
+        ownPlates[project] = plate
+        return try ContractJSON.decode(TakenOver.self, from: ContractJSON.encode(["warnings": warnings]), function: "sc_project_plate_take_over").warnings
+    }
+
+    private func fitPlates() {
+        for project in ownPlates.keys { ownPlates[project]!.fit(selected.filaments.count) }
+    }
+
+    /// The plate with the type that this project has.
+    private func plate(of project: ProjectID) throws(EngineError) -> BuildPlate {
+        var plate = try plate()
+        if case .text(let type)? = ownPlates[project]?.used(on: plate)[PlateSetting.plateType.rawValue] { plate.type = type }
+        return plate
     }
 
     public func splitIntoObjects(_ object: ObjectID, in project: ProjectID) throws(EngineError) -> SplitResult {
@@ -956,14 +1062,29 @@ public actor MockEngine: SlicerEngine {
 
     /// Not a real 3MF file, only something to share and to open again here: other apps cannot read it.
     public func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError) {
-        let plate = try plate(), placed = try objectsOf(project)
-        let objects = placed.map { object in
-            MockProjectFile.Object(name: object.name, positions: object.onPlate(object.positions), indices: object.indices, own: object.own,
-                                   parts: object.parts.map {
-                                       .init(name: $0.name, type: $0.type, positions: object.onPlate($0.positions), indices: $0.indices, own: $0.own)
-                                   }, layerRanges: object.layerRanges, painted: object.painted.named)
+        guard let pictures else { return try exportProjects([project], to: url, pictures: nil) }
+        try exportProjects([project], to: url) { _, picture in pictures(picture) }
+    }
+
+    public func exportProjects(_ projects: [ProjectID], to url: URL, pictures: ProjectPictureSource?) throws(EngineError) {
+        guard !projects.isEmpty, Set(projects).count == projects.count else {
+            throw EngineError(.invalidArgument, projects.isEmpty ? "There is no plate to save." : "A project can only be one plate of the file.")
         }
-        let picture = draw([.in3MF(.front)], of: placed, on: plate, with: pictures).isEmpty ? "none" : "Metadata/plate_1.png"
+        guard projects.count <= 36 else { throw EngineError(.validationError, "A file can have at most 36 plates.") }
+        let plate = try plate()
+        var objects: [MockProjectFile.Object] = [], drawn: [String] = []
+        for (number, project) in zip(1..., projects) {
+            let placed = try objectsOf(project)
+            objects += placed.map { object in
+                MockProjectFile.Object(name: object.name, positions: object.onPlate(object.positions), indices: object.indices, own: object.own,
+                                       parts: object.parts.map {
+                                           .init(name: $0.name, type: $0.type, positions: object.onPlate($0.positions), indices: $0.indices, own: $0.own)
+                                       }, layerRanges: object.layerRanges, painted: object.painted.named, plate: number)
+            }
+            if let pictures, !draw([.in3MF(.front)], of: placed, on: plate, with: { pictures(project, $0) }).isEmpty {
+                drawn.append("Metadata/plate_\(number).png")
+            }
+        }
         var changes: MockProjectFile.Changes = [:], parents: [String: [String: String]] = [:]
         for (kind, names) in [(PresetKind.printer, [selected.printer]), (.process, [selected.process]), (.filament, selected.filaments)] {
             for name in names {
@@ -973,7 +1094,9 @@ public actor MockEngine: SlicerEngine {
             }
         }
         let file = MockProjectFile(printer: selected.printer, process: selected.process, filaments: selected.filaments,
-                                   plateType: plate.type, changes: changes, parents: parents, objects: objects, picture: picture)
+                                   plateType: plate.type, changes: changes, parents: parents, objects: objects,
+                                   plates: projects.map { ownPlates[$0]?.name ?? "" }, plateSettings: projects.map { ownPlates[$0]?.used(on: plate) ?? [:] },
+                                   picture: drawn.isEmpty ? "none" : drawn.joined(separator: ", "))
         do {
             try file.data().write(to: url, options: .atomic)
         } catch {
@@ -995,7 +1118,7 @@ public actor MockEngine: SlicerEngine {
         guard !isSlicing else { throw EngineError(.busy, "Another slice is running.") }
         // Copy everything the job needs, so the project and the selection can change meanwhile.
         let objects = try objectsOf(project)
-        let plate = try plate()
+        let plate = try plate(of: project)
         let selection = selected
         // The only setting the mock's toolpaths follow, and only in the process.
         let layerHeight = try settings(.process, slot: 0).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
@@ -1257,12 +1380,15 @@ private struct MockProjectFile: Codable {
     let objects: [Object]
     /// The names of the plates. One without a name when nil.
     var plates: [String]?
+    /// The settings of their own, one for each of `plates`.
+    var plateSettings: [[String: SettingValue]]?
     let picture: String
 
     /// The document of `sc_file_plates_json`.
     var plateList: [[String: Any]] {
         (plates ?? [""]).enumerated().map { index, name in
-            ["number": index + 1, "name": name, "objects": objects.filter { $0.plate ?? 1 == index + 1 }.map(\.name)]
+            ["number": index + 1, "name": name, "objects": objects.filter { $0.plate ?? 1 == index + 1 }.map(\.name),
+             "settings": plateSettings?[index].keys.sorted() ?? []] as [String: Any]
         }
     }
 
@@ -1322,7 +1448,7 @@ private struct MockPicture {
 
 /// An object as read from its file, around its own centre, and its place on the plate.
 struct MockObject: Sendable {
-    let id: ObjectID
+    var id: ObjectID
     var name: String
     /// Of the printed parts.
     private(set) var positions: [SIMD3<Double>] = []

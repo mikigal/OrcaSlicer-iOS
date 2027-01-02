@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.hpp"
+#include "plate_settings.hpp"
 
 #include <libslic3r/Model.hpp>
 
@@ -34,6 +35,7 @@ struct sc_project
     Slic3r::Model model;
     FileObjects   files;
     LayerRangeIds layer_range_ids; // can be out of date, see core::update_layer_range_ids()
+    core::Plate   plate;
 };
 
 struct sc_snapshot
@@ -42,6 +44,7 @@ struct sc_snapshot
     const FileObjects   files;
     const LayerRangeIds layer_range_ids;
     const size_t        removed_filaments; // how many the engine had removed by then
+    const core::Plate   plate;
 };
 
 namespace core {

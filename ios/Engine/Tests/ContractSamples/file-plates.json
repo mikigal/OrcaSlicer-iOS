@@ -1,1 +1,1 @@
-[{"number": 1, "name": "", "objects": ["Box"]}, {"number": 2, "name": "Lids", "objects": ["Lid", "Lid"]}]
+[{"number": 1, "name": "", "objects": ["Box"], "settings": []}, {"number": 2, "name": "Lids", "objects": ["Lid", "Lid"], "settings": ["spiral_mode"]}]

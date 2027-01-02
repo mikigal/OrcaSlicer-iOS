@@ -119,8 +119,8 @@ TEST_CASE("The plates of a file", "[file objects]")
 {
     Engine         engine;
     const fs::path file = three_plates(engine);
-    CHECK(plates_of(engine, file) == json::parse(R"([{"number": 1, "name": "", "objects": ["20mm_cube.obj"]},
-        {"number": 2, "name": "Lids & more", "objects": ["20mm_cube.obj", "pyramid.obj"]}, {"number": 3, "name": "", "objects": []}])"));
+    CHECK(plates_of(engine, file) == json::parse(R"([{"number": 1, "name": "", "objects": ["20mm_cube.obj"], "settings": []},
+        {"number": 2, "name": "Lids & more", "objects": ["20mm_cube.obj", "pyramid.obj"], "settings": []}, {"number": 3, "name": "", "objects": [], "settings": []}])"));
 
     CHECK(plates_of(engine, CUBE) == json::array());
     CHECK(plates_of(engine, std::string(MODELS_DIR) + "/test_3mf/shared_mesh_components.3mf") == json::array());

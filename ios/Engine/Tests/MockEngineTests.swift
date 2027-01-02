@@ -272,6 +272,19 @@ struct MockEngineTests {
         #expect(try await second.vendors().contains { $0.id == "Prusa" && $0.installed })
     }
 
+    @Test func platesFollowTheContract() async throws {
+        try await checkPlateRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func ordersOfFilamentsConvertBothWays() {
+        let orders = [FilamentOrder(layers: 2...9, slots: [1, 0]), FilamentOrder(layers: 10...FilamentOrder.top, slots: [0, 1])]
+        #expect(SettingValue(orders) == .list(["2", "9", "2", "1", "10", "2147483646", "1", "2"]))
+        #expect(SettingValue(orders).filamentOrders(filaments: 2) == orders)
+        #expect(SettingValue([FilamentOrder]()).filamentOrders(filaments: 2) == [])
+        for wrong in [["2", "9", "1"], ["2", "9", "1", "x"], ["9", "2", "1", "2"]] { #expect(SettingValue.list(wrong).filamentOrders(filaments: 2) == nil) }
+        #expect(SettingValue.list([]).filamentOrders(filaments: 0) == nil)
+    }
+
     @Test func picturesFollowTheContract() async throws {
         try await checkPictureRules(MockEngine(behavior: .instant))
     }

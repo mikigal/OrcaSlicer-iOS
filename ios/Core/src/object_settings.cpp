@@ -89,9 +89,9 @@ struct Target
             throw Error(SC_INVALID_ARGUMENT, NAMES[int(scope())] + std::string(" has no setting \"") + key + "\".", key);
     }
     // The values where the target has none of its own.
-    DynamicPrintConfig inherited(sc_engine &engine) const
+    DynamicPrintConfig inherited(const sc_project &project) const
     {
-        DynamicPrintConfig config = core::current_config(engine, SC_PRESET_PROCESS, 0);
+        DynamicPrintConfig config = core::process_config(project);
         if (scope() != Scope::Object)
             override_settings(config, object.config, Scope::Object);
         return config;
@@ -291,8 +291,12 @@ sc_status sc_project_settings_json(sc_project *project, uint64_t object_id, uint
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, out);
+        if (core::is_plate(object_id, part_id)) {
+            *out = core::to_c_json(core::plate_settings_json(*project));
+            return;
+        }
         const Target             target    = find_target(*project, object_id, part_id);
-        const DynamicPrintConfig inherited = target.inherited(project->engine);
+        const DynamicPrintConfig inherited = target.inherited(*project);
         DynamicPrintConfig       config    = inherited;
         override_settings(config, target.own(), target.scope());
         json values = json::object(), changed = json::object();
@@ -312,8 +316,12 @@ sc_status sc_project_setting_rules_json(sc_project *project, uint64_t object_id,
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, out);
+        if (core::is_plate(object_id, part_id)) {
+            *out = core::to_c_json(core::plate_rules_json(*project));
+            return;
+        }
         const Target       target = find_target(*project, object_id, part_id);
-        DynamicPrintConfig config = target.inherited(project->engine);
+        DynamicPrintConfig config = target.inherited(*project);
         override_settings(config, target.own(), target.scope());
         *out = core::to_c_json(core::rules_json(core::object_setting_rules(project->engine, config), core::own_settings(target.scope())));
     });
@@ -323,9 +331,11 @@ sc_status sc_project_setting_set(sc_project *project, uint64_t object_id, uint64
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, key, value);
+        if (core::is_plate(object_id, part_id))
+            return core::set_plate_setting(*project, key, json::parse(value, nullptr, false));
         const Target target = find_target(*project, object_id, part_id);
         target.check(key);
-        const DynamicPrintConfig inherited = target.inherited(project->engine);
+        const DynamicPrintConfig inherited = target.inherited(*project);
         const ConfigOption      *replaced  = inherited.option(key);
         if (replaced == nullptr)
             throw Error(SC_INVALID_ARGUMENT, std::string("The process has no setting \"") + key + "\".", key);
@@ -349,6 +359,8 @@ sc_status sc_project_setting_reset(sc_project *project, uint64_t object_id, uint
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project);
+        if (core::is_plate(object_id, part_id))
+            return core::reset_plate_setting(*project, key);
         const Target target = find_target(*project, object_id, part_id);
         if (key != nullptr)
             target.check(key);

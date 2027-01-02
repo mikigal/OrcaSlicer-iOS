@@ -102,16 +102,22 @@ func decode<T: Decodable>(
 
 /// Lends the source to the core for one call. The core does not keep it.
 func withPictures(_ source: PlatePictureSource?, _ call: (UnsafePointer<sc_picture_source>?) -> sc_status) -> sc_status {
-    guard let source else { return call(nil) }
-    return withUnsafePointer(to: source) { source in
-        var pictures = sc_picture_source(context: UnsafeMutableRawPointer(mutating: source)) { context, wanted, rgba in
-            let source = context!.assumingMemoryBound(to: PlatePictureSource.self).pointee
-            guard let picture = PlatePicture(wanted!.pointee), let drawn = source(picture),
-                  drawn.count == picture.width * picture.height * 4 else { return false }
-            rgba!.update(from: drawn, count: drawn.count)
-            return true
-        }
-        return call(&pictures)
+    withPictures(source.map { [$0] }, call)
+}
+
+/// The same with a source for each plate.
+func withPictures(_ sources: [PlatePictureSource]?, _ call: (UnsafePointer<sc_picture_source>?) -> sc_status) -> sc_status {
+    guard let sources else { return call(nil) }
+    return sources.withUnsafeBufferPointer { sources in
+        call(sources.indices.map { index in
+            sc_picture_source(context: UnsafeMutableRawPointer(mutating: sources.baseAddress! + index)) { context, wanted, rgba in
+                let source = context!.assumingMemoryBound(to: PlatePictureSource.self).pointee
+                guard let picture = PlatePicture(wanted!.pointee), let drawn = source(picture),
+                      drawn.count == picture.width * picture.height * 4 else { return false }
+                rgba!.update(from: drawn, count: drawn.count)
+                return true
+            }
+        })
     }
 }
 

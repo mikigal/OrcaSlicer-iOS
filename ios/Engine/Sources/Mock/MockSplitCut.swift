@@ -6,7 +6,10 @@ final class MockSnapshot: ProjectSnapshot {
     let objects: [MockObject]
     /// How many the engine had removed by then.
     let removedFilaments: Int
-    init(objects: [MockObject], removedFilaments: Int) { (self.objects, self.removedFilaments) = (objects, removedFilaments) }
+    let plate: MockPlate
+    init(objects: [MockObject], removedFilaments: Int, plate: MockPlate) {
+        (self.objects, self.removedFilaments, self.plate) = (objects, removedFilaments, plate)
+    }
 }
 
 /// Triangles.

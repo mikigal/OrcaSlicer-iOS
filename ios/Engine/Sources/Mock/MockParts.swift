@@ -4,7 +4,7 @@ import simd
 /// What MockEngine's objects consist of, and the settings and filaments of their own. Follows the rules of sc_project_setting_set() and
 /// sc_project_filament_set().
 struct MockPart: Sendable {
-    let id: PartID
+    var id: PartID
     var name: String
     var type: ModelPart.PartType
     /// In the coordinates of the object.

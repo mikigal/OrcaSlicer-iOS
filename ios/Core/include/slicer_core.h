@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 19
+#define SC_CONTRACT_VERSION 20
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -284,15 +284,16 @@ sc_status sc_file_settings_apply(sc_engine *engine, const char *path, char **jso
 
 // --- Project ---------------------------------------------------------------------------------------------------------
 
-// Models on one plate. Slicing uses the engine's selected presets.
+// Models on one plate. Slicing uses the engine's selected presets. For several plates, use a project for each.
 typedef struct sc_project sc_project;
 
 sc_status sc_project_create(sc_engine *engine, sc_project **project, sc_error *error);
 void      sc_project_destroy(sc_project *project);
 
 // The plates of a 3MF project. Changes nothing, and is fast for large models too:
-// [{"number": 1, "name": "Lids", "objects": ["Lid", "Lid", "Box"]}]
-// "objects" has a name for each copy on the plate. "name" can be empty. The list is empty for other files.
+// [{"number": 1, "name": "Lids", "objects": ["Lid", "Lid", "Box"], "settings": ["spiral_mode"]}]
+// "objects" has a name for each copy on the plate. "name" can be empty. "settings" are the keys of the plate's own settings, see
+// sc_project_plate_take_over(). The list is empty for other files.
 sc_status sc_file_plates_json(const char *path, char **json, sc_error *error);
 
 // Adds the objects of an STL, OBJ, 3MF or STEP file and puts them together in the middle of the plate. `plate` is the "number"
@@ -315,6 +316,8 @@ typedef enum sc_file_content {
 //   2. Ask the user whether to take over the settings of the file. If not, there is nothing more to do.
 //   3. sc_file_settings_apply().
 //   4. sc_project_object_take_over() for each object that was added. They stand in their places now, so do not arrange them.
+//   5. sc_project_plate_take_over(). For a file with several plates, do steps 1, 4 and 5 with a project for each. Leave out step
+//      1 for a plate without objects.
 // Without step 3, or with fewer filaments than in the file, objects get the first filament instead of a missing one, and parts
 // that of their object. Settings that name one are left out, and what is painted with one loses its paint. "warnings" say so.
 //
@@ -324,6 +327,11 @@ typedef enum sc_file_content {
 // {"warnings": [{"text": "...", "setting": "layer_height"}]}
 // "warnings" say what could not be taken over. "setting" can be null.
 sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, uint32_t what, char **json, sc_error *error);
+
+// Gives the plate the name and the settings that this plate has in the file, and the place of its prime tower there. They replace
+// what the project has. `plate` is a "number" from sc_file_plates_json(), also of a plate without objects. Changes no objects.
+// Returns the same JSON as sc_project_object_take_over(). A setting that cannot be used here is left out with a warning.
+sc_status sc_project_plate_take_over(sc_project *project, const char *path, int32_t plate, char **json, sc_error *error);
 
 // [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
 //   "position": [128, 128, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...],
@@ -367,10 +375,38 @@ sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
 
+// Takes an object from `project` to `target`, another project of the same engine, with its parts, settings, filaments, painting,
+// and what its file says about it. It stands in the same place of that plate, which can be taken. For the old project this is as if
+// the object was removed.
+// `moved_id` is the ID it has now. The object and its parts keep their IDs, unless one of them is in `target` already. That
+// happens when a snapshot brought the object back to the project it was moved from.
+sc_status sc_project_object_move(sc_project *project, uint64_t object_id, sc_project *target, uint64_t *moved_id, sc_error *error);
+
+// The same for a copy, which gets new IDs. `target` can be the same project; then move the copy, or arrange the plate.
+sc_status sc_project_object_copy(sc_project *project, uint64_t object_id, sc_project *target, uint64_t *copy_id, sc_error *error);
+
+// The name of the plate, which is empty at first. Files have it, and a preset can use it as {plate_name} in G-code and file names.
+// SC_VALIDATION_ERROR for more than 250 characters, and for line breaks.
+sc_status sc_project_name(sc_project *project, char **name, sc_error *error); // release with sc_string_free()
+sc_status sc_project_name_set(sc_project *project, const char *name, sc_error *error);
+
 // Objects, their parts and ranges of their layers can have settings of their own, which replace those of the process. These
 // functions are like the mode "Objects" of the desktop app. `part_id` is the "id" of a part, a modifier or a range of layers, or 0
 // for the object itself. SC_INVALID_ARGUMENT for the other types of parts.
 // Where several have the same setting, a range replaces that of the part, and a modifier that of both.
+//
+// With 0 for both IDs, these functions are for the plate, except sc_project_filament_set(). A plate can have these for itself:
+//   "print_sequence", "spiral_mode", "skirt_start_angle"  as in the process
+//   "curr_bed_type"                "type" of one of the "types" in sc_plate_json(). It replaces the selected one. While a printer is
+//                                  selected that does not have this type, the plate has the selected one again.
+//   "first_layer_print_sequence"   The order in which the first layer is printed: the numbers of all filaments, which are the slots
+//                                  + 1, as in ["2", "1", "3"]. An empty list lets the engine choose, as does a reset.
+//   "other_layers_print_sequence"  The same for ranges of the other layers. Each one is its first layer, its last layer and the
+//                                  numbers of all filaments, one range after the other in the same list. The first layer is at least
+//                                  2, and 2147483646 stands for the top. Where ranges overlap, the later one counts.
+// sc_setting_definitions_json() does not have the last three. When a filament slot is added or removed, the orders follow.
+// Objects do not change with the plate: a vase prints well only without supports, for example, and the desktop app offers to
+// change such settings of the objects.
 
 // {"values": {"wall_loops": "4"}, "changed": {"wall_loops": "2"}, "variants": [{"extruder": 0, "name": "Direct Drive Standard"}]}
 // "values" has every setting that the object, part or range can have for itself, with the value it is printed with. "changed" are
@@ -399,18 +435,18 @@ sc_status sc_project_setting_rules_json(sc_project *project, uint64_t object_id,
 // SC_INVALID_ARGUMENT when there is no such slot, and for -1 with an object.
 sc_status sc_project_filament_set(sc_project *project, uint64_t object_id, uint64_t part_id, int32_t slot, sc_error *error);
 
-// The objects of a project at one moment: their shapes, parts and settings, how they stand, and their IDs. For undo, take one
-// before each change and restore it. That works for every change of the objects, also for removed ones and for tools that
-// make new objects. Presets and their settings are not in it: after a filament slot was removed, the restored objects follow
-// that, like those that were in the project then.
+// The objects of a project at one moment: their shapes, parts and settings, how they stand, and their IDs. Also the name and the
+// settings of the plate. For undo, take one before each change and restore it. That works for every change of the project, also
+// for removed objects and for tools that make new ones. To undo that an object was moved, restore both projects. Presets and their
+// settings are not in it: after a filament slot was removed, what is restored follows that, like what was in the project then.
 // It shares the triangles with the project, so it costs little. As long as it exists, it keeps those of removed objects.
 typedef struct sc_snapshot sc_snapshot;
 
 sc_status sc_project_snapshot_take(sc_project *project, sc_snapshot **snapshot, sc_error *error);
 
-// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. The snapshot stays
-// as it is and can be restored again. It does not need the project it was taken from. Open sc_painting again afterwards: one that
-// was open before can still have what is undone now, and would put it back.
+// The project gets the objects of the snapshot, with the IDs and the order they had, and loses all others. Its plate gets the name
+// and the settings. The snapshot stays as it is and can be restored again. It does not need the project it was taken from. Open
+// sc_painting again afterwards: one that was open before can still have what is undone now, and would put it back.
 sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *snapshot, sc_error *error);
 
 // Safe from any thread, unless the same snapshot is being restored.
@@ -719,8 +755,16 @@ typedef struct sc_picture_source {
 // replaced when the new one is complete.
 // Asks for SC_PICTURE_FRONT with 512 x 512 pixels; the core makes the smaller picture itself.
 // Addresses and passwords of printers and the folders the models came from are left out. To open such a file again as it was,
-// call sc_project_add_file(), sc_file_settings_apply() and sc_project_object_take_over().
+// follow the steps at sc_project_object_take_over().
 sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error);
+
+// The same with several projects of one engine, which become the plates 1, 2, 3 and so on of the file. Each has its objects, name,
+// settings and picture. A plate can be empty. `pictures` is NULL, or has as many sources as there are projects.
+// The desktop app puts the plates next to each other and goes by where an object stands. So one far outside its plate can be on
+// another plate there.
+// SC_VALIDATION_ERROR for more than 36 plates, which is all the desktop app can show.
+sc_status sc_projects_export_3mf(sc_project *const *projects, size_t count, const char *path, const sc_picture_source *pictures,
+                                 sc_error *error);
 
 // Triangles of one object as it stands on the plate (first instance), for display.
 typedef struct sc_mesh {

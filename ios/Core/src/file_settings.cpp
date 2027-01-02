@@ -192,6 +192,16 @@ std::optional<Pointfs> core::file_plate_shape(const sc_engine &engine, const std
     return settings ? std::optional(settings->config.option<ConfigOptionPoints>("printable_area")->values) : std::nullopt;
 }
 
+std::optional<Vec2d> core::file_tower_place(const sc_engine &engine, const std::string &path, int32_t plate)
+{
+    const std::optional<FileSettings> settings = read_settings(engine, path);
+    const DynamicPrintConfig         &printer  = engine.presets.printers.get_edited_preset().config;
+    if (!settings || !settings->places_prime_tower || *settings->config.option("printable_area") != *printer.option("printable_area"))
+        return {};
+    const auto place = [&](const char *key) { return settings->config.option<ConfigOptionFloats>(key)->get_at(size_t(plate - 1)); };
+    return Vec2d(place("wipe_tower_x"), place("wipe_tower_y"));
+}
+
 // --- Finding our presets ---------------------------------------------------------------------------------------------
 
 static const Preset *find_preset(sc_engine &engine, sc_preset_kind kind, FileSettings &settings, size_t place)

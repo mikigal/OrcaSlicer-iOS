@@ -13,7 +13,9 @@ add_library(slicer_core STATIC
     src/painting.cpp src/painting.hpp
     src/parts.cpp src/parts.hpp
     src/picture.cpp src/picture.hpp
+    src/plate_settings.cpp src/plate_settings.hpp
     src/plate_tools.cpp
+    src/plates.cpp
     src/preset_files.cpp
     src/prime_tower.cpp src/prime_tower.hpp
     src/project.cpp src/project.hpp

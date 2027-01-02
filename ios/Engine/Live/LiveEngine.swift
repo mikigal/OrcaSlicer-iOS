@@ -493,6 +493,74 @@ public actor LiveEngine: SlicerEngine {
         }
     }
 
+    // MARK: Plates
+
+    public func moveObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID {
+        let project = try handle(project), target = try handle(target)
+        var id: ObjectID = 0
+        try check { sc_project_object_move(project.pointer, object, target.pointer, &id, $0) }
+        return id
+    }
+
+    public func copyObject(_ object: ObjectID, from project: ProjectID, to target: ProjectID) throws(EngineError) -> ObjectID {
+        let project = try handle(project), target = try handle(target)
+        var id: ObjectID = 0
+        try check { sc_project_object_copy(project.pointer, object, target.pointer, &id, $0) }
+        return id
+    }
+
+    public func plateName(of project: ProjectID) throws(EngineError) -> String {
+        let project = try handle(project)
+        var name: UnsafeMutablePointer<CChar>?
+        defer { sc_string_free(name) }
+        try check { sc_project_name(project.pointer, &name, $0) }
+        return String(cString: name!)
+    }
+
+    public func setPlateName(_ name: String, of project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        // The core would end the name there.
+        guard !name.utf8.contains(0) else { throw EngineError(.validationError, "The name of a plate cannot have control characters.") }
+        try check { sc_project_name_set(project.pointer, name, $0) }
+    }
+
+    // The core takes 0 as the ID of the plate. No object has it.
+
+    public func plateSettings(of project: ProjectID) throws(EngineError) -> ObjectSettings {
+        try settings(of: 0, part: nil, in: project)
+    }
+
+    public func changePlateSetting(_ key: String, to value: SettingValue, of project: ProjectID) throws(EngineError) {
+        try changeSetting(key, to: value, of: 0, part: nil, in: project)
+    }
+
+    public func resetPlateSetting(_ key: String?, of project: ProjectID) throws(EngineError) {
+        try resetSetting(key, of: 0, part: nil, in: project)
+    }
+
+    public func plateSettingRules(of project: ProjectID) throws(EngineError) -> [SettingRule] {
+        try settingRules(of: 0, part: nil, in: project)
+    }
+
+    public func takeOverPlate(_ number: Int, of url: URL, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning] {
+        let project = try handle(project), number = Int32(exactly: number) ?? 0 // no plate has this number
+        return try decode(TakenOver.self, "sc_project_plate_take_over") {
+            sc_project_plate_take_over(project.pointer, url.path(percentEncoded: false), number, $0, $1)
+        }.warnings
+    }
+
+    public func exportProjects(_ projects: [ProjectID], to url: URL, pictures: ProjectPictureSource?) throws(EngineError) {
+        var handles: [ProjectHandle] = []
+        for project in projects { handles.append(try handle(project)) }
+        let pointers = handles.map { Optional($0.pointer) }
+        let sources: [PlatePictureSource]? = pictures.map { source in projects.map { project in { picture in source(project, picture) } } }
+        try check { error in
+            withExtendedLifetime(handles) {
+                withPictures(sources) { sc_projects_export_3mf(pointers, pointers.count, url.path(percentEncoded: false), $0, error) }
+            }
+        }
+    }
+
     // MARK: Settings of objects, parts and ranges of layers
 
     // The core takes 0 for the object itself. No part or range has this ID.

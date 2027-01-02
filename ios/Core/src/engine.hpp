@@ -79,6 +79,8 @@ void select_instead(sc_engine &engine, sc_preset_kind kind, const std::string &n
 // Call after the printer or its settings changed.
 void update_plate_type(sc_engine &engine);
 
+// What the desktop app offers in its sidebar for the selected printer. Empty when it shows nothing.
+std::vector<Slic3r::BedType> selectable_plate_types(sc_engine &engine);
 // Whether there are kinds of plates to choose from for the selected printer.
 bool has_plate_types(sc_engine &engine);
 

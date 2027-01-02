@@ -370,6 +370,8 @@ public struct FilePlate: Decodable, Sendable, Equatable, Identifiable {
     public let name: String
     /// A name for each copy on the plate.
     public let objects: [String]
+    /// The keys of the plate's own settings, for `takeOverPlate`.
+    public let settings: [String]
 
     public var id: Int { number }
 }

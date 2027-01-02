@@ -1,4 +1,5 @@
 #include "prime_tower.hpp"
+#include "plate_settings.hpp"
 
 #include <libslic3r/ClipperUtils.hpp>
 #include <libslic3r/FilamentMixer.hpp>
@@ -76,6 +77,7 @@ void core::place_prime_tower(sc_engine &engine)
 
     presets.project_config.option<ConfigOptionFloats>("wipe_tower_x")->values = {place.x()};
     presets.project_config.option<ConfigOptionFloats>("wipe_tower_y")->values = {place.y()};
+    forget_tower_places(engine);
 }
 
 const WipeTowerData *core::printed_prime_tower(const Print &print)

@@ -35,6 +35,7 @@ struct FilePlate
     int                      number = 0;
     std::string              name;
     std::vector<std::string> objects; // the name of each copy
+    core::FilePlateData      data;
 };
 
 // The engine only finds the plates while it reads the models, which takes long for large ones.
@@ -69,7 +70,9 @@ static std::vector<FilePlate> read_plates(const std::string &path)
             continue;
         FilePlate plate{std::atoi(find(item, "plater_id").c_str()), find(item, "plater_name")};
         for (const auto &[inner_tag, copy] : item)
-            if (inner_tag == "model_instance")
+            if (inner_tag == "metadata")
+                plate.data.emplace(copy.get("<xmlattr>.key", ""), copy.get("<xmlattr>.value", ""));
+            else if (inner_tag == "model_instance")
                 if (const auto object = names.find(find(copy, "object_id")); object != names.end())
                     plate.objects.push_back(object->second);
         plates.push_back(std::move(plate));
@@ -103,6 +106,33 @@ struct PlateLayout
     Vec2d middle, pitch;
     int   count, columns;
 };
+
+Vec2d core::plate_offset(const Pointfs &shape, size_t count, int number)
+{
+    const PlateLayout layout(shape, count);
+    return layout.middle_of(number) - layout.middle;
+}
+
+// Pauses, and changes of the filament at a height.
+static bool has_gcode_at_layers(const std::string &path, int plate)
+{
+    using boost::property_tree::ptree;
+    const std::optional<std::string> text = core::read_3mf_entry(path, "Metadata/custom_gcode_per_layer.xml");
+    if (!text || text->empty())
+        return false;
+    ptree tree;
+    try {
+        std::istringstream stream(*text);
+        read_xml(stream, tree);
+    } catch (const boost::property_tree::ptree_error &) {
+        throw Error(SC_FILE_ERROR, "The list of pauses in this file is damaged.");
+    }
+    static const ptree EMPTY;
+    for (const auto &[tag, item] : tree.get_child("custom_gcodes_per_layer", EMPTY))
+        if (tag == "plate" && item.get("plate_info.<xmlattr>.id", 0) == plate && item.count("layer") != 0)
+            return true;
+    return false;
+}
 
 // --- Reading ---------------------------------------------------------------------------------------------------------
 
@@ -345,8 +375,29 @@ sc_status sc_file_plates_json(const char *path, char **out, sc_error *error)
         require(__func__, path, out);
         json plates = json::array();
         for (const FilePlate &plate : read_plates(path))
-            plates.push_back({{"number", plate.number}, {"name", plate.name}, {"objects", plate.objects}});
+            plates.push_back({{"number", plate.number}, {"name", plate.name}, {"objects", plate.objects}, {"settings", core::settings_in_file(plate.data)}});
         *out = core::to_c_json(plates);
+    });
+}
+
+sc_status sc_project_plate_take_over(sc_project *project, const char *path, int32_t plate, char **out, sc_error *error)
+{
+    return guard(error, SC_FILE_ERROR, [&] {
+        require(__func__, project, path, out);
+        const std::vector<FilePlate> plates = read_plates(path);
+        const auto found = std::find_if(plates.begin(), plates.end(), [plate](const FilePlate &item) { return item.number == plate; });
+        if (found == plates.end())
+            throw Error(SC_INVALID_ARGUMENT, "The file has no plate " + std::to_string(plate) + ".");
+        const std::optional<Vec2d> tower    = core::file_tower_place(project->engine, path, plate);
+        const bool                 pauses   = has_gcode_at_layers(path, plate);
+        json                       warnings = core::take_over(*project, found->name, found->data);
+        if (pauses)
+            warn(warnings, "The plate has pauses or changes of the filament at some layers in its file. This app does not read them.");
+        if (tower) {
+            project->plate.config.set_key_value("wipe_tower_x", new ConfigOptionFloats{tower->x()});
+            project->plate.config.set_key_value("wipe_tower_y", new ConfigOptionFloats{tower->y()});
+        }
+        *out = core::to_c_json({{"warnings", std::move(warnings)}});
     });
 }
 

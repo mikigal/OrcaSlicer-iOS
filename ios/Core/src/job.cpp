@@ -37,7 +37,8 @@ struct sc_job
         : engine(engine)
         , callbacks(callbacks)
         , model(project.model)
-        , config(core::slicing_config(engine))
+        , config(core::slicing_config(project))
+        , plate_name(project.plate.name)
         , is_bbl_printer(engine.presets.is_bbl_vendor())
         , print(std::make_unique<Print>())
     {
@@ -47,7 +48,7 @@ struct sc_job
         // The app can be in the background when the files are written, and cannot draw there.
         const core::PlatePictures app(source, model, config, core::Shown::Printed);
         draw_pictures(app);
-        printer_file = std::make_unique<core::Sliced3mf>(engine, app);
+        printer_file = std::make_unique<core::Sliced3mf>(project, app);
     }
 
     void           find_places();
@@ -70,6 +71,7 @@ struct sc_job
     const sc_job_callbacks callbacks;
     Model                  model;
     DynamicPrintConfig     config;
+    std::string            plate_name;
     const bool             is_bbl_printer;
     ThumbnailsList         pictures; // in the G-code
 
@@ -184,6 +186,7 @@ void sc_job::process_and_export()
             report(status.percent, status.text);
     });
     print->is_BBL_printer() = is_bbl_printer; // validate() depends on it
+    print->set_plate_name(plate_name);
     print->set_check_multi_filaments_compatibility(true);
 
     const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
@@ -228,6 +231,8 @@ void sc_job::process_and_export()
         filaments.push_back({{"slot", slot}, {"length", volume / (M_PI * diameter * diameter / 4.)}, {"weight", volume * density / 1000.}});
     }
     sliced->set_moves(gcode.moves);
+    std::replace(plate_name.begin(), plate_name.end(), '/', '_'); // it can be in the name of the file
+    print->set_plate_name(plate_name);
     sliced->summary = {{"time", gcode.print_statistics.modes[size_t(PrintEstimatedStatistics::ETimeMode::Normal)].time},
                        {"layers", sliced->layers.size()},
                        {"filaments", std::move(filaments)},

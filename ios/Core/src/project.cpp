@@ -329,7 +329,8 @@ sc_status sc_project_snapshot_take(sc_project *project, sc_snapshot **snapshot, 
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, snapshot);
         core::update_layer_range_ids(*project); // so that they are the same after restoring
-        *snapshot = new sc_snapshot{project->model, project->files, project->layer_range_ids, project->engine.removed_filaments.size()};
+        *snapshot = new sc_snapshot{project->model, project->files, project->layer_range_ids, project->engine.removed_filaments.size(),
+                                    project->plate};
     });
 }
 
@@ -341,6 +342,10 @@ sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *sn
         Model            model  = snapshot->model;
         auto             files  = snapshot->files;
         auto             ids    = snapshot->layer_range_ids;
+        core::Plate      plate  = snapshot->plate;
+        for (size_t i = snapshot->removed_filaments; i < engine.removed_filaments.size(); ++i)
+            core::forget_filament(plate, engine.removed_filaments[i]);
+        core::fit_filaments(plate, engine.presets.filament_presets.size());
         for (ModelObject *object : model.objects) {
             for (size_t i = snapshot->removed_filaments; i < engine.removed_filaments.size(); ++i)
                 core::forget_filament(*object, engine.removed_filaments[i]);
@@ -349,6 +354,7 @@ sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *sn
         project->model           = std::move(model); // cannot fail halfway
         project->files           = std::move(files);
         project->layer_range_ids = std::move(ids);
+        project->plate           = std::move(plate);
     });
 }
 
