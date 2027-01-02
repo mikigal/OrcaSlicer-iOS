@@ -116,7 +116,7 @@ private struct PlateView: View {
         }
         // Their content is in the column now.
         .onChange(of: isWide) { (showsModels, showsPresets) = (false, false) }
-        .failureAlert(workspace)
+        .failureAlert(workspace, isVisible: navigation.tab != .settings && !showsPresets && !workspace.isFirstRun && workspace.presetImport == nil)
         .workspaceNotices(workspace, isCovered: showsModels || showsPresets || navigation.isImporting || workspace.isFirstRun)
     }
 

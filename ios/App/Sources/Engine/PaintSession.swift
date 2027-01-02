@@ -35,7 +35,13 @@ final class PaintSession {
     private let engine: any SlicerEngine
     private let device: any MTLDevice
     private let colors: [SIMD4<UInt8>]
-    private var waiting: [SurfaceHit] = []
+    private enum Order {
+        /// Points that belong together, with the brush a person had at that moment.
+        case stroke([SurfaceHit], PaintBrush)
+        case clear
+    }
+
+    private var waiting: [Order] = []
     private var last: SurfaceHit?
     private var work: Task<Void, Never>?
 
@@ -81,33 +87,38 @@ final class PaintSession {
         camera = ray.origin
         // Filling again and again along the way would only take time.
         if tool == .fill, !isNew { return true }
-        if isNew { last = nil }
-        if waiting.isEmpty, let last { waiting.append(last) }
-        waiting.append(hit)
+        let brush = brush
+        // More points of the same stroke go to the engine together.
+        if !isNew, let last, case .stroke(let hits, let old)? = waiting.last, old.value == brush.value, hits.last == last {
+            waiting[waiting.count - 1] = .stroke(hits + [hit], brush)
+        } else {
+            waiting.append(.stroke((isNew ? nil : last).map { [$0, hit] } ?? [hit], brush))
+        }
         last = hit
         start()
         return true
     }
 
+    func clear() {
+        waiting.append(.clear)
+        start()
+    }
+
+    /// One order after the other, as they came.
     private func start() {
         guard work == nil else { return }
         work = Task {
             while !waiting.isEmpty {
-                let hits = waiting, brush = brush
-                waiting = []
-                do { try await engine.paint(hits, with: brush, in: id) } catch { failed(error) }
+                do {
+                    switch waiting.removeFirst() {
+                    case .stroke(let hits, let brush): try await engine.paint(hits, with: brush, in: id)
+                    case .clear: try await engine.clearPainting(id)
+                    }
+                } catch {
+                    failed(error)
+                }
                 await show()
             }
-            work = nil
-        }
-    }
-
-    func clear() {
-        let before = work
-        work = Task {
-            await before?.value
-            do { try await engine.clearPainting(id) } catch { failed(error) }
-            await show()
             work = nil
         }
     }

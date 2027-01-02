@@ -121,6 +121,86 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Filaments of models
+
+    private func giveFilament(_ slot: Int, _ w: Workspace) async throws {
+        await w.openSettings(of: w.models[0].id)
+        await w.selectFilament(slot, in: try #require(w.objectSettings))
+        await w.closeObjectSettings()
+    }
+
+    /// The numbers in our files are those from before.
+    @Test func modelsKeepTheirFilamentWhenAnotherSlotGoes() async throws {
+        let suite = "test-\(UUID().uuidString)", store = plateStore(), selection = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite); store.clear() }
+        let w = try await launch(store, selection)
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        for _ in 0..<2 { await w.addFilament() }
+        try await giveFilament(1, w)
+        await w.removeFilament(slot: 0)
+        #expect(w.models[0].object.filament == 0 && !w.canUndo, "earlier steps have the old numbers")
+        await w.duplicate(w.models[0].id)
+        #expect(w.models.last?.object.filament == 0)
+        w.savePlate()
+        let next = try await launch(store, selection)
+        #expect(next.models.map(\.object.filament) == [0, 0, 0] && next.failure == nil && next.notice == nil)
+    }
+
+    @Test func modelsGetTheirFilamentsBackWithThePrinter() async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle", mini = "Bambu Lab A1 mini 0.4 nozzle"
+        await w.select(.printer, mini)
+        await w.select(.printer, x1c)
+        for _ in 0..<2 { await w.addFilament() }
+        await w.open([try model("cube-20mm.stl")])
+        try await giveFilament(2, w)
+        try await paint(w, .filaments, at: fromAbove)
+        #expect(w.models[0].object.painted == [.filaments])
+        w.selected = w.models[0].id
+
+        await w.select(.printer, mini)
+        #expect(w.selection.filaments.count == 1 && w.models[0].object.filament == 0 && w.models[0].object.painted.isEmpty)
+        #expect(w.notice?.text.contains("cube-20mm.stl") == true && w.failure == nil)
+        w.closeNotice()
+        // Another model that changes here writes a file with all of them.
+        await w.add(.cube)
+        w.selected = w.models[1].id
+        let place = w.models[1].object.placement.position
+        try await paint(w, .seam, at: Ray(origin: [Float(place.x), Float(place.y), 100], direction: [0, 0, -1]))
+        await w.select(.printer, x1c)
+        #expect(w.models.first?.object.filament == 2 && w.models.first?.object.painted.contains(.filaments) == true)
+        #expect(w.notice == nil && w.failure == nil)
+    }
+
+    @Test func aMissingFilamentDoesNotTakeTheLaterOnesAlong() async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle", petg = "Bambu PETG HF @BBL X1C"
+        await w.settings.change(.init(kind: .filament, key: "filament_cost", index: 0), to: "9")
+        try await w.savePreset(.filament, slot: 0, as: "Mine", replacing: false)
+        await w.select(.filament, slot: 1, "Mine")
+        await w.select(.filament, slot: 0, "Bambu PLA Basic @BBL X1C")
+        await w.select(.filament, slot: 2, petg)
+        await w.select(.printer, "Bambu Lab A1 mini 0.4 nozzle")
+        while w.selection.filaments.count > 1 { await w.removeFilament(slot: 1) }
+        await w.deletePreset(.filament, "Mine")
+        #expect(w.failure == nil)
+        await w.select(.printer, x1c)
+        #expect(w.selection.filaments.count == 3 && w.selection.filaments.last == petg, "\(w.selection.filaments)")
+        #expect(w.notice?.text.contains("Mine") == true)
+    }
+
+    @Test func aDeletedPrinterGivesTheOneBeforeItsSettingsBack() async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle"
+        await w.select(.process, "0.16mm Optimal @BBL X1C")
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "6")
+        await w.settings.change(.init(kind: .printer, key: "machine_end_gcode", index: 0), to: "M84")
+        try await w.savePreset(.printer, slot: 0, as: "Workshop", replacing: false)
+        await w.select(.process, "0.28mm Extra Draft @BBL X1C")
+        await w.deletePreset(.printer, "Workshop")
+        #expect(w.failure == nil && w.selection.printer == x1c && w.selection.process == "0.16mm Optimal @BBL X1C")
+        #expect(w.settings.presets[.process]?.values["wall_loops"] == .text("6"))
+        // The change of the printer itself went into the other one.
+        #expect(w.settings.presets[.printer]?.changed.isEmpty == true)
+    }
+
     // MARK: What a project says about its models
 
     @Test func aProjectKeepsItsPlacesPaintAndSettings() async throws {
@@ -230,6 +310,54 @@ struct WorkspaceTests {
     }
 
     private let fromAbove = Ray(origin: [128, 128, 100], direction: [0, 0, -1])
+
+    @Test func strokesStayApartAndInOrder() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        await w.startPainting(.supports, on: w.models[0].id)
+        #expect(!w.canUndo && w.isBusy)
+        await w.undo()
+        #expect(w.models.count == 1, "the step before belongs to the plate without the painting")
+        let session = try #require(w.painting)
+        session.tool = .fill
+        // All before the engine has answered once.
+        session.touch(fromAbove, isNew: true)
+        session.clear()
+        session.value = 2
+        session.touch(Ray(origin: [128, 0, 10], direction: [0, 1, 0]), isNew: true)
+        session.value = 1
+        await session.finish()
+        #expect(session.surfaces.count == 1)
+        let box = try #require(session.surfaces.first).bounds
+        #expect(session.surfaces[0].color == session.color(of: 2) && abs(box.max.y - 118) < 0.01 && abs(box.min.y - 118) < 0.01)
+        await w.finishPainting(keeps: true)
+        #expect(w.models[0].object.painted == [.supports])
+    }
+
+    /// iOS can end the app while somebody paints.
+    @Test func anUnfinishedPaintingIsSavedToo() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        for keeps in [false, true] {
+            await w.startPainting(.seam, on: w.models[0].id)
+            let session = try #require(w.painting)
+            session.tool = .fill
+            session.touch(fromAbove, isNew: true)
+            await w.saveEverything()
+            #expect(w.painting != nil)
+            // In a folder of its own, because a launch deletes what it does not need.
+            let copy = plateStore()
+            defer { copy.clear() }
+            try FileManager.default.copyItem(at: store.folder, to: copy.folder)
+            #expect(try await launch(copy).models.first?.object.painted == [.seam])
+            await w.finishPainting(keeps: keeps)
+            #expect(w.models.first?.object.painted == (keeps ? [.seam] : []) && w.failure == nil)
+        }
+        await w.undo()
+        #expect(w.models.first?.object.painted.isEmpty == true)
+    }
 
     /// Several colours are seen all the time, and move with the model.
     @Test func paintedFilamentsAreShown() async throws {
@@ -521,8 +649,9 @@ struct WorkspaceTests {
         await other.select(.process, "Strong")
         #expect(other.settings.presets[.process]?.values["wall_loops"] == .text("6"))
 
-        // Again, only when it may replace the one that is there.
-        await other.open([file])
+        // Again, only when it may replace the one that is there. Two files are two questions.
+        await other.open([file, file])
+        other.closePresetImport()
         found = try #require(other.presetImport)
         #expect(found.presets[0].exists)
         other.closePresetImport()

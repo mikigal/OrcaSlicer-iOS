@@ -314,8 +314,9 @@ private struct VendorList: View {
 
 extension View {
     /// Shows what went wrong outside of slicing.
-    func failureAlert(_ workspace: Workspace) -> some View {
-        alert("That Did Not Work", isPresented: Binding(get: { workspace.failure != nil }, set: { if !$0 { workspace.failure = nil } })) {
+    /// - Parameter isVisible: false when something else shows it. Two alerts for the same failure would get in each other's way.
+    func failureAlert(_ workspace: Workspace, isVisible: Bool = true) -> some View {
+        alert("That Did Not Work", isPresented: Binding(get: { workspace.failure != nil && isVisible }, set: { if !$0 { workspace.failure = nil } })) {
             Button("OK") {}
         } message: {
             Text(workspace.failure ?? "")

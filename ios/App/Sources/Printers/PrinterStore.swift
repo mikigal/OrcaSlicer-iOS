@@ -119,6 +119,9 @@ final class PrinterStore {
     /// - Parameter file: makes the file, or says where it is.
     func send(_ file: @escaping @Sendable () async throws -> URL, as name: String, to printer: Printer, options: PrintOptions, finished: @escaping () -> Void) {
         guard !isSending else { return }
+        var options = options
+        // Also when a screen forgets to ask.
+        if !canStartPrints { options.startsPrinting = false }
         sending = .running(printer: printer.id, progress: 0)
         // A little extra time when the app goes to the background. iOS decides how much; a large file may need longer.
         let background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.cancelSending() }

@@ -33,7 +33,16 @@ final class EngineSession {
         self.make = make
         // iOS can end the app at any time from here on.
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.workspace?.savePlate() }
+            MainActor.assumeIsolated {
+                guard let workspace = self?.workspace else { return }
+                // At once what can be written at once, and then the rest, which needs the engine.
+                workspace.savePlate()
+                let time = UIApplication.shared.beginBackgroundTask()
+                Task {
+                    await workspace.saveEverything()
+                    UIApplication.shared.endBackgroundTask(time)
+                }
+            }
         }
     }
 

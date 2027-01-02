@@ -90,6 +90,7 @@ struct SettingsScreen: View {
             case .failure(let error): workspace.show(error)
             }
         }
+        .failureAlert(workspace, isVisible: AppNavigation.shared.tab == .settings && !workspace.isFirstRun && workspace.presetImport == nil)
         .sheet(item: $saving) { section in
             SavePresetSheet(workspace: workspace, kind: section.preset, slot: section.preset == .filament ? model.filamentSlot : 0)
         }

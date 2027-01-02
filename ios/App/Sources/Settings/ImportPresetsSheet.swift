@@ -49,7 +49,8 @@ struct ImportPresetsSheet: View {
                         isImporting = true
                         Task {
                             await workspace.importPresets(file, replacing: names(wanted.filter(\.exists)))
-                            dismiss()
+                            isImporting = false
+                            if workspace.failure == nil { dismiss() }
                         }
                     }
                     .disabled(wanted.isEmpty || isImporting)
@@ -57,6 +58,7 @@ struct ImportPresetsSheet: View {
                 }
             }
         }
+        .failureAlert(workspace)
         .interactiveDismissDisabled(isImporting)
         .blocksMenuBar()
     }

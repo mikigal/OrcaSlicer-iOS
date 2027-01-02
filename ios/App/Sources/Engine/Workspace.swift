@@ -72,12 +72,16 @@ final class Workspace {
 
     /// Where a model came from: our copy of its file, and its place among the objects of that file.
     fileprivate struct Source: Equatable {
-        let file: URL
-        let index: Int
+        /// Grows with each change of the model itself. The same one can move to a newer file.
+        var version = 0
+        var file: URL
+        var index: Int
         /// Of a project with several plates; nil for everything in the file.
         var plate: Int?
         /// What to take from the file besides the shape: it is our own 3MF of a model that was painted or changed.
         var content: FileContent = []
+
+        static func == (a: Source, b: Source) -> Bool { a.version == b.version }
     }
 
     /// A model in an earlier or later state of the plate.
@@ -164,7 +168,9 @@ final class Workspace {
     var failure: String?
     /// Projects whose settings a person can use instead of the own ones. The screen asks for the first one.
     private(set) var offeredSettings: [ProjectSettings] = []
-    private(set) var presetImport: PresetImport?
+    private var presetImports: [PresetImport] = []
+    /// A person looks at one after the other.
+    var presetImport: PresetImport? { presetImports.first }
     /// Projects that are not open yet, because a person has to choose one of their plates.
     private(set) var offeredPlates: [PlateChoice] = []
     /// The screen shows them one after another.
@@ -183,6 +189,8 @@ final class Workspace {
     var isBusy: Bool { changes > 0 || painting != nil }
     /// Somebody paints on a model. Everything else waits.
     private(set) var painting: PaintSession?
+    /// The plate without the painting, when it was saved before it was finished.
+    private var beforePainting: [Item]?
     /// Somebody changes the settings of one model.
     private(set) var objectSettings: ObjectSettingsSession?
     /// Nobody has chosen a printer yet.
@@ -204,6 +212,9 @@ final class Workspace {
     /// Our copies and the files of changed models.
     private var files: Set<URL> = []
     private var nextKey = 0
+    private var nextVersion = 1
+    /// Models that lack something of their file, because this printer has fewer filaments. It comes back with them.
+    private var stripped: Set<Int> = []
     /// Grows with every change of the plate, the presets and the settings that the engine has taken.
     private var revision = 0 {
         didSet {
@@ -363,21 +374,40 @@ final class Workspace {
             try await engine.selectPreset(.printer, slot: 0, name: name)
             // Presets that fit both printers keep their changes in the engine, and those belong to the printer from before.
             try await resetChanges()
-            guard let setup = printers.first(where: { $0.id == name }) else { return }
-            let saved = setup.selection
-            // A preset can be gone after an update. The engine has then chosen one that fits.
-            try? await engine.selectPreset(.process, slot: 0, name: saved.process)
-            for (slot, name) in saved.filaments.enumerated() { try? await engine.selectPreset(.filament, slot: slot, name: name) }
-            for slot in (saved.filaments.count..<max(saved.filaments.count, try await engine.selection().filaments.count)).reversed() {
-                try? await engine.removeFilament(slot: slot)
-            }
-            if let type = saved.plateType { try? await engine.selectPlateType(type) }
-            try await resetChanges()
-            var lost: [String] = []
-            for entry in setup.settings { lost += await restore(entry) }
-            tellLost(lost)
+            try await restoreSetup()
         }
+        await perform { [self] in try await completeStripped() }
         if failure == nil { rememberPrinter() }
+    }
+
+    /// What was chosen for the printer the engine has now, when it is one of `printers`.
+    private func restoreSetup() async throws {
+        let name = try await engine.selection().printer, count = try await engine.selection().filaments.count
+        guard let setup = printers.first(where: { $0.id == name }) else { return }
+        let saved = setup.selection
+        // A preset can be gone after an update. The engine has then chosen one that fits.
+        try? await engine.selectPreset(.process, slot: 0, name: saved.process)
+        var gone: [String] = []
+        for (slot, name) in saved.filaments.enumerated() {
+            do { try await engine.selectPreset(.filament, slot: slot, name: name) } catch {
+                gone.append(name)
+                // Something has to be in the slot, or the later ones would be lost too.
+                let now = try await engine.selection().filaments
+                if slot >= now.count, let last = now.last { try await engine.selectPreset(.filament, slot: slot, name: last) }
+            }
+        }
+        if saved.filaments.count < count {
+            // The engine takes the filaments away from models that have them.
+            for model in models where sources[model.key]?.content.isEmpty == false { stripped.insert(model.key) }
+        }
+        for slot in (saved.filaments.count..<max(saved.filaments.count, try await engine.selection().filaments.count)).reversed() {
+            try? await engine.removeFilament(slot: slot)
+        }
+        if let type = saved.plateType { try? await engine.selectPlateType(type) }
+        try await resetChanges()
+        var lost = gone
+        for entry in setup.settings { lost += await restore(entry) }
+        tellLost(lost)
     }
 
     /// Selects the printer and does not ask again. nil keeps the selected one.
@@ -427,7 +457,15 @@ final class Workspace {
     }
 
     func removeFilament(slot: Int) async {
-        await changeSelection { [self] in try await engine.removeFilament(slot: slot) }
+        await changeSelection { [self] in
+            try await engine.removeFilament(slot: slot)
+            // The numbers of the filaments in our files, and in earlier steps, mean other ones now.
+            if history.states.joined().contains(where: { !$0.source.content.isEmpty }) { history.clear() }
+            if let changed = models.first(where: { sources[$0.key]?.content.isEmpty == false && !stripped.contains($0.key) }) {
+                try await keep(changed.id)
+                history.clear()
+            }
+        }
     }
 
     func selectPlateType(_ id: PlateType.ID) async {
@@ -452,13 +490,18 @@ final class Workspace {
     /// names the preset in the G-code.
     func savePreset(_ kind: PresetKind, slot: Int, as name: String, replacing: Bool) async throws {
         await settings.finishChanges()
+        let old = selectedName(kind, slot: slot)
         var failed: (any Error)?
         await perform { [self] in
+            // Going back to this printer brings back what was chosen for it until now.
+            if kind == .printer { rememberPrinter() }
             do { try await engine.savePreset(kind, slot: slot, as: name, replacing: replacing) } catch { return failed = error }
             revision += 1
             try await reload()
         }
         if let failed { throw failed }
+        // The printer it was made from is as it was stored again.
+        if kind == .printer, name != old, let i = printers.firstIndex(where: { $0.id == old }) { printers[i].settings.removeAll { $0.kind == Int(PresetKind.printer.rawValue) } }
         rememberPrinter()
     }
 
@@ -470,8 +513,10 @@ final class Workspace {
             if kind == .printer {
                 printers.removeAll { $0.id == name }
                 store?.savePrinters(printers)
+                if name == selection.printer { try await restoreSetup() }
             }
         }
+        await perform { [self] in try await completeStripped() }
         if failure == nil { rememberPrinter() }
     }
 
@@ -483,7 +528,7 @@ final class Workspace {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: url, to: file)
-            presetImport = PresetImport(file: file, presets: try await engine.presetsInFile(file))
+            presetImports.append(PresetImport(file: file, presets: try await engine.presetsInFile(file)))
         } catch {
             try? FileManager.default.removeItem(at: folder)
             report(error)
@@ -491,8 +536,8 @@ final class Workspace {
     }
 
     func closePresetImport() {
-        guard let file = presetImport?.file else { return }
-        presetImport = nil
+        guard !presetImports.isEmpty else { return }
+        let file = presetImports.removeFirst().file
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
     }
 
@@ -603,7 +648,8 @@ final class Workspace {
             var added: [Int] = []
             for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
                 keys[object.id] = nextKey
-                sources[nextKey] = Source(file: file, index: index, plate: plate)
+                sources[nextKey] = Source(version: nextVersion, file: file, index: index, plate: plate)
+                nextVersion += 1
                 added.append(nextKey)
                 nextKey += 1
             }
@@ -652,7 +698,9 @@ final class Workspace {
             let middle = plateBox.center
             plate = try await engine.plate()
             try await moveModels(by: plateBox.center - middle)
-            try await takeOver(offer.hasPlaces ? [.settings, .painting, .places] : [.settings, .painting], offer.keys)
+            // Only when nothing else came to the plate meanwhile.
+            let isAlone = offer.hasPlaces && models.allSatisfy { offer.keys.contains($0.key) }
+            try await takeOver(isAlone ? [.settings, .painting, .places] : [.settings, .painting], offer.keys)
         }
     }
 
@@ -663,6 +711,8 @@ final class Workspace {
             guard let key = keys[object.id], wanted.contains(key), !object.fileContent.intersection(content).isEmpty else { continue }
             warnings += try await engine.takeOver(object.fileContent.intersection(content), for: object.id, in: project).map(\.text.translated)
             sources[key]?.content = content
+            sources[key]?.version = nextVersion
+            nextVersion += 1
             if let i = models.firstIndex(where: { $0.id == object.id }) { models[i].paint = nil }
             revision += 1
         }
@@ -758,9 +808,28 @@ final class Workspace {
         }
     }
 
+    /// For the moment when the app goes to the background: also what a person is still painting, or changing for one model.
+    func saveEverything() async {
+        if let session = painting {
+            await session.finish()
+            await perform { [self] in
+                guard painting === session else { return }
+                if beforePainting == nil { beforePainting = items }
+                if try await engine.applyPainting(session.id) {
+                    revision += 1
+                    try await keep(session.model.id)
+                }
+            }
+        } else if let session = objectSettings, session.hasChanged {
+            await session.settings.finishChanges()
+            await perform { [self] in try await keep(session.id) }
+        }
+        savePlate()
+    }
+
     /// Writes the plate at once, before iOS can end the app. Does nothing in the middle of a change, which saves it later.
     func savePlate() {
-        guard !isBusy else { return }
+        guard changes == 0 else { return }
         rememberPrinter()
         guard let plateStore else { return }
         var plate = PlateStore.Plate()
@@ -811,7 +880,8 @@ final class Workspace {
             plate = try await engine.plate()
             var left: [Int: PlateStore.Model] = [:]
             for model in saved.models {
-                sources[nextKey] = Source(file: plateStore.url(of: model), index: model.index, plate: model.plate, content: FileContent(rawValue: model.content ?? 0))
+                sources[nextKey] = Source(version: nextVersion, file: plateStore.url(of: model), index: model.index, plate: model.plate, content: FileContent(rawValue: model.content ?? 0))
+                nextVersion += 1
                 left[nextKey] = model
                 nextKey += 1
             }
@@ -980,11 +1050,12 @@ final class Workspace {
         await session.finish()
         painting = nil
         await perform { [self] in
-            let before = items
+            let before = beforePainting ?? items, wasSaved = beforePainting != nil
+            beforePainting = nil
             var failed: (any Error)?
             if keeps {
                 do {
-                    if try await engine.applyPainting(session.id) {
+                    if try await engine.applyPainting(session.id) || wasSaved {
                         revision += 1
                         try await keep(session.model.id)
                         history.record(before)
@@ -994,6 +1065,7 @@ final class Workspace {
                 } catch { failed = error }
             }
             await engine.closePainting(session.id)
+            if !keeps, wasSaved { try await go(to: before) }
             if let failed { throw failed }
         }
     }
@@ -1020,33 +1092,40 @@ final class Workspace {
 
     private var items: [Item] { models.compactMap { model in sources[model.key].map { Item(key: model.key, source: $0, placement: model.object.placement) } } }
 
-    var canUndo: Bool { history.canUndo && restorings == 0 && !isOpening }
-    var canRedo: Bool { history.canRedo && restorings == 0 && !isOpening }
+    /// A painting or the settings of a model are one step, and that is not finished.
+    private var canStep: Bool { restorings == 0 && !isOpening && painting == nil && objectSettings == nil }
+    var canUndo: Bool { history.canUndo && canStep }
+    var canRedo: Bool { history.canRedo && canStep }
 
     func undo() async { await restore { $0.undo(from: $1) } }
     func redo() async { await restore { $0.redo(from: $1) } }
 
     private func restore(_ step: @escaping (inout PlateHistory<[Item]>, [Item]) -> [Item]?) async {
+        guard painting == nil, objectSettings == nil else { return }
         restorings += 1
         defer { restorings -= 1 }
         await perform { [self] in
             guard let target = step(&history, items) else { return }
-            do {
-                let staying = models.filter { model in target.contains { $0.key == model.key && $0.source == sources[model.key] } }
-                for model in models where !staying.contains(where: { $0.key == model.key }) { try await engine.removeObject(model.id, from: project) }
-                try await bringBack(target.filter { item in !staying.contains { $0.key == item.key } })
-                for object in try await engine.objects(in: project) {
-                    if let item = target.first(where: { $0.key == keys[object.id] }), item.placement != object.placement {
-                        try await engine.placeObject(object.id, at: item.placement, in: project)
-                    }
+            try await go(to: target)
+        }
+    }
+
+    private func go(to target: [Item]) async throws {
+        do {
+            let staying = models.filter { model in target.contains { $0.key == model.key && $0.source == sources[model.key] } }
+            for model in models where !staying.contains(where: { $0.key == model.key }) { try await engine.removeObject(model.id, from: project) }
+            try await bringBack(target.filter { item in !staying.contains { $0.key == item.key } })
+            for object in try await engine.objects(in: project) {
+                if let item = target.first(where: { $0.key == keys[object.id] }), item.placement != object.placement {
+                    try await engine.placeObject(object.id, at: item.placement, in: project)
                 }
-                revision += 1
-                try await reloadModels()
-            } catch {
-                revision += 1
-                try? await reloadModels()
-                throw error
             }
+            revision += 1
+            try await reloadModels()
+        } catch {
+            revision += 1
+            try? await reloadModels()
+            throw error
         }
     }
 
@@ -1067,7 +1146,10 @@ final class Workspace {
         for (index, object) in try await engine.objects(in: project).filter({ !known.contains($0.id) }).enumerated() {
             if let (key, source) = wanted.first(where: { $0.value.index == index }) {
                 keys[object.id] = key
-                if !source.content.isEmpty { try await engine.takeOver(source.content, for: object.id, in: project) }
+                if !source.content.isEmpty {
+                    let warnings = try await engine.takeOver(source.content, for: object.id, in: project)
+                    if warnings.isEmpty { stripped.remove(key) } else { stripped.insert(key) }
+                }
             } else {
                 try await engine.removeObject(object.id, from: project)
             }
@@ -1079,7 +1161,9 @@ final class Workspace {
         let items = history.states.joined(), used = Set(models.map(\.key)).union(items.map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
-        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(offeredPlates.map(\.file))
+        // A painting, or the settings of a model, can still go back to where they began.
+        let open = (beforePainting ?? []) + (objectSettings?.before ?? [])
+        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(open.map(\.source.file)).union(offeredPlates.map(\.file))
         for file in files.subtracting(needed) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         files = needed
     }
@@ -1092,7 +1176,42 @@ final class Workspace {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try await engine.exportProject(project, to: file)
         files.insert(file)
-        sources[key] = Source(file: file, index: index, content: [.settings, .painting, .places])
+        sources[key] = Source(version: nextVersion, file: file, index: index, content: [.settings, .painting, .places])
+        nextVersion += 1
+        stripped.remove(key)
+        try await gather(in: file)
+    }
+
+    /// Lets all changed models come from the newest file, which has every one of them. Otherwise each would bring the whole plate
+    /// along at the next launch.
+    private func gather(in file: URL) async throws {
+        for (index, object) in try await engine.objects(in: project).enumerated() {
+            guard let key = keys[object.id], let source = sources[key], !source.content.isEmpty, !stripped.contains(key) else { continue }
+            sources[key]?.file = file
+            sources[key]?.index = index
+            sources[key]?.plate = nil
+            sources[key]?.content = [.settings, .painting, .places]
+        }
+    }
+
+    /// Loads models again that have more filaments than the printer from before.
+    private func completeStripped() async throws {
+        let wanted = models.filter { stripped.contains($0.key) }, chosen = models.first { $0.id == selected }?.key
+        guard !wanted.isEmpty else { return }
+        for model in wanted {
+            guard let source = sources[model.key] else { continue }
+            try await engine.removeObject(model.id, from: project)
+            keys[model.id] = nil
+            try await load(source.file, [model.key: source])
+            if let id = keys.first(where: { $0.value == model.key })?.key { try await engine.placeObject(id, at: model.object.placement, in: project) }
+        }
+        revision += 1
+        try await reloadModels()
+        if let chosen { selected = models.first { $0.key == chosen }?.id }
+        let lacking = models.filter { stripped.contains($0.key) }.map(\.object.name)
+        if !lacking.isEmpty {
+            tell(Notice(title: String(localized: "Not Enough Filaments"), text: String(localized: "These models have more filaments than this printer: \(lacking.formatted(.list(type: .and))). They get them back when you choose the other printer again.")))
+        }
     }
 
     // MARK: Placement

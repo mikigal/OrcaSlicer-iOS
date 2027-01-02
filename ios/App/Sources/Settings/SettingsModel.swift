@@ -208,6 +208,11 @@ final class SettingsModel {
             guard isCurrent(field), var items = presets[field.kind]?.values[field.key]?.texts, items.indices.contains(field.index),
                   items[field.index] != text else { return }
             items[field.index] = text
+            if isOfObject, definition.scope == .variant {
+                // Only this value is the model's own. The others go on following the process.
+                let other = (presets[field.kind]?.changed[field.key] ?? presets[field.kind]?.values[field.key])?.texts ?? []
+                for i in items.indices where i != field.index && other.indices.contains(i) && items[i] == other[i] { items[i] = "nil" }
+            }
             await send(definition, items, field)
         }
     }

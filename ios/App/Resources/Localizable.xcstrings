@@ -2083,6 +2083,16 @@
         }
       }
     },
+    "Not Enough Filaments" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Za mało filamentów"
+          }
+        }
+      }
+    },
     "Not Everything Came Back" : {
       "localizations" : {
         "pl" : {
@@ -3996,6 +4006,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie można uruchomić slicera"
+          }
+        }
+      }
+    },
+    "These models have more filaments than this printer: %@. They get them back when you choose the other printer again." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te modele mają więcej filamentów niż ta drukarka: %@. Wrócą do nich, gdy znów wybierzesz tamtą drukarkę."
           }
         }
       }

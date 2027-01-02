@@ -22,6 +22,12 @@ struct PlateHistory<State> {
         redoStates = redoStates.map(change)
     }
 
+    /// For a change nothing from before fits to.
+    mutating func clear() {
+        undoStates = []
+        redoStates = []
+    }
+
     /// The state to go back to. `current` is what redo brings back.
     mutating func undo(from current: State) -> State? {
         guard let state = undoStates.popLast() else { return nil }
