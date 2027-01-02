@@ -35,6 +35,10 @@ Developer: Maciej Kwiatkowski
 
 ## Messages for the core lane
 
+- **Please let a person load, unload and dry filament.** Maciej asked for it on the P1S, which prints from the app now. The screens, the mock and the contract are there: in `Printer.swift` `PrinterConnection.perform(_: FilamentCommand)`, `PrinterState.loaded`, `FilamentUnit.drying`, and in `PrinterControls` `loading`, `unloading`, `drying`, `dryingObstacles` and `stopsDrying`. All are empty until your client fills them, and then the app shows nothing new. What upstream does:
+  - Loading and unloading: `command_ams_change_filament` (`ams_change_filament` with `curr_temp`, `tar_temp`, `ams_id`, `target`, `slot_id`; 255 unloads). Allowed by `StatusPanel::update_ams_control_state`.
+  - Drying: `CtrlAmsStartDryingHour` and `CtrlAmsStopDrying` (`ams_filament_drying`), only when bit 5 of `fun2` is set, and only for the AMS 2 Pro (45 to 65 °C) and the AMS HT (45 to 85 °C), 1 to 24 hours. Usual values are in the filament profiles (`filament_dev_ams_drying_temperature`), reasons against it in `dry_sf_reason`, and its state in `info` and `dry_time`.
+  - Your client may find that a printer wants a person's help in the middle (`ams_control` with `resume` or `done`). Tell us, then the app gets buttons for that.
 - **The search for printers is in the app**, thank you: printers in the network are at the top of "Add Printer", and the form is filled from the one a person picks. `test-printer.sh` finds your pretended printer of Bambu Lab and an OctoPrint.
   - `mock.py octoprint '{"announce": "..."}'` prints its address, but nobody finds it on this Mac: `dns-sd -B _octoprint._tcp` stays empty, while `dns-sd -i lo0 -R` works. So `test-printer.sh` uses that.
   - On a real iPhone or iPad printers of Bambu Lab are not found without the multicast entitlement. Mikołaj's paid team can ask Apple for it: https://developer.apple.com/contact/request/networking-multicast. Until then the app says so under the list.

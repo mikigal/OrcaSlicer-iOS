@@ -248,6 +248,7 @@ private struct NozzleSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { AppNavigation.shared.finishTyping { dismiss() } }.accessibilityIdentifier(AccessibilityID.Control.done) } }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(.systemGroupedBackground))
         .blocksMenuBar()
     }
 
@@ -321,6 +322,7 @@ private struct TemperatureSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(.systemGroupedBackground))
         .blocksMenuBar()
     }
 }
@@ -360,6 +362,7 @@ private struct MotionSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(.systemGroupedBackground))
         .blocksMenuBar()
     }
 
@@ -403,51 +406,6 @@ private struct MotionSheet: View {
     private func send(_ command: PrinterCommand) { Task { problem = await perform(command) } }
 }
 
-/// The spools in the printer, each box with how damp it is.
-struct SpoolsView: View {
-    let state: PrinterState
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    private var units: [PrinterState.FilamentUnit] { state.units.isEmpty ? [.init(id: 0, label: "", trays: state.trays.map(\.id))] : state.units }
-
-    var body: some View {
-        ForEach(units) { unit in
-            VStack(alignment: .leading, spacing: 12) {
-                if !unit.label.isEmpty {
-                    HStack {
-                        Text(unit.label.fromPrinter).font(.subheadline.weight(.semibold))
-                        if let nozzle = unit.nozzle, state.nozzles.count == 2 { Text(nozzle == 0 ? "Left" : "Right").font(.footnote).foregroundStyle(Color.subdued) }
-                        Spacer()
-                        if let humidity = unit.humidity {
-                            Label(humidity.formatted(.percent.precision(.fractionLength(0))), systemImage: "humidity").font(.footnote.monospacedDigit()).foregroundStyle(Color.subdued)
-                        }
-                    }
-                }
-                let trays = unit.trays.compactMap { id in state.trays.first { $0.id == id } }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: textSize.isAccessibilitySize ? 2 : max(4, min(trays.count, 4))), spacing: 14) {
-                    ForEach(trays) { tray in spool(tray) }
-                }
-            }
-            .padding(.vertical, 6)
-        }
-    }
-
-    private func spool(_ tray: PrinterState.Tray) -> some View {
-        VStack(spacing: 4) {
-            Spool(color: tray.color)
-            // Right below the spool: names have one or two lines, and the bars stay at one height.
-            ZStack { if let remaining = tray.remaining { ProgressView(value: remaining).tint(Color.actionText).accessibilityLabel("Left on the spool") } }
-                .frame(width: 44, height: 6)
-            Text(tray.label.fromPrinter).font(.footnote.weight(.semibold))
-            Text(tray.product?.replacing("Bambu ", with: "") ?? tray.material ?? String(localized: "Empty")).font(.caption)
-            if let material = tray.material, let color = tray.color { Text(FilamentColors.bundled.name(color, of: tray.product ?? material)).font(.caption).foregroundStyle(Color.subdued) }
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Filament around the core: round where it meets the flange at the back. The one in front hides the other end.
 nonisolated private struct Winding: Shape {
     func path(in box: CGRect) -> Path {
@@ -466,7 +424,7 @@ nonisolated private struct Winding: Shape {
 }
 
 /// A spool from the side, in the colour of its filament.
-private struct Spool: View {
+struct Spool: View {
     /// "RRGGBB"; nil for an empty place.
     let color: String?
 
@@ -521,6 +479,7 @@ private struct FanSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(Color(.systemGroupedBackground))
         .blocksMenuBar()
     }
 }

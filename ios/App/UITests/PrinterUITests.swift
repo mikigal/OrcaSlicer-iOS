@@ -120,6 +120,43 @@ final class PrinterUITests: AppUITestCase {
         capture("presets-connected")
     }
 
+    func testLoadingAndDryingFilament() {
+        launch(screen: "printers", "-printers", "demo")
+        element(AccessibilityID.Printers.printer("Workshop")).tap()
+        // No audit of the two sheets: now and then it finds texts of the page behind them, without a name or a place.
+        let second = element(AccessibilityID.Control.spool("A2"))
+        func scroll(to target: XCUIElement) { for _ in 0..<8 where !target.exists || !target.isHittable { app.swipeUp(velocity: .slow) } }
+        XCTAssertTrue(element(AccessibilityID.Printers.status).waitForExistence(timeout: 10))
+        scroll(to: element(AccessibilityID.Control.dry))
+        capture("filament-offered")
+        second.tap()
+        XCTAssertTrue(element(AccessibilityID.Control.load).waitForExistence(timeout: 5))
+        XCTAssertFalse(element(AccessibilityID.Control.unload).exists)
+        capture("filament-load")
+        element(AccessibilityID.Control.load).tap()
+        // It is offered again when it is done, and then it can go out.
+        let dry = element(AccessibilityID.Control.dry)
+        sleep(5)
+        scroll(to: dry)
+        second.tap()
+        XCTAssertTrue(element(AccessibilityID.Control.unload).waitForExistence(timeout: 5))
+        app.buttons["Cancel"].firstMatch.tap()
+        sleep(1)
+        scroll(to: dry)
+        dry.tap()
+        let start = element(AccessibilityID.Control.startDrying)
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        capture("filament-dry")
+        start.tap()
+        let stop = element(AccessibilityID.Control.stopDrying)
+        sleep(2)
+        scroll(to: stop)
+        capture("filament-drying")
+        stop.tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Stop Drying' AND identifier != %@", AccessibilityID.Control.stopDrying)).firstMatch.tap()
+        XCTAssertTrue(dry.waitForExistence(timeout: 10))
+    }
+
     func testAnOfflinePrinterCanBeSaved() {
         launch(screen: "printers")
         element(AccessibilityID.Printers.addFirst).tap()

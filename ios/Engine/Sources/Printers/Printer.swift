@@ -172,10 +172,21 @@ public struct PrinterState: Sendable, Equatable {
         public let humidity: Double?
         /// An index of `nozzles`: where the filament goes. nil when there is only one, or when it can go to any.
         public let nozzle: Int?
+        /// Set while it dries its filament.
+        public let drying: Drying?
 
-        public init(id: Int, label: String, trays: [Int], humidity: Double? = nil, nozzle: Int? = nil) {
-            (self.id, self.label, self.trays, self.humidity, self.nozzle) = (id, label, trays, humidity, nozzle)
+        public init(id: Int, label: String, trays: [Int], humidity: Double? = nil, nozzle: Int? = nil, drying: Drying? = nil) {
+            (self.id, self.label, self.trays, self.humidity, self.nozzle, self.drying) = (id, label, trays, humidity, nozzle, drying)
         }
+    }
+
+    public struct Drying: Sendable, Equatable {
+        /// What it heats to, in degrees. nil when the printer does not say.
+        public let temperature: Double?
+        /// Seconds.
+        public let remaining: Double?
+
+        public init(temperature: Double?, remaining: Double?) { (self.temperature, self.remaining) = (temperature, remaining) }
     }
 
     public struct Nozzle: Sendable, Equatable {
@@ -200,6 +211,8 @@ public struct PrinterState: Sendable, Equatable {
     public var trays: [Tray] = []
     /// How `trays` are grouped. Empty when the printer does not say.
     public var units: [FilamentUnit] = []
+    /// IDs of the trays whose filament is in a nozzle now.
+    public var loaded: Set<Int> = []
     /// All nozzles, from the left to the right as a person sees them. `nozzle` is the one in use. Empty when nobody knows more than that.
     public var nozzles: [Nozzle] = []
     /// 0 to 1, for each fan the printer tells about.
@@ -250,9 +263,41 @@ public struct PrinterControls: Sendable, Equatable {
     public var canMove = false
     /// Nozzles whose filament can be pushed and pulled: none while it prints, and none that is too cold for that.
     public var extruding: Set<Int> = []
+    /// Trays whose filament can be brought into the nozzle now, and out of it. None while it prints or changes filament.
+    public var loading: Set<Int> = []
+    public var unloading: Set<Int> = []
+    /// By the ID of the unit: those that can begin to dry now.
+    public var drying: [Int: PrinterDryingLimits] = [:]
+    /// Units with a heater that cannot dry now, and why, in English.
+    public var dryingObstacles: [Int: String] = [:]
+    public var stopsDrying: Set<Int> = []
 
     public init() {}
     public var isEmpty: Bool { self == PrinterControls() }
+}
+
+/// What a unit can be told to do with damp filament.
+public struct PrinterDryingLimits: Sendable, Equatable {
+    public var temperature: ClosedRange<Double>
+    public var hours: ClosedRange<Int>
+    /// For what is in the unit: the filament that softens first decides.
+    public var usualTemperature: Double
+    public var usualHours: Int
+    /// The unit can turn the spools meanwhile.
+    public var canRotate: Bool
+
+    public init(temperature: ClosedRange<Double>, hours: ClosedRange<Int>, usualTemperature: Double, usualHours: Int, canRotate: Bool) {
+        (self.temperature, self.hours, self.usualTemperature, self.usualHours, self.canRotate) = (temperature, hours, usualTemperature, usualHours, canRotate)
+    }
+}
+
+/// An order about the spools. What `PrinterState.controls` does not allow fails with `.notAllowed`, and nothing is sent.
+public enum FilamentCommand: Sendable, Equatable {
+    /// From this tray into its nozzle. What is in there goes out first. The printer heats the nozzle by itself.
+    case load(tray: Int)
+    case unload(tray: Int)
+    case dry(unit: Int, temperature: Double, hours: Int, rotates: Bool)
+    case stopDrying(unit: Int)
 }
 
 /// An order for the hands-on controls. Each is checked by the client once more: what `PrinterState.controls` does not allow fails with
@@ -328,11 +373,17 @@ public protocol PrinterConnection: Actor {
     func stop() async throws(PrinterError)
     /// An order from the hands-on controls. Returns when the printer has taken it. The effect comes with `states()`.
     func perform(_ command: PrinterCommand) async throws(PrinterError)
+    /// The same for the spools. Returns when the printer has begun: loading takes minutes, and `states()` tells how it goes on.
+    func perform(_ command: FilamentCommand) async throws(PrinterError)
 }
 
 extension PrinterConnection {
     /// For clients without these controls. Their states have no `controls`, so the app never asks.
     public func perform(_ command: PrinterCommand) async throws(PrinterError) {
+        throw PrinterError(.notAllowed, "This app cannot control this printer by hand.")
+    }
+
+    public func perform(_ command: FilamentCommand) async throws(PrinterError) {
         throw PrinterError(.notAllowed, "This app cannot control this printer by hand.")
     }
 }

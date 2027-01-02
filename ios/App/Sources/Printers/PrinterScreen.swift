@@ -34,7 +34,7 @@ struct PrinterScreen: View {
                     status(printer, state)
                     if !store.showsPicture { picture }
                     if state.controls.isEmpty || !store.canControl(printer) { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state, problem: $problem) }
-                    if !state.trays.isEmpty { spools(state) }
+                    if !state.trays.isEmpty { spools(state, printer) }
                 } else if !printer.abilities.contains(.status) {
                     Text("This printer can receive files. What it is doing is shown on its own page.")
                 }
@@ -162,8 +162,14 @@ struct PrinterScreen: View {
         }
     }
 
-    private func spools(_ state: PrinterState) -> some View {
-        Section { SpoolsView(state: state) } header: { Text("Filament").foregroundStyle(Color.subdued) }
+    private func spools(_ state: PrinterState, _ printer: Printer) -> some View {
+        Section {
+            SpoolsView(state: state, controls: store.canControl(printer) ? state.controls : .init()) { command in
+                Task { do throws(PrinterError) { try await store.perform(command, on: printer); problem = nil } catch { problem = error.message.fromPrinter } }
+            }
+        } header: {
+            Text("Filament").foregroundStyle(Color.subdued)
+        }
     }
 
     private func details(_ printer: Printer) -> some View {

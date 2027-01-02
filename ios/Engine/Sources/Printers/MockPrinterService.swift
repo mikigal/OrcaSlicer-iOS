@@ -51,6 +51,7 @@ actor MockPrinter {
             state.chamber = .init(current: 27, target: 0)
             state.nozzles = [.init(.init(current: 26, target: 0), kind: "0.4 mm, hardened steel")]
             state.units = [.init(id: 0, label: "AMS-A", trays: [0, 1, 2, 3], humidity: 0.3)]
+            state.loaded = [0]
             state.fans = [.part: 0, .auxiliary: 0, .chamber: 0.3]
             state.isLightOn = true
             state.speed = .standard
@@ -117,6 +118,14 @@ actor MockPrinter {
         controls.hasSpeed = !state.isFree
         controls.canMove = state.isFree
         controls.extruding = state.isFree && (state.nozzle?.current ?? 0) >= 170 ? [0] : []
+        if state.isFree {
+            controls.loading = Set(state.trays.filter { $0.material != nil && !state.loaded.contains($0.id) }.map(\.id))
+            controls.unloading = state.loaded
+            controls.drying = [0: .init(temperature: 45...65, hours: 1...24, usualTemperature: 50, usualHours: 12, canRotate: true)]
+        } else {
+            controls.dryingObstacles = [0: "The printer is busy with another task."]
+        }
+        if state.units.contains(where: { $0.drying != nil }) { (controls.stopsDrying, controls.drying, controls.dryingObstacles) = ([0], [:], [:]) }
         return controls
     }
 
@@ -153,6 +162,35 @@ actor MockPrinter {
         }
         heat()
         return true
+    }
+
+    /// False when it is not possible now.
+    func perform(_ command: FilamentCommand) -> Bool {
+        let controls = controls
+        func setDrying(_ drying: PrinterState.Drying?) { change { $0.units = $0.units.map { .init(id: $0.id, label: $0.label, trays: $0.trays, humidity: $0.humidity, nozzle: $0.nozzle, drying: drying) } } }
+        switch command {
+        case .load(let tray):
+            guard controls.loading.contains(tray) else { return false }
+            exchange(to: [tray])
+        case .unload(let tray):
+            guard controls.unloading.contains(tray) else { return false }
+            exchange(to: [])
+        case .dry(let unit, let temperature, let hours, _):
+            guard let limits = controls.drying[unit], limits.temperature.contains(temperature), limits.hours.contains(hours) else { return false }
+            setDrying(.init(temperature: temperature, remaining: Double(hours) * 3600))
+        case .stopDrying(let unit):
+            guard controls.stopsDrying.contains(unit) else { return false }
+            setDrying(nil)
+        }
+        return true
+    }
+
+    private func exchange(to loaded: Set<Int>) {
+        change { $0.activity = .preparing("Changing filament") }
+        Task { [step] in
+            try? await Task.sleep(for: step * 20)
+            change { $0.activity = .idle; $0.loaded = loaded }
+        }
     }
 
     private func heat() {
@@ -270,6 +308,11 @@ actor MockPrinterConnection: PrinterConnection {
         if printer.address == "locked" {
             if case .light = command {} else { throw PrinterError(.rejected, "Failed to start a new task: filament loading/unloading not completed. [0502-4007]") }
         }
+        guard await machine().perform(command) else { throw PrinterError(.notAllowed, "The printer cannot do that now.") }
+    }
+
+    func perform(_ command: FilamentCommand) async throws(PrinterError) {
+        try await check()
         guard await machine().perform(command) else { throw PrinterError(.notAllowed, "The printer cannot do that now.") }
     }
 

@@ -217,6 +217,16 @@
         }
       }
     },
+    "%@ left" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pozostało %@"
+          }
+        }
+      }
+    },
     "%@ mm" : {
       "shouldTranslate" : false
     },
@@ -282,6 +292,16 @@
     },
     "%lld" : {
       "shouldTranslate" : false
+    },
+    "%lld °C" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld °C"
+          }
+        }
+      }
     },
     "%lld °C of %lld °C" : {
       "localizations" : {
@@ -1667,6 +1687,26 @@
         }
       }
     },
+    "Dry Filament…" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Susz filament…"
+          }
+        }
+      }
+    },
+    "Drying" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suszenie"
+          }
+        }
+      }
+    },
     "Duplicate" : {
       "localizations" : {
         "pl" : {
@@ -1893,6 +1933,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Filament można przesuwać tylko przy ciepłej dyszy i nie w trakcie druku."
+          }
+        }
+      }
+    },
+    "Filament that softens early, like PLA and TPU, needs a low temperature." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filament, który wcześnie mięknie, na przykład PLA i TPU, potrzebuje niskiej temperatury."
+          }
+        }
+      }
+    },
+    "Filament that softens early, like PLA and TPU, needs a low temperature. Turn the spools only when no filament is in the feeders." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filament, który wcześnie mięknie, na przykład PLA i TPU, potrzebuje niskiej temperatury. Obracaj szpule tylko wtedy, gdy w podajnikach nie ma filamentu."
           }
         }
       }
@@ -2297,6 +2357,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "W trybie LAN Only drukarka odłącza się od chmury Bambu Lab. Aplikacja Bambu Handy i drukowanie spoza Twojej sieci nie działają, dopóki go nie wyłączysz."
+          }
+        }
+      }
+    },
+    "In the nozzle" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W dyszy"
           }
         }
       }
@@ -2717,6 +2787,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Podgląd na żywo"
+          }
+        }
+      }
+    },
+    "Load into the Nozzle" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Załaduj do dyszy"
           }
         }
       }
@@ -5009,6 +5089,16 @@
         }
       }
     },
+    "Start Drying" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zacznij suszyć"
+          }
+        }
+      }
+    },
     "Start Print" : {
       "localizations" : {
         "pl" : {
@@ -5085,6 +5175,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zatrzymaj"
+          }
+        }
+      }
+    },
+    "Stop Drying" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatrzymaj suszenie"
+          }
+        }
+      }
+    },
+    "Stop drying?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatrzymać suszenie?"
           }
         }
       }
@@ -5365,6 +5475,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model ma dziury"
+          }
+        }
+      }
+    },
+    "The nozzle heats up for this. It takes a few minutes. Look at the printer's screen if it asks for help." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dysza się do tego nagrzeje. To potrwa kilka minut. Spójrz na ekran drukarki, jeśli poprosi o pomoc."
+          }
+        }
+      }
+    },
+    "The nozzle heats up, and the filament that is in it goes out first. This takes a few minutes. Look at the printer's screen if it asks for help." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dysza się nagrzeje, a filament, który w niej jest, najpierw z niej wyjdzie. To potrwa kilka minut. Spójrz na ekran drukarki, jeśli poprosi o pomoc."
           }
         }
       }
@@ -5675,6 +5805,16 @@
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
     },
+    "Time" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czas"
+          }
+        }
+      }
+    },
     "To" : {
       "localizations" : {
         "pl" : {
@@ -5765,6 +5905,16 @@
         }
       }
     },
+    "Turn the Spools" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obracaj szpule"
+          }
+        }
+      }
+    },
     "Turquoise" : {
       "localizations" : {
         "pl" : {
@@ -5801,6 +5951,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij"
+          }
+        }
+      }
+    },
+    "Unload from the Nozzle" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyładuj z dyszy"
           }
         }
       }

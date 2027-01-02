@@ -300,6 +300,10 @@ final class PrinterStore {
         guard canControl(printer) else { throw PrinterError(.notAllowed, "This printer cannot do that.") }
         do { try await connection(printer).perform(command) } catch { throw Self.explained(error, printer) }
     }
+    func perform(_ command: FilamentCommand, on printer: Printer) async throws(PrinterError) {
+        guard canControl(printer) else { throw PrinterError(.notAllowed, "This printer cannot do that.") }
+        do { try await connection(printer).perform(command) } catch { throw Self.explained(error, printer) }
+    }
     func pause(_ printer: Printer) async throws(PrinterError) { try await connection(printer).pause() }
     func resume(_ printer: Printer) async throws(PrinterError) { try await connection(printer).resume() }
     func stop(_ printer: Printer) async throws(PrinterError) { try await connection(printer).stop() }

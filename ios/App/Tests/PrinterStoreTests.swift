@@ -138,6 +138,34 @@ struct PrinterStoreTests {
         #expect(PinnedPresets.printer(store, model: model)?.name == "Garage" && PinnedPresets.printer(store, model: nil) == nil)
     }
 
+    @Test func filamentIsLoadedAndDriedOnlyWhereThePrinterOffersIt() async throws {
+        let store = store(), printer = bambu()
+        try store.add(printer, code)
+        defer { store.remove(printer.id) }
+        let watching = Task { await store.watch(printer) }
+        defer { watching.cancel() }
+        func wait(_ isDone: (PrinterState) -> Bool) async throws -> PrinterState {
+            for _ in 0..<1000 { if let state = store.states[printer.id], isDone(state) { return state }; try await Task.sleep(for: .milliseconds(2)) }
+            return try #require(store.states[printer.id])
+        }
+        let first = try await wait { $0.activity == .idle }
+        // The empty place and the one in the nozzle cannot be loaded.
+        #expect(first.loaded == [0] && first.controls.loading == [1, 2] && first.controls.unloading == [0])
+        await #expect(throws: PrinterError.self) { try await store.perform(.load(tray: 3), on: printer) }
+        try await store.perform(.load(tray: 1), on: printer)
+        #expect(try await wait { $0.isChangingFilament }.controls.loading.isEmpty)
+        #expect(try await wait { $0.activity == .idle }.loaded == [1])
+        await #expect(throws: PrinterError.self) { try await store.perform(.dry(unit: 0, temperature: 90, hours: 1, rotates: false), on: printer) }
+        try await store.perform(.dry(unit: 0, temperature: 50, hours: 4, rotates: false), on: printer)
+        let drying = try await wait { $0.units.first?.drying != nil }
+        #expect(drying.units.first?.drying == .init(temperature: 50, remaining: 14400) && drying.controls.stopsDrying == [0] && drying.controls.drying.isEmpty)
+        try await store.perform(.stopDrying(unit: 0), on: printer)
+        #expect(try await wait { $0.units.first?.drying == nil }.controls.drying[0] != nil)
+        // Nobody has allowed it on this one.
+        let real = PrinterStore(service: MockPrinterService(), defaults: nil, keychain: keychain, isSimulated: false)
+        await #expect(throws: PrinterError.self) { try await real.perform(.unload(tray: 0), on: printer) }
+    }
+
     @Test func aChangeOfFilamentIsNoPrint() {
         var state = PrinterState(.preparing("Changing filament"))
         #expect(state.isChangingFilament && !state.hasPrint && !state.isFree)
