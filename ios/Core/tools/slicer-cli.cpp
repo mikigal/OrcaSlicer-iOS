@@ -22,6 +22,8 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --filament NAME   filament preset; repeat it for more slots
   --output FILE     where to write the G-code
   --export-3mf FILE also save the project
+  --export-sliced-3mf FILE
+                    also write the sliced plate as a 3MF, which printers of Bambu Lab take
   --plate TYPE      plate type, for example "Textured PEI Plate"; the printer's default when left out
   --set KIND.KEY=VALUE
                     change a setting of the printer, the process or the first filament, for example
@@ -151,7 +153,7 @@ struct Progress
 
 int main(int argc, char **argv)
 {
-    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, settings_from;
+    std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, sliced_3mf, settings_from;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
     bool                     orient = false, arrange = false;
@@ -186,6 +188,7 @@ int main(int argc, char **argv)
         else if (option == "--output") output = value;
         else if (option == "--list") list = value;
         else if (option == "--export-3mf") export_3mf = value;
+        else if (option == "--export-sliced-3mf") sliced_3mf = value;
         else if (option == "--settings-from") settings_from = value;
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
@@ -320,6 +323,11 @@ int main(int argc, char **argv)
     std::puts(take(json).c_str());
     if (!output.empty())
         check(sc_result_export_gcode(result, output.c_str(), &error), error, "Writing the G-code");
+    if (!sliced_3mf.empty()) {
+        const auto writing = Clock::now();
+        check(sc_result_export_3mf(result, sliced_3mf.c_str(), &error), error, "Writing the sliced plate");
+        std::fprintf(stderr, "Wrote the sliced plate in %.2f s\n", seconds(writing));
+    }
 
     std::fprintf(stderr, "Engine %.2f s, install %.2f s, load %.2f s, place %.3f s, slice %.2f s; %zu moves, %zu layers; peak memory %.0f MB\n",
                  start_time, install_time, load_time, place_time, slice_time, preview.move_count, preview.layer_count, megabytes(peak_memory()));
