@@ -1,0 +1,87 @@
+# Builds the iOS app from main and sends it to TestFlight. Ours, not upstream's. Started by hand only:
+#
+#   gh workflow run ios-testflight.yml -R mikigal/OrcaSlicer-iOS                    build, sign and send
+#   gh workflow run ios-testflight.yml -R mikigal/OrcaSlicer-iOS -f upload=false    only build and check, without any secret
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Send the build to TestFlight
+        type: boolean
+        default: true
+
+permissions: {}
+
+# One after the other, and never stop one that is sending.
+concurrency:
+  group: ios-testflight
+
+jobs:
+  testflight:
+    name: ${{ inputs.upload && 'Send to TestFlight' || 'Build only' }}
+    if: github.ref == 'refs/heads/main'
+    # An image with Xcode 27. It has CMake, Ninja and jq.
+    runs-on: xcode-27
+    timeout-minutes: 300
+    # The secrets are there, and only main may use them.
+    environment: ${{ inputs.upload && 'testflight' || '' }}
+    permissions:
+      contents: write # for the tag of the build
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      # All commits, because their number is the build number, but files of this one only.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Install tools
+        run: brew install --quiet xcodegen autoconf automake libtool
+
+      # Everything the libraries are made from. They take most of the time and seldom change.
+      - name: Look for finished libraries
+        id: libraries
+        uses: actions/cache/restore@v6
+        with:
+          path: ios/build/iphoneos/prefix
+          key: ios-libraries-xcode-27.3-${{ hashFiles('deps/**', 'ios/deps/**', 'ios/cmake/**', 'ios/scripts/core/build-deps.sh') }}
+
+      - name: Build the libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: ios/scripts/core/build-deps.sh iphoneos
+
+      - name: Keep the libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ios/build/iphoneos/prefix
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+
+      - name: Build and check the app
+        if: ${{ !inputs.upload }}
+        run: ios/scripts/app/testflight.sh
+
+      - name: Prepare signing
+        if: inputs.upload
+        env:
+          DISTRIBUTION_CERTIFICATE: ${{ secrets.DISTRIBUTION_CERTIFICATE }}
+          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ios/scripts/app/testflight-signing.sh
+
+      - name: Build the app and send it to TestFlight
+        if: inputs.upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ios/scripts/app/testflight.sh --upload
+
+      - name: Show the logs of the core
+        if: failure()
+        run: tail -n 60 ios/build/downloads.log ios/build/iphoneos/*.log || true
