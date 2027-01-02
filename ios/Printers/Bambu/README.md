@@ -2,7 +2,7 @@
 
 `BambuPrinterService` connects to printers in LAN Only mode with Developer Mode on, without Bambu Lab's cloud and without its network plugin. The plugin's signatures are not used and not imitated: a printer that asks for them gives `.notAllowed`.
 
-Bambu Lab has not published the protocol. This code follows upstream's sources where they show it, and community notes for the rest. **Nothing here has met a real printer yet.** The mock printer in `../mock` was written from the same sources, so passing tests mean that the client is careful, not that a printer agrees.
+Bambu Lab has not published the protocol. This code follows upstream's sources where they show it, and community notes for the rest. **One real P1S has been connected so far** (2027-01-02, see `ios/docs/status/app.md`): it told its state, temperatures and trays, and refused the first print. No order by hand has reached a real printer yet. The mock printer in `../mock` was written from the same sources, so passing tests mean that the client is careful, not that a printer agrees.
 
 Tests: `ios/scripts/core/test-printers.sh`
 
@@ -24,6 +24,34 @@ Tests: `ios/scripts/core/test-printers.sh`
 Bambu Lab's network plugin, its cloud and its relay are not used and not imitated. Without LAN Only mode and Developer Mode, or with the live view switched off at the printer, there is no picture, only the reason. A printer that offers its video without encryption gets no connection, and no answer of a printer can lead the app to another address. Lengths, sizes of pictures and what waits in memory have limits.
 
 `../mock/bambu_camera.py` is both cameras, with faults to switch on. `../mock/make_pictures.swift` draws and encodes what they show. ffmpeg, which shares no code with this client, logs in to the mock in all four ways it offers and shows the right pictures.
+
+## By hand
+
+`BambuConnection.perform` moves the printer and sets its heaters, fans, light and speed. `PrinterState.controls` says what of it is possible at the moment. Both ask the same rules in `BambuControls`, so what is not offered is not sent either.
+
+**From the tap to the order.** The printer gets a `PINGREQ` first. When its answer is here, so is everything it has said before, and the order is made for that state; nothing is waited for in between. What the state does not allow fails with `.notAllowed` and the reason, and nothing is sent. What is left is the time in which the order is on its way, and there only the printer itself can refuse.
+
+**After the order.** It counts as taken when the printer confirms it, or when the next state shows what was wanted and the one before did not; a move shows nothing, so for it only the answer counts. Without an answer the connection is cut with a reset, not closed, so that the order cannot arrive minutes later out of some buffer. It is never sent again. Only one order that moves something is on its way at a time.
+
+**The rules.**
+
+- A model that upstream does not know, a state that is not complete, an update of the firmware, a laser or cutter in place of the nozzle, no Developer Mode: nothing at all. After a break of the connection the old state is thrown away, so there are no controls until a new one came.
+- Temperatures go up to the limits of upstream's `resources/printers`, and the printer can lower them but not raise them. The bed of an X1 goes to 110 °C where the mains have 220 V, and where the printer does not say what they have. Numbers that are negative, too large or no numbers are refused, not cut down.
+- The chamber: 0 or 40 °C and more, because the printer turns the heater off below. Only the X1E, X2D and H2 can heat it, and all but the X1E only while their air is in the heating mode. Upstream asks the person whether it may change the mode; here the person does it at the printer.
+- Homing, moving and filament only while the printer rests: not while it prints, prepares or is paused, in no stage such as homing or calibrating, not while the AMS or a change of the nozzle is at work. Upstream allows moving while a print is paused. Here it is refused, because the hot nozzle stands close above the part and the print goes on from where it was left.
+- An axis moves only when the printer says that it is homed, and the person is told to home first. Nothing homes by itself. Upstream offers homing instead of moving X or Y, but moves Z first and asks afterwards, and it takes a printer that does not say anything for homed.
+- One order moves X and Y by 50 mm at most, Z and filament by 10 mm. Newer models know only 1 and 10 mm.
+- Filament needs 170 °C, as in upstream, and what counts is how warm the nozzle is, not how warm it shall get.
+- Fans that the printer sets itself in the current mode of its air are left out. The second fan beside the plate of the P2S and X2D has no name in the app's protocol and cannot be set.
+- The speed can be set during a print only.
+
+**Up is more Z.** With more Z the nozzle is farther from the plate on every model: the plate of an X1 or P1 goes down, the head of an A1 goes up. Upstream's buttons say where the moving part goes, and its `command_axis_control` turns the sign of Y and Z around for models like the A1. The coordinates that reach the printer are the same as here; the tests compare them.
+
+**Two nozzles.** The app counts from the left, the printer calls the right one 0 and the left one 1 (`physical_extruder_map`). The temperature can be set for both, because the order names the nozzle. The one for filament has a number too, but upstream only ever puts the nozzle in use there, so only that one is offered. While the printer does not say which one it is, neither is.
+
+**Old and new commands.** Firmware with the fields `cfg`, `fun`, `aux` and `stat` takes commands of its own instead of G-code: for fans and filament always, for homing, moving and the bed when bits 32, 38 and 39 of `fun` say so. All others get G-code, letter by letter as upstream sends it.
+
+`../mock/bambu_machine.py` is a machine with heaters, axes and filament for six models. It takes each order only in the form of its model and writes down what would have done damage: moving before homing or in a print, cold filament.
 
 ## What the sources say
 
@@ -51,6 +79,19 @@ Upstream: `src/slic3r/GUI/DeviceManager.cpp`, `src/slic3r/GUI/DeviceCore`, `src/
 | A wrong code on port 6000 only ends the connection | ha-bambulab |
 | The P2S does not answer to TLS 1.3, so every connection offers 1.2 only | ha-bambulab |
 | Room for one viewer at a time | bambuddy and Bambu Lab's forum |
+| Orders by hand: names, fields and G-code; which ones instead of G-code; 1 and 10 mm | upstream, `DevAxisCtrl.cpp`, `DevFan.cpp`, `DevLampCtrl.cpp`, `DevChamberCtrl.cpp`, `DeviceManager.cpp`, `BBLPrinterAgent.cpp` |
+| Limits of nozzle, bed and chamber, which fans there are | upstream, `resources/printers`; a test compares |
+| 110 °C for the bed of an X1 at 220 V, and which bit says so | upstream, `get_bed_temperature_limit` |
+| 170 °C for filament, in the nozzle in use | upstream, `StatusPanel.cpp` |
+| The chamber: off below 40 °C, `errno` -2 with soft filament and -4 for too low, mode 1 heats | upstream, `DevChamberCtrl.cpp` and `DeviceManager.cpp` |
+| `home_flag`: bits 0 to 2 for the homed axes | upstream, `is_axis_at_home` |
+| Modes of the air and the fans that are free or off in each | upstream, `DevFan.cpp`; samples of ha-bambulab |
+| Numbers of the nozzles, 0 right and 1 left, and the state of both | upstream, `DevExtruderSystem.cpp` and `physical_extruder_map` in the profiles |
+| Which nozzle an AMS feeds, percent of humidity, names of filaments | upstream, `DevFilaSystem.cpp` and `bambu_filament_ids.json` |
+| What is left on a spool: only with the chip of Bambu Lab, and when it is turned on | upstream, `AMSItem.cpp` |
+| The stage of a stopped print stays there; stage 0 after turning on | ha-bambulab |
+| Answers to orders by hand look like the others | OpenBambuAPI, for G-code, speed and light; nobody has it for the newer commands |
+| HMS 0500-0500-0001-0007 when an order without a signature is dropped | bambuddy |
 | How the RTSP server logs in, packs and describes its video | nobody has written it down; the standards |
 
 ## To check on a real printer
@@ -71,3 +112,21 @@ Upstream: `src/slic3r/GUI/DeviceManager.cpp`, `src/slic3r/GUI/DeviceCore`, `src/
 14. What happens with a second viewer, for example Bambu Studio, and after leaving and coming back quickly.
 15. Whether the RTSP server closes the video after a minute although it gets `OPTIONS` twice in this time, and whether the P2S breaks off after some seconds, as bambuddy reports for other programs.
 16. How often the video has a picture that needs no others. Until one comes there is nothing to show, and after 20 seconds the app connects again.
+
+### Orders by hand
+
+For the first time with a person beside the printer who can switch it off, and with nothing on the plate. In this order nothing can break; stop at the first step that does something else than expected.
+
+1. Only look. Nozzles, fans, light and speed in the app are those on the printer's screen, each after a change at the printer. On an H2 or X2D the left nozzle is the left one. Spools, what is left on them and the humidity too.
+2. Light off and on. On an H2 both parts. This shows that orders arrive and are confirmed.
+3. With Developer Mode off: the light says that the mode has to be turned on.
+4. Each fan to 50 % and off again. That the right one turns. On a P2S, X2D or H2, which ones are offered in each mode of the air.
+5. Bed to 35 °C and off, then the nozzle to 50 °C and off. On printers with two nozzles the left one first, and that only this one gets warm.
+6. Homing. During it, moving is not offered, and afterwards it is. That `home_flag` gets its three bits, and what they say after turning the printer on, after a print and after the motors were switched off.
+7. Before homing, after turning the printer on: moving is refused with the sentence about homing.
+8. Z by +1 mm, with the head in the middle: the gap between nozzle and plate has to grow. Then +10, then −1. Only after that X and Y by 10 mm, and 50 mm last.
+9. With the nozzle at 220 °C and filament loaded: push 10 mm, pull 10 mm. While it is still cold, it is refused. With two nozzles only the one in use, and after a change at the printer the other one.
+10. A small print: moving, homing and filament are refused while it heats, prints and is paused. Speed during the print, and back to standard.
+11. The chamber of an X1E, X2D or H2 to 45 °C and off, without PLA or PETG in the printer. Then with PLA: the sentence about soft filament.
+12. Turn off the Wi-Fi of the phone in the moment after a tap on a fan. The app says that the printer did not confirm, and the order does not arrive later.
+13. How each of the newer commands is answered (`set_nozzle_temp`, `set_bed_temp`, `set_fan`, `back_to_center`, `xyz_ctrl`, `set_extrusion_length`). If not at all, moves end with "The printer did not confirm" although they were carried out.
