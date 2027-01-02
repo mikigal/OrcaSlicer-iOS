@@ -32,6 +32,7 @@ struct FileSettings
     Semver                    version;
     size_t                    filament_count = 0;
     std::vector<std::string>  unknown_keys; // marked as changed in the file; the engine drops them from its list
+    bool                      places_prime_tower = false;
 
     size_t                    printer_place() const { return filament_count + 1; }
     std::vector<std::string> &texts(const char *key) { return config.option<ConfigOptionStrings>(key, true)->values; }
@@ -150,7 +151,8 @@ static std::optional<FileSettings> read_settings(const sc_engine &engine, const 
         throw damaged;
     if (const auto version = Semver::parse(header["version"]))
         settings->version = *version;
-    settings->unknown_keys = find_unknown_keys(extracted.path);
+    settings->unknown_keys       = find_unknown_keys(extracted.path);
+    settings->places_prime_tower = stored.has("wipe_tower_x") && stored.has("wipe_tower_y");
 
     settings->config.apply(static_cast<const ConfigBase &>(FullPrintConfig::defaults()));
     settings->config += std::move(stored);
@@ -367,6 +369,10 @@ static core::Selection find_selection(sc_engine &engine, FileSettings &settings,
         warnings.add(std::string(error.what()) + " The value of the preset is used.", error.setting);
 
     selection.project = read.project_config;
+    if (!settings.places_prime_tower) { // what is here is a general default, which not every plate has room for
+        selection.project.erase("wipe_tower_x");
+        selection.project.erase("wipe_tower_y");
+    }
     fit_project_lists(selection.project, settings.filament_count, int(printer.config.option<ConfigOptionFloats>("nozzle_diameter")->size()));
     return selection;
 }

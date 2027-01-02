@@ -399,6 +399,33 @@ TEST_CASE("Projects from before version 2 keep their prime tower", "[file settin
     CHECK(process["values"]["prime_tower_infill_gap"] == "100%");
 }
 
+TEST_CASE("The prime tower stands where the project has it, or where its printer gets one", "[file settings][tower]")
+{
+    Engine         engine;
+    const fs::path file     = save(engine);
+    const auto     place    = [](const json &settings) { return json({settings["wipe_tower_x"], settings["wipe_tower_y"]}); };
+    json           expected = place(saved_settings(file));
+    SECTION("its own place")
+    {
+        expected = {{"100"}, {"120"}};
+        edit(file, [](json &settings) {
+            settings["wipe_tower_x"] = {"100"};
+            settings["wipe_tower_y"] = {"120"};
+        });
+    }
+    SECTION("none")
+    {
+        edit(file, [](json &settings) {
+            settings.erase("wipe_tower_x");
+            settings.erase("wipe_tower_y");
+        });
+    }
+    REQUIRE(engine.select(SC_PRESET_PRINTER, A1_MINI) == SC_OK);
+    REQUIRE(place(saved_settings(save(engine, "a1-mini.3mf"))) != expected);
+    apply(engine, file);
+    CHECK(place(saved_settings(save(engine, "opened.3mf"))) == expected);
+}
+
 TEST_CASE("Files without usable settings change nothing", "[file settings]")
 {
     Engine engine;

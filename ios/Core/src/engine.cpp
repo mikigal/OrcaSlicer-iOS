@@ -3,6 +3,8 @@
 #include "settings.hpp"
 
 #include <libslic3r_version.h>
+#include <libslic3r/GCode/WipeTower.hpp>
+#include <libslic3r/GCode/WipeTowerEstimate.hpp>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/Utils.hpp>
 
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <numeric>
 
 using namespace Slic3r;
 namespace fs = boost::filesystem;
@@ -200,6 +203,66 @@ void core::update_plate_type(sc_engine &engine)
     presets.project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(type));
 }
 
+// Puts the prime tower near the back of the selected printer's plate, with room for all selected filaments and at least for
+// two. As PartPlateList::set_default_wipe_tower_pos_for_plate() in the desktop app. Call after the printer changed.
+static void place_prime_tower(sc_engine &engine)
+{
+    PresetBundle      &presets = engine.presets;
+    DynamicPrintConfig config  = core::slicing_config(engine);
+
+    const auto *structure = config.option<ConfigOptionEnum<PrinterStructure>>("printer_structure");
+    const bool  i3        = structure != nullptr && structure->value == PrinterStructure::psI3;
+    Vec2d       place(i3 ? 0. : 165., 250.);
+    if (presets.printers.get_edited_preset().get_printer_type(&presets) == "N9")
+        place.y() = 160.;
+
+    std::vector<unsigned int> filaments(std::max<size_t>(presets.filament_presets.size(), 2));
+    std::iota(filaments.begin(), filaments.end(), 0);
+    if (presets.filament_presets.size() == 1) {
+        // Nothing is purged between one filament and itself, so many printers would get a tower that is too small for two.
+        // These are the volumes the engine gives a second filament.
+        const std::vector<double> &purge  = config.option<ConfigOptionFloats>("flush_volumes_vector")->values;
+        std::vector<double>       &matrix = config.option<ConfigOptionFloats>("flush_volumes_matrix")->values;
+        const double               volume = purge.size() < 2 ? 280. : purge[0] + purge[1];
+        const size_t               nozzles = matrix.size();
+        matrix.clear();
+        for (size_t i = 0; i < nozzles; ++i)
+            matrix.insert(matrix.end(), {0., volume, volume, 0.});
+    }
+    const WipeTowerFootprint tower = estimate_wipe_tower_footprint(config, resolve_wipe_tower_type(config), filaments,
+                                                                   config.opt_float("layer_height"), 0.);
+    const Vec2d              size(tower.width, tower.depth);
+    const double             margin = WIPE_TOWER_AUTO_MARGIN + tower.brim_width;
+
+    const Pointfs             &shape = config.option<ConfigOptionPoints>("printable_area")->values;
+    const std::vector<Pointfs> areas = config.option<ConfigOptionPointsGroups>("extruder_printable_area")->values;
+    BoundingBoxf               plate(shape);
+    for (const Pointfs &area : areas) { // the part that all extruders reach
+        const BoundingBoxf box(area);
+        plate.min = plate.min.x() >= box.min.x() ? plate.min : box.min;
+        plate.max = plate.max.x() <= box.max.x() ? plate.max : box.max;
+    }
+    if (place.x() + size.x() + margin > plate.max.x())
+        place.x() = plate.max.x() - size.x() - margin;
+    else
+        place.x() = std::max(place.x(), plate.min.x() + margin);
+    if (place.y() + size.y() + margin > plate.max.y())
+        place.y() = plate.max.y() - size.y() - margin;
+    else
+        place.y() = std::max(place.y(), margin);
+
+    // Round plates have no corners.
+    Polygons bed{areas.empty() ? Polygon::new_scale(shape) : get_shared_poly(areas, shape)};
+    if (bed.front().points.empty())
+        bed.front() = Polygon::new_scale(shape);
+    const Vec2d corner = place + size;
+    place += WipeTower::move_box_inside_polygon(BoundingBox(Point::new_scale(place), Point::new_scale(corner)), bed,
+                                                scaled<coord_t>(margin)).cast<double>();
+
+    presets.project_config.option<ConfigOptionFloats>("wipe_tower_x")->values = {place.x()};
+    presets.project_config.option<ConfigOptionFloats>("wipe_tower_y")->values = {place.y()};
+}
+
 static void select_printer(sc_engine &engine, const std::string &name)
 {
     PresetBundle &presets = engine.presets;
@@ -287,6 +350,8 @@ void core::select(sc_engine &engine, Selection &&selection)
 
     engine.plate_types[selection.printer] = selection.project.opt_enum<BedType>("curr_bed_type");
     update_plate_type(engine);
+    if (!selection.project.has("wipe_tower_x"))
+        place_prime_tower(engine);
 }
 
 void core::require_printer(const sc_engine &engine)
@@ -431,6 +496,8 @@ sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot,
         default: throw Error(SC_INVALID_ARGUMENT, "Unknown kind of preset.");
         }
         core::apply_changes(*engine);
+        if (kind == SC_PRESET_PRINTER)
+            place_prime_tower(*engine);
     });
 }
 

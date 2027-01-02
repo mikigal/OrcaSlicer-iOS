@@ -316,7 +316,7 @@ TEST_CASE("A full plate can be sliced as it is arranged", "[arrange][slicing]")
 {
     Engine                   engine;
     std::vector<std::string> files = copies(model("20mm_cube.obj"), 64);
-    const Outline            tower = outline_of({{15, 220}, {30, 220}, {30, 235}, {15, 235}}); // at least this large
+    const Outline            tower = outline_of({{165, 215}, {180, 215}, {180, 230}, {165, 230}}); // at least this large
     const auto               slices = [&](Project &project) {
         Slice           slice(project);
         const sc_status status = slice.wait();

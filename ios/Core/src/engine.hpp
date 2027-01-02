@@ -49,7 +49,7 @@ struct Selection
     std::string                printer, process;
     std::vector<std::string>   filaments;
     decltype(sc_engine::changes) changes;
-    Slic3r::DynamicPrintConfig project; // colours, purge volumes and plate type
+    Slic3r::DynamicPrintConfig project; // colours, purge volumes, plate type, and the place of the prime tower if it is known
 };
 void select(sc_engine &engine, Selection &&selection);
 

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 
 #include <malloc/malloc.h>
 #include <unistd.h>
@@ -228,6 +229,29 @@ TEST_CASE("Plates that cannot be printed", "[slicing]")
         Project project(engine, {model("20mm_cube.obj")});
         Slice   slice(project);
         CHECK(slice.wait() == SC_OK);
+    }
+}
+
+TEST_CASE("Choosing a printer puts the prime tower on its plate", "[slicing][tower]")
+{
+    Engine engine; // with an X1 Carbon, whose plate is larger than those of the next two
+    REQUIRE(sc_vendor_install(engine.handle, "Anycubic", engine.error.out()) == SC_OK);
+    // The size of the Kobra's tower depends on what is purged between two filaments.
+    for (const auto &[printer, filament, plate] : {std::tuple("Bambu Lab A1 mini 0.4 nozzle", "Bambu PLA Basic @BBL A1M", 180.),
+                                                   std::tuple("Anycubic Kobra 0.4 nozzle", "Anycubic Generic PLA", 220.), std::tuple(X1C, X1C_PLA, 256.)}) {
+        INFO(printer);
+        while (engine.selection()["filaments"].size() > 1) // the second filament comes after the printer
+            REQUIRE(sc_filament_remove(engine.handle, 1, engine.error.out()) == SC_OK);
+        REQUIRE(engine.select(SC_PRESET_PRINTER, printer) == SC_OK);
+        REQUIRE(engine.select(SC_PRESET_FILAMENT, filament, 0) == SC_OK);
+        REQUIRE(engine.select(SC_PRESET_FILAMENT, filament, 1) == SC_OK);
+        REQUIRE(engine.set(SC_PRESET_PROCESS, "sparse_infill_filament_id", "2") == SC_OK);
+        const std::string gcode = slice_cube(engine);
+        CHECK(gcode.find("Prime tower") != std::string::npos);
+        // Near the back of the plate, as in the desktop app, and not where it was for the other printer.
+        const double y = std::stod(used_setting(gcode, "wipe_tower_y"));
+        CHECK(y > plate - 80);
+        CHECK(y < plate - 30);
     }
 }
 
