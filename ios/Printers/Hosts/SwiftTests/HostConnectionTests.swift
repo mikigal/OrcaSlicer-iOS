@@ -8,8 +8,10 @@ struct HostConnectionTests {
     private let secret = PrinterSecret("s3cr3t")
     private let key = ["key": "s3cr3t"]
 
+    private let folder = TestFolder()
+
     private func file(_ size: Int = 200_000) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).gcode")
+        let url = folder.url.appending(path: "\(UUID().uuidString).gcode")
         try Data(repeating: 65, count: size).write(to: url)
         return url
     }
@@ -149,6 +151,13 @@ struct HostConnectionTests {
         }
         #expect(seen == 1)
     }
+}
+
+/// Is gone after the test.
+private final class TestFolder: Sendable {
+    let url = FileManager.default.temporaryDirectory.appending(path: "HostConnectionTests-\(UUID().uuidString)")
+    init() { try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+    deinit { try? FileManager.default.removeItem(at: url) }
 }
 
 /// Collects values from any thread.
