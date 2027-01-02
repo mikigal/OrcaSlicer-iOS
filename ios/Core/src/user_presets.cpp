@@ -22,53 +22,63 @@ using nlohmann::json;
 
 // --- Files -----------------------------------------------------------------------------------------------------------
 
-struct StagingFolder
+core::StagingFolder::StagingFolder(const sc_engine &engine) : path(engine.temp_dir / fs::unique_path("preset-%%%%%%%%"))
 {
-    explicit StagingFolder(const sc_engine &engine) : path(engine.temp_dir / fs::unique_path("preset-%%%%%%%%")) { fs::create_directories(path); }
-    ~StagingFolder()
-    {
-        boost::system::error_code ignored;
-        fs::remove_all(path, ignored);
-    }
-    fs::path path;
-};
+    fs::create_directories(path);
+}
 
-// Takes files away, and puts them back unless finish() is called.
-class RemovedFiles
+core::StagingFolder::~StagingFolder()
 {
-public:
-    explicit RemovedFiles(const sc_engine &engine) : m_staging(engine) {}
-    ~RemovedFiles()
-    {
-        boost::system::error_code ignored;
-        for (const auto &[file, moved] : m_files)
-            fs::rename(moved, file, ignored);
-    }
-    void take(const fs::path &file)
-    {
-        if (!fs::exists(file))
-            return;
-        const fs::path            moved = m_staging.path / std::to_string(m_files.size());
-        boost::system::error_code failed;
-        fs::rename(file, moved, failed);
-        if (failed)
-            throw Error(SC_FILE_ERROR, "The preset could not be deleted: " + failed.message());
-        m_files.emplace_back(file, moved);
-    }
-    void finish() { m_files.clear(); }
+    boost::system::error_code ignored;
+    fs::remove_all(path, ignored);
+}
 
-private:
-    StagingFolder                              m_staging;
-    std::vector<std::pair<fs::path, fs::path>> m_files;
-};
+core::FileChanges::~FileChanges()
+{
+    boost::system::error_code ignored;
+    for (const fs::path &file : m_added)
+        fs::remove(file, ignored);
+    for (const auto &[file, moved] : m_taken)
+        fs::rename(moved, file, ignored);
+}
+
+void core::FileChanges::take(const fs::path &file)
+{
+    if (!fs::exists(file))
+        return;
+    const fs::path            moved = m_staging.path / std::to_string(m_taken.size());
+    boost::system::error_code failed;
+    fs::rename(file, moved, failed);
+    if (failed)
+        throw Error(SC_FILE_ERROR, "The preset could not be deleted: " + failed.message());
+    m_taken.emplace_back(file, moved);
+}
+
+void core::FileChanges::put(const fs::path &file, const fs::path &target)
+{
+    take(target);
+    boost::system::error_code failed;
+    fs::create_directories(target.parent_path(), failed);
+    if (!failed)
+        fs::rename(file, target, failed);
+    if (failed)
+        throw Error(SC_FILE_ERROR, "The preset could not be saved: " + failed.message());
+    m_added.push_back(target);
+}
+
+void core::FileChanges::finish()
+{
+    m_taken.clear();
+    m_added.clear();
+}
 
 // An interrupted or failed write leaves the old file alone. Preset::save() alone does not: without space for a second file it
 // writes into the old one.
 static void write(const sc_engine &engine, const Preset &preset, DynamicPrintConfig *parent)
 {
-    const StagingFolder staging(engine);
-    Preset              staged = preset;
-    staged.file                = (staging.path / "preset.json").string();
+    const core::StagingFolder staging(engine);
+    Preset                    staged = preset;
+    staged.file                      = (staging.path / "preset.json").string();
     if (!staged.save(parent))
         throw Error(SC_FILE_ERROR, "The preset could not be saved. There may not be enough space.");
 
@@ -97,9 +107,8 @@ static Preset *find_other(PresetCollection &presets, const std::string &own_name
     return name == own_name ? nullptr : presets.find_preset(name, false, true);
 }
 
-// Why a preset cannot be saved under this name, or an empty text. The first part is check_preset_name() of the desktop app's
-// SavePresetDialog with its texts.
-static std::string find_problem(PresetCollection &presets, const std::string &own_name, const std::string &name)
+// The first part is check_preset_name() of the desktop app's SavePresetDialog with its texts.
+std::string core::find_name_problem(PresetCollection &presets, const std::string &own_name, const std::string &name)
 {
     static const std::string           SYMBOLS  = "<>[]:/\\|?*\"";
     static const std::set<std::string> RESERVED = {"CON",  "PRN",  "AUX",  "NUL",  "COM0", "COM1", "COM2", "COM3",
@@ -133,21 +142,29 @@ static std::string find_problem(PresetCollection &presets, const std::string &ow
         return "The name is not allowed to start with a space.";
     if (name.back() == ' ')
         return "The name is not allowed to end with a space.";
-    if (presets.get_preset_name_by_alias(name) != name)
-        return "The name cannot be the same as a preset alias name.";
 
     // The desktop app does not check the rest, and loses presets that way.
     if (boost::iends_with(name, ".json") || boost::iends_with(name, ".ini"))
         return "The name is not allowed to end with \".json\" or \".ini\"."; // the engine takes it off when it reads the name again
     const Preset *existing = find_other(presets, own_name, name);
-    if (existing != nullptr && !names_of_children(presets, name).empty())
-        return "Presets inherited by other presets cannot be replaced.";
     for (const bool stands_alone : {false, true}) { // in different folders
         const fs::path            file = presets.path_from_name(name, stands_alone);
         boost::system::error_code ignored;
         if (fs::exists(file) && (existing == nullptr || !fs::equivalent(file, existing->file, ignored)))
             return "There is a file with this name already. Its preset could not be read, or its name differs only in upper and lower case.";
     }
+    return {};
+}
+
+// Why a preset cannot be saved under this name, or an empty text.
+static std::string find_problem(PresetCollection &presets, const std::string &own_name, const std::string &name)
+{
+    if (const std::string problem = core::find_name_problem(presets, own_name, name); !problem.empty() || name == own_name)
+        return problem;
+    if (presets.get_preset_name_by_alias(name) != name)
+        return "The name cannot be the same as a preset alias name.";
+    if (find_other(presets, own_name, name) != nullptr && !names_of_children(presets, name).empty())
+        return "Presets inherited by other presets cannot be replaced.";
     return {};
 }
 
@@ -162,17 +179,21 @@ static void require_utf8(const std::string &name)
 
 // --- Saving ----------------------------------------------------------------------------------------------------------
 
-// How to reach a printer and log in belongs in the Keychain. The app never puts it here, but a preset from another program can
-// have it. The engine leaves out the same settings in PresetBundle::full_config_secure().
+const std::vector<std::string> &core::connection_settings()
+{
+    static const std::vector<std::string> KEYS = {"print_host", "print_host_webui", "printhost_apikey", "printhost_cafile", "printhost_user",
+                                                  "printhost_password", "printhost_port", "flashforge_serial_number"};
+    return KEYS;
+}
+
 static void forget_connection(DynamicPrintConfig &printer, const DynamicPrintConfig &usual)
 {
-    for (const char *key : {"print_host", "print_host_webui", "printhost_apikey", "printhost_cafile", "printhost_user",
-                            "printhost_password", "printhost_port", "flashforge_serial_number"})
+    for (const std::string &key : core::connection_settings())
         if (const ConfigOption *value = usual.option(key))
             printer.set_key_value(key, value->clone());
 }
 
-static void set_id(Preset &preset)
+void core::set_id(Preset &preset)
 {
     if (preset.type == Preset::TYPE_FILAMENT)
         preset.config.option<ConfigOptionStrings>("filament_settings_id", true)->values = {preset.name};
@@ -224,7 +245,7 @@ static void save(sc_engine &engine, sc_preset_kind kind, int32_t slot, const std
         saved.config.apply(found->second);
     if (name != old_name)
         make_new(engine, presets, saved, name, replaced);
-    set_id(saved);
+    core::set_id(saved);
     saved.is_visible = true;
     saved.sync_info  = name == old_name || replaced != nullptr ? "update" : "create"; // for a desktop app that gets this folder
 
@@ -326,7 +347,7 @@ static void delete_preset(sc_engine &engine, sc_preset_kind kind, const std::str
     for (auto &attached : attached_presets(engine, kind, *preset))
         doomed.push_back(std::move(attached));
 
-    RemovedFiles removed(engine);
+    core::FileChanges removed(engine);
     for (const auto &[kind, name] : doomed)
         removed.take(core::stored_preset(engine, kind, name).file);
     for (const auto &[kind, name] : doomed)
