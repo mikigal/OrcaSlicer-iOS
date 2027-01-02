@@ -13,10 +13,16 @@ Options for all hosts are faults: "silent": "/path" never answers there, "cut": 
 of an upload, "slow": 0.01 waits that long before each piece, "redirect": "http://other{target}", "holds": true keeps the
 connection open after a refusal in the middle of an upload. The others are in the files of
 the hosts.
+
+    python3 -B mock.py octoprint '{"announce": "Workshop"}'
+
+also announces the host with Bonjour under this name, as the real ones do, but on this Mac only. The app in the simulator finds
+it then, and the first line has its address. Only octoprint, prusalink, moonraker, ultimaker and duet announce themselves.
 """
 import json
 import sys
 
+from announce import Announcement
 from boards import ESP3D, MKS, FlashAir
 from creality import Creality
 from duet import Duet
@@ -38,11 +44,16 @@ def main():
         sys.exit(__doc__ + "\nHosts: " + " ".join(HOSTS))
     mock = HOSTS[sys.argv[1]](json.loads(sys.argv[2]) if len(sys.argv) == 3 else {})
 
+    announcement = Announcement(sys.argv[1], mock.options["announce"], mock.port) if mock.options.get("announce") else None
+    if announcement:
+        mock.names.append(announcement.host)
+
     def answer(data):
         print(json.dumps(data), flush=True)
 
     def describe():
-        answer({"port": mock.port, "ports": mock.ports, "fingerprint": mock.fingerprint})
+        answer({"port": mock.port, "ports": mock.ports, "fingerprint": mock.fingerprint,
+                **({"address": "%s:%d" % (announcement.host, mock.port)} if announcement else {})})
 
     describe()
     try:

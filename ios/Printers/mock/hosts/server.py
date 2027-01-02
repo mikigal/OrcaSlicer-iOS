@@ -165,6 +165,7 @@ class Mock:
         self.requests, self.problems, self.messages = [], [], []
         self.files, self.started, self.sessions = {}, None, 0
         self.folder = None
+        self.names = ["127.0.0.1", "localhost"]  # of this host, in requests
         self.context = None
         self.ports, self.fingerprint = {}, None
         if options.get("tls"):
@@ -319,7 +320,7 @@ class Mock:
         if match.group(1) in ("POST", "PUT") and "content-length" not in headers:
             self.problem("no length")
             raise Cut("bad request")
-        allowed = ["%s:%d" % (name, self.port) for name in ("127.0.0.1", "localhost")]
+        allowed = ["%s:%d" % (name, self.port) for name in self.names]
         if headers.get("host") not in allowed:
             self.problem("wrong Host header %s" % headers.get("host"))
         return Request(match.group(1), match.group(2), headers, stream, self)

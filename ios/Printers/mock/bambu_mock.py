@@ -3,6 +3,7 @@
 
     bambu_mock.py                                  free ports, runs until Ctrl-C
     bambu_mock.py --model P1S --mqtt-port 18883 --ftps-port 10990 --fault full
+    bambu_mock.py --announce                       also announces itself, so that the app in the simulator finds it
     bambu_mock.py --control                        for tests: orders as JSON lines on stdin, see Control
 
 It follows the sources named in ios/Printers/Bambu/README.md and is strict: what a client does against them lands in
@@ -62,6 +63,10 @@ MODELS = {
                               {"name": "esp32", "project_name": "C12", "product_name": "", "hw_ver": "AP04"}], "changes"),
     "H2D": ("Bambu Lab H2D", [{"name": "ota", "product_name": "Bambu Lab H2D", "hw_ver": "N/A"}], "no-msg"),
 }
+
+
+# What the printers call their models when they announce themselves, as in resources/printers.
+CODES = {"X1C": "BL-P001", "P1S": "C12", "H2D": "O1D"}
 
 
 class Printer:
@@ -751,6 +756,28 @@ def serve(printer, port, handler):
     return listener.getsockname()[1]
 
 
+def announce(printer, ports):
+    """Sends what a real printer sends to everybody every few seconds (community notes). Here it goes to the group of SSDP on the
+    loopback interface, so nobody outside of this Mac hears it. It never says goodbye. The address has no port, as on a real
+    printer, so a client has to know the ports of this mock."""
+    options = printer.options
+    lines = ["NOTIFY * HTTP/1.1", "HOST: 239.255.255.250:1900", "Server: UPnP/1.0", "Location: 127.0.0.1", "NT: urn:bambulab-com:device:3dprinter:1",
+             "USN: " + options.serial, "Cache-Control: max-age=1800", "DevModel.bambu.com: " + CODES[options.model], "DevName.bambu.com: " + options.name,
+             "DevSignal.bambu.com: -44", "DevConnect.bambu.com: lan", "DevBind.bambu.com: free", "Devseclink.bambu.com: secure",
+             "DevVersion.bambu.com: 01.07.00.00", "", ""]
+    message = "\r\n".join(lines).encode()
+    sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sender.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("127.0.0.1"))
+
+    def repeat():
+        while True:
+            for port in ports:
+                sender.sendto(message, ("239.255.255.250", port))
+            time.sleep(2)
+
+    threading.Thread(target=repeat, daemon=True).start()
+
+
 def control(printer):
     """Orders of a test, one JSON object in each line, each with one line as the answer:
 
@@ -811,12 +838,16 @@ def main():
     parser.add_argument("--camera-login", choices=("digest", "digest-new", "basic", "both"), default="digest", help="how the video asks for the access code")
     parser.add_argument("--camera-sets", choices=("sdp", "stream", "both"), default="both", help="where the parameters of the video are")
     parser.add_argument("--camera-timeout", type=int, default=60, help="seconds until the video ends without a sign of life")
+    parser.add_argument("--announce", type=int, nargs="*", metavar="PORT", help="announce the printer on this Mac, usually at the ports 2021 and 1990")
+    parser.add_argument("--name", default="Mock Printer", help="how it announces itself")
     parser.add_argument("--control", action="store_true", help="take orders on stdin")
     printer = Printer(parser.parse_args())
     try:
         options = printer.options
         ports = {"mqtt": serve(printer, options.mqtt_port, Broker), "ftps": serve(printer, options.ftps_port, FileServer),
                  "pictures": serve(printer, options.picture_port, bambu_camera.PictureServer), "video": serve(printer, options.video_port, bambu_camera.VideoServer)}
+        if printer.options.announce is not None:
+            announce(printer, printer.options.announce or [2021, 1990])
         print(json.dumps({**ports, "serial": printer.options.serial, "fingerprint": printer.fingerprint}), flush=True)
         if printer.options.control:
             control(printer)
