@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --vendor ID --printer NAME [options] MODEL...
@@ -30,6 +31,15 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
                     process.layer_height=0.28 or, for a list, 'filament.nozzle_temperature=["210","210"]'
   --position X,Y,Z  centre and height of the model on the plate; with --rotation X,Y,Z in degrees and
                     --scale X,Y,Z, where 1 is the original size. Only for a single object.
+  --add-part TYPE=WHAT
+                    add a part to the first object. TYPE is part, negative, modifier, supportBlocker or
+                    supportEnforcer. WHAT is a file, or a shape with its size: cube:20,20,20, cylinder:20,20,
+                    sphere:20, cone:20,20, disc:20,0.2, torus:20,5 or slab
+  --add-range FROM,TO
+                    add a range of layers to the first object
+  --move X,Y,Z      the middle of the part that was added last
+  --own KEY=VALUE   change a setting of the part or range that was added last; filament=1 is the second one.
+                    These four happen in their order, after the position of the model
   --orient          turn the models to the side on which they print best, after the options above
   --arrange         spread the models over the plate, after --orient; with --spacing MM and --allow-rotate
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
@@ -165,6 +175,87 @@ static void place(sc_project *project, const std::string &position, const std::s
     check(sc_project_object_place(project, found.front(), &placement, &error), error, "Placing the model");
 }
 
+static std::vector<double> numbers(const std::string &list)
+{
+    std::vector<double> found;
+    size_t              at = 0;
+    while (true) {
+        found.push_back(std::strtod(list.c_str() + at, nullptr));
+        at = list.find(',', at);
+        if (at == std::string::npos)
+            return found;
+        ++at;
+    }
+}
+
+[[noreturn]] static void misused()
+{
+    std::fputs(USAGE, stderr);
+    std::exit(2);
+}
+
+// --add-part, --add-range, --move and --own in their order.
+static void edit(sc_project *project, const std::vector<std::pair<std::string, std::string>> &edits, sc_error &error)
+{
+    static const std::vector<std::string> TYPES  = {"part", "negative", "modifier", "supportBlocker", "supportEnforcer"};
+    static const std::vector<std::string> SHAPES = {"cube", "cylinder", "sphere", "cone", "disc", "torus", "slab"}; // as in sc_shape
+    const auto                            index  = [](const std::vector<std::string> &names, const std::string &name) {
+        for (size_t i = 0; i < names.size(); ++i)
+            if (names[i] == name)
+                return int(i);
+        return -1;
+    };
+    uint64_t object = 0, added = 0;
+    for (const auto &[option, value] : edits) {
+        if (object == 0)
+            object = ids(objects(project, error)).front();
+        const size_t equals = value.find('=');
+        if (option == "--add-part") {
+            const int type = index(TYPES, value.substr(0, equals));
+            if (type < 0 || equals == std::string::npos)
+                misused();
+            const std::string what  = value.substr(equals + 1);
+            const size_t      colon = what.find(':');
+            const int         shape = index(SHAPES, what.substr(0, colon));
+            if (shape < 0) {
+                check(sc_project_part_add_file(project, object, sc_part_type(type), what.c_str(), &added, &error), error, "Adding a file");
+                continue;
+            }
+            std::vector<double> size = colon == std::string::npos ? std::vector<double>() : numbers(what.substr(colon + 1));
+            const bool          own  = !size.empty();
+            size.resize(3);
+            check(sc_project_part_add_shape(project, object, sc_part_type(type), sc_shape(shape), own ? size.data() : nullptr, &added, &error), error, "Adding a shape");
+        } else if (option == "--add-range") {
+            const std::vector<double> limits = numbers(value);
+            if (limits.size() != 2)
+                misused();
+            check(sc_project_layer_range_add(project, object, limits[0], limits[1], &added, &error), error, "Adding a range");
+        } else if (option == "--move") {
+            const std::string json  = objects(project, error);
+            const size_t      entry = json.find("\"id\":" + std::to_string(added) + ",\"matrix\"");
+            if (numbers(value).size() != 3 || added == 0 || entry == std::string::npos)
+                misused();
+            const std::string part = json.substr(entry);
+            sc_placement      placement;
+            for (int axis = 0; axis < 3; ++axis) {
+                placement.position[axis] = numbers(value)[size_t(axis)];
+                placement.rotation[axis] = number(part, "rotation", axis);
+                placement.scale[axis]    = number(part, "scale", axis);
+            }
+            check(sc_project_part_place(project, object, added, &placement, &error), error, "Moving a part");
+        } else {
+            if (added == 0 || equals == std::string::npos)
+                misused();
+            const std::string key = value.substr(0, equals), wanted = value.substr(equals + 1);
+            if (key == "filament")
+                check(sc_project_filament_set(project, object, added, std::atoi(wanted.c_str()), &error), error, "Choosing a filament");
+            else
+                check(sc_project_setting_set(project, object, added, key.c_str(), wanted.front() == '[' ? wanted.c_str() : ("\"" + wanted + "\"").c_str(), &error),
+                      error, "Changing a setting of a part");
+        }
+    }
+}
+
 static double megabytes(uint64_t bytes)
 {
     return double(bytes) / 1e6;
@@ -192,6 +283,7 @@ int main(int argc, char **argv)
 {
     std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, sliced_3mf, settings_from;
     std::vector<std::string> filaments, changes, models;
+    std::vector<std::pair<std::string, std::string>> edits;
     Progress                 progress;
     bool                     orient = false, arrange = false, take_over = false;
     int32_t                  file_plate = 0;
@@ -231,6 +323,7 @@ int main(int argc, char **argv)
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
+        else if (option == "--add-part" || option == "--add-range" || option == "--move" || option == "--own") edits.emplace_back(option, value);
         else if (option == "--file-plate") file_plate = std::atoi(value.c_str());
         else if (option == "--spacing") arranging.spacing = std::strtod(value.c_str(), nullptr);
         else {
@@ -326,6 +419,7 @@ int main(int argc, char **argv)
     const auto   placing   = Clock::now();
     if (!position.empty() || !rotation.empty() || !scale.empty())
         place(project, position, rotation, scale, error);
+    edit(project, edits, error);
     const double place_time = seconds(placing);
     if (orient) {
         const auto turning = Clock::now();

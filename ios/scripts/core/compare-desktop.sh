@@ -14,6 +14,7 @@
 # the same changes, and the desktop app slices that file as it is. The core opens it again with all its settings, in a new
 # data folder, and slices that and not the model it had in memory: a 3MF has nine digits for each number, which moves some
 # lines by 0.001 mm.
+# The "parts" and "ranges" cases do the same with shapes, a file and ranges of layers that our core adds to a model.
 # The "objects" cases slice a file with settings, filaments, parts, painting and ranges of layers of two objects; see
 # objects_3mf.py. Then the desktop app slices what the core saved of it. A prime tower needs the same layers in all objects, so
 # there is a case for each.
@@ -79,19 +80,35 @@ compare() { # case; every run has its own data folder, so they can run side by s
     [ "$model" != "$1" ] || python3 "$scripts/compare_sliced.py" "$1" "$work/desktop.gcode.3mf" "$work/core.gcode.3mf"
 }
 
-compare_project() {
-    local work="$out/project" change options=("${presets[@]}" --plate "$plate")
+compare_project() { # case, how to open it, "--", options for the project
+    local name="$1" work="$out/$1" change options=("${presets[@]}" --plate "$plate") opening=()
+    shift
+    while [ "$1" != -- ]; do opening+=("$1"); shift; done
+    shift
     for change in "${changes[@]}"; do options+=(--set "$change"); done
     rm -rf "$work"
     mkdir -p "$work"
     {
-        "${core[@]}" --data "$work/core-data" "${options[@]}" --position 70,150,-2 --rotation 20,35,50 --scale 1,1.3,0.8 \
+        "${core[@]}" --data "$work/core-data" "${options[@]}" --position 70,150,-2 --rotation 20,35,50 --scale 1,1.3,0.8 "$@" \
             --export-3mf "$work/project.3mf" "$repo_dir/tests/data/extruder_idler.obj" &&
         "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" "$work/project.3mf" < /dev/null &&
-        "${core[@]}" --data "$work/opened-data" --settings-from "$work/project.3mf" --position 70,150,-2 \
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/project.3mf" "${opening[@]}" \
             --output "$work/core.gcode" "$work/project.3mf"
-    } > "$work/log.txt" 2>&1 || { echo "project: FAILED, see $work/log.txt" >&2; return 1; }
-    compare_toolpaths project
+    } > "$work/log.txt" 2>&1 || { echo "$name: FAILED, see $work/log.txt" >&2; return 1; }
+    compare_toolpaths "$name"
+}
+
+compare_parts() {
+    compare_project parts --take-over -- --filament "$filament" \
+        --add-part negative=cylinder:6,80 --move 70,150,10 --add-part modifier=sphere:25 --move 80,150,8 --own sparse_infill_density=60% --own wall_loops=5 \
+        --own filament=1 --add-part "part=$repo_dir/tests/data/20mm_cube.obj" --move 100,150,8 --own wall_loops=1 --add-part supportBlocker=cube:30,30,30 \
+        --move 60,150,5 --add-part modifier=slab --own top_shell_layers=7 --add-part supportEnforcer=torus --move 70,160,10 --add-range 3,6 --own wall_loops=6
+}
+
+compare_ranges() {
+    compare_project ranges --take-over -- --filament "$filament" --set process.enable_prime_tower=0 --set 'process.support_type=normal(auto)' \
+        --add-range 2,5 --own layer_height=0.12 --own filament=1 --add-range 4,9 --own layer_height=0.28 --own sparse_infill_density=70% --add-range 12,80 --own wall_loops=5 \
+        --add-part modifier=cone:30,40 --move 70,150,10 --own wall_loops=1
 }
 
 compare_objects() { # case, options for the project
@@ -159,7 +176,11 @@ for name in "${cases[@]}"; do
     compare "$name" &
     pids+=($!)
 done
-compare_project &
+compare_project project --position 70,150,-2 -- &
+pids+=($!)
+compare_parts &
+pids+=($!)
+compare_ranges &
 pids+=($!)
 compare_objects objects-tower &
 pids+=($!)
