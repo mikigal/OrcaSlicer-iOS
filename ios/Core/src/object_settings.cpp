@@ -2,6 +2,7 @@
 // the settings, and GUI_ObjectList.cpp for the filaments.
 #include "object_settings.hpp"
 #include "engine.hpp"
+#include "painting.hpp"
 #include "settings.hpp"
 
 #include <libslic3r/PrintConfig.hpp>
@@ -232,7 +233,7 @@ static const char *type_name(const ModelVolume &part)
 
 json core::describe_settings(const ModelObject &object)
 {
-    json parts = json::array(), ranges = json::array(), painted = json::array();
+    json parts = json::array(), ranges = json::array();
     for (const ModelVolume *part : object.volumes)
         parts.push_back({{"id", part->id().id},
                          {"name", part->name},
@@ -245,19 +246,11 @@ json core::describe_settings(const ModelObject &object)
                           {"to", layers.second},
                           {"filament", to_slot(filament_number(config))},
                           {"changed", changed_keys(config, Scope::Layers)}});
-    const auto add_painted = [&](const char *name, const FacetsAnnotation ModelVolume::*facets) {
-        if (std::any_of(object.volumes.begin(), object.volumes.end(), [&](const ModelVolume *part) { return !(part->*facets).empty(); }))
-            painted.push_back(name);
-    };
-    add_painted("supports", &ModelVolume::supported_facets);
-    add_painted("seam", &ModelVolume::seam_facets);
-    add_painted("filaments", &ModelVolume::mmu_segmentation_facets);
-    add_painted("fuzzySkin", &ModelVolume::fuzzy_skin_facets);
     return {{"filament", std::max(filament_number(object.config), 1) - 1},
             {"changed", changed_keys(object.config, Scope::Object)},
             {"parts", std::move(parts)},
             {"layerRanges", std::move(ranges)},
-            {"painted", std::move(painted)}};
+            {"painted", painted_kinds(object)}};
 }
 
 // --- Contract --------------------------------------------------------------------------------------------------------

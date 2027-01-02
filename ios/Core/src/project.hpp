@@ -44,4 +44,6 @@ bool has_usable_coordinates(const Slic3r::Model &model);
 // Turns an object on the plate around its own centre and puts it down on the plate.
 void turn_object(Slic3r::ModelObject &object, const Slic3r::Matrix3d &rotation);
 
+void write_mesh(const indexed_triangle_set &its, sc_mesh &mesh);
+
 } // namespace core

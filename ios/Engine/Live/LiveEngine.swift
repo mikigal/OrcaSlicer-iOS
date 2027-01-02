@@ -17,6 +17,8 @@ public actor LiveEngine: SlicerEngine {
     private var opened: EngineHandle?
     private var projects: [ProjectID: ProjectHandle] = [:]
     private var nextProjectID: UInt64 = 1
+    private var paintings: [PaintingID: PaintingHandle] = [:]
+    private var nextPaintingID: UInt64 = 1
 
     /// - Parameters:
     ///   - resources: upstream's resources folder, read-only.
@@ -232,14 +234,66 @@ public actor LiveEngine: SlicerEngine {
 
     public func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let project = try handle(project)
-        var mesh = sc_mesh()
-        try check { error in
-            if let part { return sc_project_part_mesh(project.pointer, object, part, &mesh, error) }
-            return sc_project_object_mesh(project.pointer, object, &mesh, error)
+        return try copyMesh { mesh, error in
+            if let part { return sc_project_part_mesh(project.pointer, object, part, mesh, error) }
+            return sc_project_object_mesh(project.pointer, object, mesh, error)
         }
+    }
+
+    private func copyMesh(_ call: (UnsafeMutablePointer<sc_mesh>, UnsafeMutablePointer<sc_error>) -> sc_status) throws(EngineError) -> ObjectMesh {
+        var mesh = sc_mesh()
+        try check { call(&mesh, $0) }
         defer { sc_mesh_clear(&mesh) }
         return ObjectMesh(positions: Array(UnsafeBufferPointer(start: mesh.positions, count: mesh.vertex_count * 3)),
                           indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
+    }
+
+    // MARK: Painting
+
+    public func openPainting(_ kind: PaintKind, of object: ObjectID, in project: ProjectID) throws(EngineError) -> PaintingID {
+        let project = try handle(project)
+        var pointer: OpaquePointer?
+        try check { sc_painting_open(project.pointer, object, kind.cValue, &pointer, $0) }
+        let id = PaintingID(rawValue: nextPaintingID)
+        nextPaintingID += 1
+        paintings[id] = PaintingHandle(pointer!, project: project)
+        return id
+    }
+
+    public func closePainting(_ painting: PaintingID) {
+        paintings[painting] = nil
+    }
+
+    public func paint(_ hits: [PaintHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError) {
+        let painting = try handle(painting)
+        // A number that does not fit is not one the core can know.
+        var brush = sc_brush(brush, value: Int32(exactly: brush.value) ?? -1)
+        let hits = hits.map { sc_paint_hit(triangle: UInt32(exactly: $0.triangle) ?? .max, point: ($0.point.x, $0.point.y, $0.point.z)) }
+        try check { sc_painting_stroke(painting.pointer, &brush, hits, hits.count, $0) }
+    }
+
+    public func clearPainting(_ painting: PaintingID) throws(EngineError) {
+        let painting = try handle(painting)
+        try check { sc_painting_clear(painting.pointer, $0) }
+    }
+
+    public func paintedMesh(_ value: Int, in painting: PaintingID) throws(EngineError) -> ObjectMesh {
+        let painting = try handle(painting), value = Int32(exactly: value) ?? -1
+        return try copyMesh { sc_painting_mesh(painting.pointer, value, $0, $1) }
+    }
+
+    public func applyPainting(_ painting: PaintingID) throws(EngineError) -> Bool {
+        let painting = try handle(painting)
+        var changed = false
+        try check { sc_painting_apply(painting.pointer, &changed, $0) }
+        return changed
+    }
+
+    private func handle(_ painting: PaintingID) throws(EngineError) -> PaintingHandle {
+        guard let handle = paintings[painting] else {
+            throw EngineError(.invalidArgument, "This painting is not open.")
+        }
+        return handle
     }
 
     public func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError) {

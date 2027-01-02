@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 13
+#define SC_CONTRACT_VERSION 14
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -295,8 +295,8 @@ sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, u
 // object's own settings.
 // A part is of "type" part, negative, modifier, supportBlocker, supportEnforcer or seam. Only a "part" is printed. A modifier
 // gives its filament and settings to what it overlaps, and a negative part is cut out of it.
-// "painted" holds supports, seam, filaments or fuzzySkin. Painting and ranges of layers come from a file, and cannot be edited
-// yet.
+// "painted" holds supports, seam, filaments or fuzzySkin, see sc_painting_open(). Ranges of layers come from a file, and cannot
+// be edited yet.
 // "file" is what sc_project_object_take_over() can take over from the object's file.
 sc_status sc_project_objects_json(sc_project *project, char **json, sc_error *error);
 
@@ -433,6 +433,67 @@ sc_status sc_project_object_mesh(sc_project *project, uint64_t object_id, sc_mes
 // The same for one part, of any type. The mesh of the object only has its printed parts.
 sc_status sc_project_part_mesh(sc_project *project, uint64_t object_id, uint64_t part_id, sc_mesh *mesh, sc_error *error);
 void      sc_mesh_clear(sc_mesh *mesh);
+
+// --- Painting --------------------------------------------------------------------------------------------------------
+
+// What is painted on the surface of an object. Each kind is on its own, so one place can have several.
+typedef enum sc_paint_kind {
+    SC_PAINT_SUPPORTS   = 0, // 1: supports are wanted here, 2: none here. Needs the process setting "enable_support"; with a
+                             // manual "support_type" there are supports only where the value is 1.
+    SC_PAINT_SEAM       = 1, // 1: the seam should be here, 2: not here
+    SC_PAINT_FILAMENTS  = 2, // the filament slot + 1
+    SC_PAINT_FUZZY_SKIN = 3, // 1: a rough surface
+} sc_paint_kind;
+// 0 stands for a place that is not painted, for every kind.
+
+typedef enum sc_brush_shape {
+    SC_BRUSH_SPHERE   = 0, // everything within `radius`, also around an edge
+    SC_BRUSH_CIRCLE   = 1, // what a person sees within `radius`, looking from `camera`
+    SC_BRUSH_TRIANGLE = 2, // one triangle
+    SC_BRUSH_FILL     = 3, // the surface around the point, up to edges sharper than `angle`. With SC_PAINT_FILAMENTS also only
+                           // as far as it has the same colour.
+    SC_BRUSH_HEIGHT   = 4, // all around the object, from the height of the point to `height` above it
+} sc_brush_shape;
+
+typedef struct sc_brush {
+    sc_brush_shape shape;
+    int32_t        value;     // what to paint, see sc_paint_kind; 0 takes painting away
+    float          radius;    // the desktop app has 0.4 to 8, for the seam from 0.05, for filaments from 0.1
+    float          height;    // the desktop app has 0.1 to 8
+    float          angle;     // degrees, 0 to 180; the desktop app starts with 30. 180 ignores all edges.
+    float          overhangs; // paints only what hangs over more than a wall with this angle to the plate; 0 paints everywhere
+    float          camera[3]; // where the person looks from, on the plate
+} sc_brush;
+
+// A point a person touched on the object, in the mesh of sc_project_object_mesh() for the object as it stands now.
+typedef struct sc_paint_hit {
+    uint32_t triangle;
+    float    point[3];
+} sc_paint_hit;
+
+// Painting on one object. Nothing reaches the project before sc_painting_apply(). Destroy it before the project.
+// Removing the object or changing its shape ends the painting, and for SC_PAINT_FILAMENTS also removing a filament slot: the
+// functions then fail with SC_INVALID_ARGUMENT. Placing the object is fine.
+typedef struct sc_painting sc_painting;
+
+// Starts with what is painted already.
+sc_status sc_painting_open(sc_project *project, uint64_t object_id, sc_paint_kind kind, sc_painting **painting, sc_error *error);
+void      sc_painting_destroy(sc_painting *painting);
+
+// Paints along the points in this order, and between points that follow each other. So give the points of a finger close to
+// each other, and start the next call with the last point of the one before while the finger stays on the object.
+// On failure nothing is painted.
+sc_status sc_painting_stroke(sc_painting *painting, const sc_brush *brush, const sc_paint_hit *hits, size_t count, sc_error *error);
+
+// Takes everything of this kind away.
+sc_status sc_painting_clear(sc_painting *painting, sc_error *error);
+
+// The surface with this value, on the plate like sc_project_object_mesh(). It lies exactly on the object's own surface.
+// The engine cuts triangles at the edge of a brush, so they are not those of the object. Empty when there is none.
+sc_status sc_painting_mesh(sc_painting *painting, int32_t value, sc_mesh *mesh, sc_error *error);
+
+// Puts the painting into the project, for slicing and saving. `changed` can be NULL. Painting can go on afterwards.
+sc_status sc_painting_apply(sc_painting *painting, bool *changed, sc_error *error);
 
 // --- Slicing ---------------------------------------------------------------------------------------------------------
 

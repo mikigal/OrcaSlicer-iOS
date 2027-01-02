@@ -114,7 +114,7 @@ def write_mock_parts(path):
             part("Dense middle", "modifier", (90, 105, 5), (20, 30, 10), filament=1,
                  changes={"sparse_infill_density": "60%", "sparse_infill_pattern": "gyroid"}),
             part("No supports here", "supportBlocker", (82, 112, 0), (8, 8, 5)),
-        ], changes={"wall_loops": "4", "outer_wall_speed": ["60", "nil"]}, painted=["supports", "filaments"],
+        ], changes={"wall_loops": "4", "outer_wall_speed": ["60", "nil"]}, painted={"supports": {"0": 1, "1": 1}, "filaments": {"12": 2, "13": 2}},
             layerRanges=[{"from": 0, "to": 5, "own": {"changes": {"layer_height": "0.12"}}}]),
         thing("Lid", 1, [part("Lid", "part", (140, 110, 0), (40, 20, 4))]),
         thing("Lid", 2, [part("Lid", "part", (100, 110, 0), (40, 20, 4))], filament=1),

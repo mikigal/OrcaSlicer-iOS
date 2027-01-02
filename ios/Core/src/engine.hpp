@@ -28,6 +28,7 @@ struct sc_engine
     std::map<std::string, Slic3r::BedType> plate_types; // chosen by a person, by printer name
     std::atomic<bool>       slicing{false};
     std::set<sc_project *>  projects; // their objects name the filaments by slot
+    uint64_t                filament_removals = 0; // after one, the later slots are other filaments
 };
 
 namespace core {

@@ -147,6 +147,10 @@ struct MockEngineTests {
         try await checkPreviewValueRules(MockEngine(behavior: .instant))
     }
 
+    @Test func paintingFollowsTheContract() async throws {
+        try await checkPaintingRules(MockEngine(behavior: .instant))
+    }
+
     @Test func rulesForSettingsFollowTheContract() async throws {
         try await checkSettingRuleRules(MockEngine(behavior: .instant))
     }

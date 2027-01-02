@@ -92,6 +92,10 @@ import Testing
         try await checkPreviewValueRules(engine())
     }
 
+    @Test func paintingFollowsTheContract() async throws {
+        try await checkPaintingRules(engine())
+    }
+
     @Test func rulesForSettingsFollowTheContract() async throws {
         try await checkSettingRuleRules(engine())
     }

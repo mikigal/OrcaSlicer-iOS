@@ -79,6 +79,9 @@ extension MockObject {
             layerRanges[index].own.forgetFilament(slot)
             if old == slot { layerRanges[index].own.filament = nil }
         }
+        // The value is the slot + 1.
+        painted[.filaments] = painted[.filaments]?.filter { $0.value != slot + 1 }.mapValues { $0 > slot + 1 ? $0 - 1 : $0 }
+        if painted[.filaments]?.isEmpty == true { painted[.filaments] = nil }
     }
 
     /// Takes over what the file says. Returns warnings in the form of the contract.
@@ -86,11 +89,13 @@ extension MockObject {
         guard let source, source.parts.count == parts.count else { return [] }
         if content.contains(.painting), !source.painted.isEmpty { painted = source.painted }
         if content.contains(.places) { place(ObjectPlacement(position: source.position)) }
-        guard content.contains(.settings), source.hasSettings else { return [] }
-        own = source.own
-        layerRanges = source.layerRanges
-        for index in parts.indices { parts[index].own = source.parts[index].own }
-        let last = ([own] + parts.map(\.own) + layerRanges.map(\.own)).compactMap(\.filament).max() ?? 0
+        if content.contains(.settings), source.hasSettings {
+            own = source.own
+            layerRanges = source.layerRanges
+            for index in parts.indices { parts[index].own = source.parts[index].own }
+        }
+        let used = ([own] + parts.map(\.own) + layerRanges.map(\.own)).compactMap(\.filament), painted = painted[.filaments]?.values.max() ?? 0
+        let last = max(used.max() ?? 0, painted - 1)
         guard last >= filaments else { return [] }
         self = fitting(filaments)
         return [["text": "\"\(name)\" uses filament \(last + 1) of its file, which is missing here.", "setting": NSNull()]]
@@ -103,6 +108,8 @@ extension MockObject {
         if !fits(own) { object.own.filament = 0 }
         for index in parts.indices where !fits(parts[index].own) { object.parts[index].own.filament = nil }
         for index in layerRanges.indices where !fits(layerRanges[index].own) { object.layerRanges[index].own.filament = nil }
+        object.painted[.filaments] = painted[.filaments]?.filter { $0.value <= filaments }
+        if object.painted[.filaments]?.isEmpty == true { object.painted[.filaments] = nil }
         return object
     }
 
@@ -116,7 +123,7 @@ extension MockObject {
          "layerRanges": layerRanges.map {
              ["from": $0.from, "to": $0.to, "filament": $0.own.filament ?? NSNull(), "changed": $0.own.changes.keys.sorted()] as [String: Any]
          },
-         "painted": painted,
+         "painted": painted.named.keys.sorted(),
          "file": source.map { ($0.hasSettings ? ["settings"] : []) + ($0.painted.isEmpty ? [] : ["painting"]) + ["places"] } ?? []]
     }
 }
@@ -151,7 +158,7 @@ struct MockFileObject: Sendable {
     let own: MockOwnSettings
     let parts: [(type: ModelPart.PartType, own: MockOwnSettings)]
     let layerRanges: [MockLayerRange]
-    let painted: [String]
+    let painted: MockPaint
     /// On this plate.
     let position: SIMD3<Double>
 

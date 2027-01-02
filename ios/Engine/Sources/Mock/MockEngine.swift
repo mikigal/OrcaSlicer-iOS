@@ -44,6 +44,8 @@ public actor MockEngine: SlicerEngine {
     private var plates: [String: BuildPlate] // by printer, with the chosen types
     private var projects: [ProjectID: [MockObject]] = [:]
     private var nextProjectID: UInt64 = 1
+    private var paintings: [PaintingID: MockPainting] = [:]
+    private var nextPaintingID: UInt64 = 1
     private var nextObjectID: ObjectID = 1
     private var isSlicing = false
 
@@ -126,6 +128,7 @@ public actor MockEngine: SlicerEngine {
         }
         selected.filaments.remove(at: slot)
         dropChanges()
+        paintings = paintings.filter { $0.value.kind != .filaments } // their values mean other filaments now
         for (project, objects) in projects {
             projects[project] = objects.map { object in
                 var object = object
@@ -391,7 +394,7 @@ public actor MockEngine: SlicerEngine {
             var source: MockFileObject?
             if file != nil {
                 source = MockFileObject(own: object.own ?? .init(filament: 0), parts: object.allParts.map { ($0.type, $0.own ?? .init()) },
-                                        layerRanges: object.layerRanges ?? [], painted: object.painted ?? [],
+                                        layerRanges: object.layerRanges ?? [], painted: MockPaint(named: object.painted ?? [:]),
                                         position: SIMD3(center.x, center.y, box.min.z) - fileMiddle + middle)
             }
             projects[project, default: []].append(MockObject(id: nextObjectID, name: object.name, parts: parts, center: [place.x, place.y], source: source))
@@ -509,6 +512,56 @@ public actor MockEngine: SlicerEngine {
         projects[project]![index] = changed
     }
 
+    public func openPainting(_ kind: PaintKind, of object: ObjectID, in project: ProjectID) throws(EngineError) -> PaintingID {
+        let target = try objectsOf(project)[index(of: object, in: project)], id = PaintingID(rawValue: nextPaintingID)
+        nextPaintingID += 1
+        paintings[id] = MockPainting(project: project, object: object, kind: kind, values: target.painted[kind] ?? [:])
+        return id
+    }
+
+    public func closePainting(_ painting: PaintingID) {
+        paintings[painting] = nil
+    }
+
+    public func paint(_ hits: [PaintHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError) {
+        let (open, object) = try opened(painting)
+        try check(brush.value, for: open.kind)
+        try paintings[painting]?.paint(hits, with: brush, on: object)
+    }
+
+    public func clearPainting(_ painting: PaintingID) throws(EngineError) {
+        _ = try opened(painting)
+        paintings[painting]?.values = [:]
+    }
+
+    public func paintedMesh(_ value: Int, in painting: PaintingID) throws(EngineError) -> ObjectMesh {
+        let (open, object) = try opened(painting)
+        try check(value, for: open.kind)
+        return open.mesh(value, of: object)
+    }
+
+    public func applyPainting(_ painting: PaintingID) throws(EngineError) -> Bool {
+        let (open, object) = try opened(painting)
+        guard object.painted[open.kind] ?? [:] != open.values else { return false }
+        let index = try index(of: open.object, in: open.project)
+        projects[open.project]?[index].painted[open.kind] = open.values.isEmpty ? nil : open.values
+        return true
+    }
+
+    private func opened(_ painting: PaintingID) throws(EngineError) -> (MockPainting, MockObject) {
+        guard let open = paintings[painting] else { throw EngineError(.invalidArgument, "This painting is not open.") }
+        return (open, try objectsOf(open.project)[index(of: open.object, in: open.project)])
+    }
+
+    private func check(_ value: Int, for kind: PaintKind) throws(EngineError) {
+        let last = switch kind {
+        case .supports, .seam: 2
+        case .filaments: selected.filaments.count
+        case .fuzzySkin: 1
+        }
+        guard (0...last).contains(value) else { throw EngineError(.invalidArgument, "This cannot be painted: \(value)") }
+    }
+
     /// Not a real 3MF file, only something to share and to open again here: other apps cannot read it.
     public func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError) {
         let plate = try plate(), placed = try objectsOf(project)
@@ -516,7 +569,7 @@ public actor MockEngine: SlicerEngine {
             MockProjectFile.Object(name: object.name, positions: object.onPlate(object.positions), indices: object.indices, own: object.own,
                                    parts: object.parts.map {
                                        .init(name: $0.name, type: $0.type, positions: object.onPlate($0.positions), indices: $0.indices, own: $0.own)
-                                   }, layerRanges: object.layerRanges, painted: object.painted)
+                                   }, layerRanges: object.layerRanges, painted: object.painted.named)
         }
         let picture = draw([.in3MF(.front)], of: placed, on: plate, with: pictures).isEmpty ? "none" : "Metadata/plate_1.png"
         var changes: MockProjectFile.Changes = [:], parents: [String: [String: String]] = [:]
@@ -780,7 +833,8 @@ private struct MockProjectFile: Codable {
         /// One part with the shape of the object when nil.
         var parts: [Part]?
         var layerRanges: [MockLayerRange]?
-        var painted: [String]?
+        /// See `MockPaint`.
+        var painted: [String: [Int: Int]]?
         /// The number of its plate, 1 when nil.
         var plate: Int?
 
@@ -881,7 +935,7 @@ struct MockObject: Sendable {
     var parts: [MockPart]
     var own = MockOwnSettings(filament: 0)
     var layerRanges: [MockLayerRange] = []
-    var painted: [String] = []
+    var painted: MockPaint = [:]
     /// What its file says about it.
     let source: MockFileObject?
     private(set) var placement: ObjectPlacement

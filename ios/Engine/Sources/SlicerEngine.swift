@@ -127,6 +127,28 @@ public protocol SlicerEngine: Actor {
     func arrange(_ objects: [ObjectID]?, in project: ProjectID, options: ArrangeOptions) throws(EngineError) -> [ObjectID]
     /// The printed parts, or only one part, which can have any type.
     func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh
+    func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
+
+    // Painting
+    /// Starts painting on an object, with what is painted already. Nothing reaches the project before `applyPainting`. Several can
+    /// be open. Removing the object or changing its shape ends the painting, and for `.filaments` also removing a filament: the
+    /// functions then fail with `.invalidArgument`. Placing the object is fine.
+    func openPainting(_ kind: PaintKind, of object: ObjectID, in project: ProjectID) throws(EngineError) -> PaintingID
+    /// Unknown IDs are ignored.
+    func closePainting(_ painting: PaintingID)
+    /// Paints along the points in this order, and between points that follow each other. So give the points of a finger close to
+    /// each other, and start the next call with the last point of the one before while the finger stays on the object. On failure
+    /// nothing is painted.
+    func paint(_ hits: [PaintHit], with brush: PaintBrush, in painting: PaintingID) throws(EngineError)
+    /// Takes everything of this kind away.
+    func clearPainting(_ painting: PaintingID) throws(EngineError)
+    /// The surface with this value, on the plate like `mesh(of:in:)`. It lies exactly on the object's own surface, and has triangles
+    /// of its own, because the engine cuts them at the edge of a brush.
+    func paintedMesh(_ value: Int, in painting: PaintingID) throws(EngineError) -> ObjectMesh
+    /// Puts the painting into the project, for slicing and saving, and returns whether that changed anything. Painting can go on.
+    @discardableResult
+    func applyPainting(_ painting: PaintingID) throws(EngineError) -> Bool
+
     /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
     /// existing file is only replaced when the new one is complete. `addFile`, `applyFileSettings` and `takeOver` open it again.

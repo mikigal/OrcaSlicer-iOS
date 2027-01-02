@@ -104,10 +104,16 @@ Written by MockEngine, not a 3MF file.
         },
         "filament": 0
       },
-      "painted": [
-        "supports",
-        "filaments"
-      ],
+      "painted": {
+        "filaments": {
+          "12": 2,
+          "13": 2
+        },
+        "supports": {
+          "0": 1,
+          "1": 1
+        }
+      },
       "parts": [
         {
           "indices": [

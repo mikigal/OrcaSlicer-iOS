@@ -246,10 +246,6 @@ public struct FilePlate: Decodable, Sendable, Equatable, Identifiable {
 
 /// `sc_project_objects_json`
 public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
-    public enum Painting: String, Decodable, Sendable {
-        case supports, seam, filaments, fuzzySkin
-    }
-
     public let id: ObjectID
     public let name: String
     public let instances: Int
@@ -266,8 +262,8 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
     public let changed: [String]
     public let parts: [ModelPart]
     public let layerRanges: [LayerRange]
-    /// What is painted on it. Painting comes from a file, and cannot be edited yet.
-    public let painted: [Painting]
+    /// What is painted on its surface, see `SlicerEngine.openPainting`.
+    public let painted: Set<PaintKind>
     /// What `takeOver` can take from the object's file. Empty when there is nothing to ask about.
     public let fileContent: FileContent
 
@@ -295,7 +291,7 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
         changed = try c.decode([String].self, forKey: .changed)
         parts = try c.decode([ModelPart].self, forKey: .parts)
         layerRanges = try c.decode([LayerRange].self, forKey: .layerRanges)
-        painted = try c.decode([Painting].self, forKey: .painted)
+        painted = Set(try c.decode([String].self, forKey: .painted).compactMap { PaintKind.names[$0] })
         fileContent = try c.decode(FileContent.self, forKey: .fileContent)
     }
 }

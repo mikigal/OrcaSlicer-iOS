@@ -35,6 +35,16 @@ final class ProjectHandle {
     deinit { sc_project_destroy(pointer) }
 }
 
+final class PaintingHandle {
+    let pointer: OpaquePointer
+    private let project: ProjectHandle // released after the painting
+    init(_ pointer: OpaquePointer, project: ProjectHandle) {
+        self.pointer = pointer
+        self.project = project
+    }
+    deinit { sc_painting_destroy(pointer) }
+}
+
 /// A job that another thread can cancel while the engine destroys it.
 final class JobHandle: @unchecked Sendable {
     private let lock = NSLock()
@@ -100,6 +110,25 @@ extension PlatePicture {
                       let (red, green, blue, alpha) = object.color
                       return Object(id: object.object_id, matrix: matrix, color: SIMD4(red, green, blue, alpha))
                   })
+    }
+}
+
+extension PaintKind {
+    var cValue: sc_paint_kind { sc_paint_kind(rawValue: UInt32(rawValue)) }
+}
+
+extension sc_brush {
+    init(_ brush: PaintBrush, value: Int32) {
+        self.init()
+        switch brush.shape {
+        case .sphere(let radius): (shape, self.radius) = (SC_BRUSH_SPHERE, radius)
+        case .circle(let radius, let from): (shape, self.radius, camera) = (SC_BRUSH_CIRCLE, radius, (from.x, from.y, from.z))
+        case .triangle: shape = SC_BRUSH_TRIANGLE
+        case .fill(let angle): (shape, self.angle) = (SC_BRUSH_FILL, angle)
+        case .band(let height): (shape, self.height) = (SC_BRUSH_HEIGHT, height)
+        }
+        self.value = value
+        overhangs = brush.overhangs
     }
 }
 

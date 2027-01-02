@@ -497,6 +497,7 @@ sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error)
         if (count <= needed)
             throw Error(SC_INVALID_ARGUMENT, "This printer needs all its filament slots.");
         core::forget_filament(*engine, slot);
+        ++engine->filament_removals;
         presets.update_num_filaments((unsigned int) slot);
         presets.filaments.select_preset_by_name(presets.filament_presets.front(), true); // as in select_filament()
         presets.update_compatible(PresetSelectCompatibleType::Never);

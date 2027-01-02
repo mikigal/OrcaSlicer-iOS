@@ -4,5 +4,5 @@
   "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": []},
             {"id": 14, "name": "box", "type": "modifier", "triangles": 12, "filament": 2, "changed": ["sparse_infill_density"]},
             {"id": 15, "name": "box", "type": "supportBlocker", "triangles": 12, "filament": null, "changed": []}],
-  "layerRanges": [{"from": 0, "to": 5.5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports", "fuzzySkin"],
+  "layerRanges": [{"from": 0, "to": 5.5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports", "fuzzySkin", "something new"],
   "file": ["settings", "places", "something new"]}]

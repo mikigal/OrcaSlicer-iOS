@@ -266,11 +266,11 @@ sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_e
     });
 }
 
-static void write_mesh(const indexed_triangle_set &its, sc_mesh &mesh)
+void core::write_mesh(const indexed_triangle_set &its, sc_mesh &mesh)
 {
     using Buffer = std::unique_ptr<void, decltype(&std::free)>;
-    Buffer positions(std::malloc(its.vertices.size() * 3 * sizeof(float)), &std::free);
-    Buffer indices(std::malloc(its.indices.size() * 3 * sizeof(uint32_t)), &std::free);
+    Buffer positions(std::malloc(std::max<size_t>(its.vertices.size() * 3 * sizeof(float), 1)), &std::free);
+    Buffer indices(std::malloc(std::max<size_t>(its.indices.size() * 3 * sizeof(uint32_t), 1)), &std::free);
     if (!positions || !indices)
         throw std::bad_alloc();
 
@@ -296,7 +296,7 @@ sc_status sc_project_object_mesh(sc_project *project, uint64_t object_id, sc_mes
         const ModelObject   &object = find_object(*project, object_id);
         indexed_triangle_set its    = object.raw_indexed_triangle_set();
         its_transform(its, object.instances.front()->get_matrix());
-        write_mesh(its, *mesh);
+        core::write_mesh(its, *mesh);
     });
 }
 
@@ -308,7 +308,7 @@ sc_status sc_project_part_mesh(sc_project *project, uint64_t object_id, uint64_t
         const ModelVolume   &part   = core::find_part(object, part_id);
         indexed_triangle_set its    = part.mesh().its;
         its_transform(its, object.instances.front()->get_matrix() * part.get_matrix());
-        write_mesh(its, *mesh);
+        core::write_mesh(its, *mesh);
     });
 }
 

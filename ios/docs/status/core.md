@@ -13,7 +13,7 @@ Developer: Mikołaj Gałązka
 
 ## Next
 
-- Painting supports and seams
+- Simplifying models, height ranges and modifiers
 - Not run yet with contract versions 10 to 12: the UI tests on the small iPhone and the iPad. Passed: all 60 UI tests for the iPhone with the real core (8 more are only for the iPad), all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
 
@@ -48,6 +48,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 12**: which settings are enabled and shown for the current values, by the desktop app's own rules. `ConfigManipulation.cpp` is compiled unchanged, and CMake takes the functions with rules out of `Tab.cpp`, so an upgrade brings its new rules along and a missing function stops the build (`ios/Core/upstream_rules.cmake`, `ios/compat/desktop`). One rule, a line in `ParamsPanel.cpp`, is written again by hand. Tests search upstream's interface for rules in places we do not take them from. 11 new core test cases; `MockEngine` has a few of the rules and passes the same `ios/Engine/Tests/SettingRuleRules.swift`. Not compared with the desktop app's window.
 - The core does not ask for the free space of the disk (`statfs`) any more, for which Apple wants a reason, and is 24 MB smaller: the linker could not drop any of its unused code, because GMP's assembly was packed into the same file. `package.sh` refuses a core that brings either back. Checked in a release build of the app for the simulator.
 - **`ios/Printers/Bambu`**: a client for Bambu Lab printers in LAN Only mode with Developer Mode, without their network plugin: model and firmware, state, sending files, starting, pausing, resuming and stopping prints. 50 tests against our own mock printer (`ios/scripts/core/test-printers.sh`), which follows upstream's sources and community notes. **Not tested on a real printer**, on an iPhone or in the simulator, and not connected to the app yet. Camera, finding printers in the network, and choosing nozzles on printers with two are missing.
+- **Contract version 14**: painting supports, seams, filaments and fuzzy skin on the surface of objects, with the engine's own code: sphere, circle, single triangle, filling up to sharp edges, a band of a height, and overhangs only. 7 new core test cases, which slice painted models too; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PaintingRules.swift`). With a million triangles on the busy Mac a movement of the brush takes less than 10 ms, the painted surface 1 ms and filling everything 0.3 s. Not measured on a phone, and not compared with the desktop app's window. Left out: filling small gaps, and cutting the view open to paint inside.
 
 ## Known problems
 
@@ -76,6 +77,17 @@ Developer: Mikołaj Gałązka
 **`statfs` is gone, which you asked for**, after your next `package.sh`. Reason `E174.1` can go from `PrivacyInfo.xcprivacy`, unless something of yours asks for free space. The linker can drop unused code of the core now, so its part of the app went from 66 to 42 MB, measured for the simulator. `build.sh --release` works with the real core now; it asked for a version for Intel's processors, which we do not build.
 
 **Load progress: we suggest to leave it out.** You measured 0.4 s for a million triangles on the phone. The engine reports only a few coarse steps, and none for OBJ, so a bar would jump from start to end. Only large STEP files could take long, and we have none to measure. Tell us if you have one that does.
+
+**Contract version 14: painting**, in `LiveEngine` and `MockEngine`. The last of the five plate tools you asked for.
+
+- `openPainting(.supports, of: id, in: project)` starts with what is there. `paint(hits, with: brush, in: painting)` paints, `paintedMesh(value, in: painting)` gives the surface to draw, `applyPainting` puts it into the project, and `closePainting` ends it.
+- A `PaintHit` is the triangle of `mesh(of:in:)` and the point on the plate that a ray from the finger meets, as for your "Lay on a Side". Points that follow each other are joined, so start each call with the last point of the one before. Begin anew without it when the finger has left the object.
+- Draw the object as it is, and the painted surface over it with a small depth bias: it lies exactly on the object. Read it again after each `paint`; that takes about 1 ms.
+- Values: 0 takes painting away. Supports and seam have 1 (wanted) and 2 (not here), filaments the slot + 1, fuzzy skin 1.
+- The desktop's tools: supports have sphere, circle and fill (30°, and "on overhangs only"); the seam has sphere and circle; filaments also have the triangle, a band and fill; fuzzy skin has the same as filaments without the band. Radius 0.4 to 8 mm, from 0.05 for the seam and 0.1 for filaments; it starts with 1.
+- Painted supports are printed only when "enable_support" is on. With a manual `support_type` there are supports only where they are painted. Please offer to switch it on, or say so, when somebody paints with it off.
+- `ModelObject.painted` tells what an object has, for example to offer "Remove painting".
+- The mock paints whole triangles, so use a model with many triangles for screenshots.
 
 **Contract version 12: which settings are enabled and shown**, in `LiveEngine` and `MockEngine`.
 
