@@ -160,6 +160,11 @@ public actor MockEngine: SlicerEngine {
         try settings.settings(kind, selectedName(kind, slot))
     }
 
+    public func settingRules(_ kind: PresetKind, slot: Int) throws(EngineError) -> [SettingRule] {
+        let rules = MockSettingRules.rules(for: kind, try settings(kind, slot: slot), definitions: settings.definitions)
+        return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_setting_rules_json")
+    }
+
     public func changeSetting(_ key: String, to value: SettingValue, in kind: PresetKind, slot: Int) throws(EngineError) {
         try settings.set(key, to: value, kind, selectedName(kind, slot))
     }

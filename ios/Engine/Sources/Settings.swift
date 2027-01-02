@@ -143,6 +143,31 @@ public struct PresetSettings: Decodable, Sendable, Equatable {
     public let variants: [Variant]
 }
 
+/// `sc_setting_rules_json`: what the other values mean for a setting. Without a rule it is enabled and visible, and has its usual
+/// name and choices.
+public struct SettingRule: Decodable, Sendable, Equatable {
+    public let key: String
+    /// The value of a list this rule is for. Nil for the setting as a whole.
+    public let index: Int?
+    /// False when the setting has no effect now. The desktop app greys it out.
+    public let isEnabled: Bool
+    /// False when the setting does not fit the others now. The desktop app leaves it out.
+    public let isVisible: Bool
+    /// Why, in English as in upstream's translation files. Nil when the desktop app does not say either.
+    public let reason: String?
+    /// Replaces the name of the setting.
+    public let label: String?
+    /// The choices that are left of an enum, or nil for all. The current value can be another one.
+    public let values: [String]?
+    /// One for each of `values`.
+    public let valueLabels: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case key, index, reason, label, values, valueLabels
+        case isEnabled = "enabled", isVisible = "visible"
+    }
+}
+
 extension PresetKind {
     /// The name in the contract's JSON documents.
     var contractName: String {

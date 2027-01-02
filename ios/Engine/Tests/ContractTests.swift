@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 11)
+        #expect(SC_CONTRACT_VERSION == 12)
     }
 
     @Test func statusesMapBothWays() {

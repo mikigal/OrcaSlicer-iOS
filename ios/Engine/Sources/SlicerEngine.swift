@@ -41,6 +41,10 @@ public protocol SlicerEngine: Actor {
     func changeSetting(_ key: String, to value: SettingValue, in kind: PresetKind, slot: Int) throws(EngineError)
     /// Goes back to the value stored in the preset, for all settings when `key` is nil.
     func resetSetting(_ key: String?, in kind: PresetKind, slot: Int) throws(EngineError)
+    /// Which settings of a selected preset matter for its current values, by the rules of the desktop app. `slot` as in
+    /// `selectPreset`. Settings that are not in the list have no rule now. Changes nothing, and is fast enough to call after every
+    /// change. The rules for one preset also depend on the others, so read them again after another one was selected or changed.
+    func settingRules(_ kind: PresetKind, slot: Int) throws(EngineError) -> [SettingRule]
 
     // Presets of the user
     /// Whether `savePreset` takes this name for a selected preset. Changes nothing, and is fast enough to ask while the user

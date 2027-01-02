@@ -1,5 +1,7 @@
 #include "settings.hpp"
 
+#include "setting_rules.hpp"
+
 #include <libslic3r/GCode/Thumbnails.hpp>
 #include <libslic3r/PrintConfig.hpp>
 
@@ -505,6 +507,32 @@ sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot,
                                 {"values", std::move(values)},
                                 {"changed", std::move(changed)},
                                 {"variants", variants(kind, stored)}});
+    });
+}
+
+sc_status sc_setting_rules_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, char **out, sc_error *error)
+{
+    return guard(error, SC_INTERNAL_ERROR, [&] {
+        require(__func__, engine, out);
+        const std::set<std::string> &keys  = setting_keys(kind);
+        json                         rules = json::array();
+        for (const core::SettingRule &rule : core::setting_rules(*engine, kind, slot)) {
+            if (keys.count(rule.key) == 0) // one that sc_setting_definitions_json() leaves out
+                continue;
+            json entry = {{"key", rule.key}, {"enabled", rule.enabled}, {"visible", rule.visible}};
+            if (rule.index >= 0)
+                entry["index"] = rule.index;
+            if (!rule.reason.empty())
+                entry["reason"] = rule.reason;
+            if (!rule.label.empty())
+                entry["label"] = rule.label;
+            for (const core::SettingChoice &choice : rule.choices) {
+                entry["values"].push_back(choice.value);
+                entry["valueLabels"].push_back(choice.label);
+            }
+            rules.push_back(std::move(entry));
+        }
+        *out = core::to_c_json(rules);
     });
 }
 

@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 11
+#define SC_CONTRACT_VERSION 12
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -165,6 +165,19 @@ sc_status sc_setting_set(sc_engine *engine, sc_preset_kind kind, int32_t slot, c
 
 // Goes back to the value stored in the preset. With a NULL `key`, all settings of the preset do.
 sc_status sc_setting_reset(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *key, sc_error *error);
+
+// Which settings of a selected preset matter for its current values, by the rules of the desktop app. `slot` as in
+// sc_preset_select(). Changes nothing, and is fast enough to call after every change:
+// [{"key": "ironing_flow", "enabled": true, "visible": false, "reason": "Enable ironing to use this setting."},
+//  {"key": "support_style", "enabled": true, "visible": true, "values": ["default", "grid"], "valueLabels": ["Default", "Grid"]},
+//  {"key": "outer_wall_acceleration", "index": 1, "enabled": false, "visible": true, "reason": "..."}]
+// A setting that is not in the list is enabled and visible, and has its usual name and choices. So is a value that "index" does
+// not name: with "index" the entry is for this value of a list only.
+// The desktop app greys out a setting that is not "enabled", and leaves out one that is not "visible".
+// "reason" says why, in English as in upstream's translation files. It is missing when the desktop app does not say either.
+// "label" replaces the setting's name. "values" are the choices that are left of an enum; the current value can be another one.
+// The rules for one preset also depend on the others, so read them again after another preset was selected or changed.
+sc_status sc_setting_rules_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, char **json, sc_error *error);
 
 // --- Presets of the user ---------------------------------------------------------------------------------------------
 

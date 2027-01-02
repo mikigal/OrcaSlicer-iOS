@@ -385,6 +385,66 @@ TEST_CASE("Rules for one value of a list", "[setting rules]")
     }
 }
 
+TEST_CASE("Rules through the contract", "[setting rules]")
+{
+    Engine     engine(H2D);
+    const auto read = [&](sc_preset_kind kind, int32_t slot = 0) {
+        char *text = nullptr;
+        INFO(engine.error.message());
+        REQUIRE(sc_setting_rules_json(engine.handle, kind, slot, &text, engine.error.out()) == SC_OK);
+        const json rules = json::parse(text);
+        sc_string_free(text);
+        return rules;
+    };
+    const auto find = [](const json &rules, const std::string &key) {
+        const auto found = std::find_if(rules.begin(), rules.end(), [&](const json &rule) { return rule["key"] == key; });
+        return found == rules.end() ? json() : *found;
+    };
+    set(engine, PROCESS, "ironing_type", "no ironing");
+    set(engine, PROCESS, "enable_support", "1");
+    set(engine, PROCESS, "support_type", "normal(auto)");
+    set(engine, PROCESS, "brim_type", "brim_ears");
+    json accelerations = engine.settings(PROCESS)["values"]["default_acceleration"];
+    accelerations[1]   = "0";
+    set(engine, PROCESS, "default_acceleration", accelerations);
+    const json process = read(PROCESS);
+    CHECK(find(process, "ironing_flow") ==
+          json{{"key", "ironing_flow"}, {"enabled", true}, {"visible", false}, {"reason", "Enable ironing to use this setting."}});
+    CHECK(find(process, "support_style") == json{{"key", "support_style"},
+                                                 {"enabled", true},
+                                                 {"visible", true},
+                                                 {"values", {"default", "grid", "snug"}},
+                                                 {"valueLabels", {"Default (Grid/Organic)", "Grid", "Snug"}}});
+    CHECK(find(process, "brim_width") == json{{"key", "brim_width"}, {"enabled", true}, {"visible", true}, {"label", "Brim ear radius"}});
+    CHECK(find(process, "outer_wall_acceleration")["index"] == 1);
+    CHECK(find(process, "layer_height").is_null());
+
+    // Only settings that the app knows, and only choices they have.
+    char *text = nullptr;
+    REQUIRE(sc_setting_definitions_json(engine.handle, &text, engine.error.out()) == SC_OK);
+    const json definitions = json::parse(text);
+    sc_string_free(text);
+    for (const auto &[kind, name] : {std::pair(PRINTER, "printer"), {FILAMENT, "filament"}, {PROCESS, "process"}}) {
+        const json rules = read(kind), values = engine.settings(kind)["values"];
+        CHECK(rules.size() > 10);
+        std::set<std::pair<std::string, int>> seen;
+        for (const json &rule : rules) {
+            CAPTURE(rule.dump());
+            CHECK(seen.emplace(rule["key"], rule.value("index", -1)).second);
+            const json definition = find(definitions, rule["key"]);
+            REQUIRE(definition.is_object());
+            CHECK(std::count(definition["presets"].begin(), definition["presets"].end(), name) == 1);
+            CHECK(values.contains(rule["key"].get<std::string>()));
+            for (const json &value : rule.value("values", json::array()))
+                CHECK(std::count(definition["values"].begin(), definition["values"].end(), value) == 1);
+            CHECK(rule.value("values", json::array()).size() == rule.value("valueLabels", json::array()).size());
+        }
+    }
+
+    CHECK(sc_setting_rules_json(engine.handle, FILAMENT, 1, &text, engine.error.out()) == SC_INVALID_ARGUMENT);
+    CHECK(sc_setting_rules_json(engine.handle, PROCESS, 0, nullptr, engine.error.out()) == SC_INVALID_ARGUMENT);
+}
+
 // Everything in the engine that the rules could change.
 static std::string state(sc_engine &engine)
 {

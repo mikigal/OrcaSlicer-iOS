@@ -92,6 +92,18 @@ import Testing
         try await checkPreviewValueRules(engine())
     }
 
+    @Test func rulesForSettingsFollowTheContract() async throws {
+        try await checkSettingRuleRules(engine())
+    }
+
+    /// This rule needs a file about the printer, which the app must bring along.
+    @Test func theAppHasWhatTheRulesForSettingsRead() async throws {
+        let engine = try await engine(), key = "enable_wrapping_detection"
+        #expect(try await engine.settingRules(.process, slot: 0).first { $0.key == key }?.isVisible == false)
+        try await engine.selectPreset(.printer, slot: 0, name: "Bambu Lab H2D 0.4 nozzle")
+        #expect(try await engine.settingRules(.process, slot: 0).first { $0.key == key } == nil)
+    }
+
     @Test func takingOverFileSettingsFollowsTheContract() async throws {
         try await checkFileSettingsRules(engine())
     }

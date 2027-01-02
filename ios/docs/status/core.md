@@ -11,8 +11,9 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
-- The app lane's wishes, in its order: which settings are enabled (`ConfigManipulation`), load progress
+- The app lane's last wish: load progress
 - Import and export of user presets
+- Before the first upload: take `statfs` out of the app. Boost.Log brings it for log files, which we never write
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 
 ## Done
@@ -43,6 +44,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 10**: the sliced plate as a `.gcode.3mf`, which printers of Bambu Lab take, with the pictures they show. `slicer-cli --export-sliced-3mf FILE` writes one too. 10 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SlicedExportRules.swift`). Compared with two such files that the desktop release wrote for an earlier `compare-desktop.sh`: one has the same 740 values, the other differs in the last digits of the first layer, because the desktop sliced an OBJ there and we a 3MF. A cube on 512 printers gives 497 complete files, 6 are refused (see Known problems), and 9 do not slice. Not checked: a real printer, a file exported in the desktop app's window, and the new step of `compare-desktop.sh`, because the desktop app is not on this Mac.
 - Printers that come with a high flow nozzle (14 of Vivedino and Prusa) are sliced with its speeds and temperatures. Before, every printer was sliced as with a standard nozzle.
 - **Contract version 11**: more colours for the preview. One number for each move: actual speed, flow, actual flow, fan, temperature, pressure advance, acceleration and jerk, as the engine's G-code reader knows them. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PreviewValueRules.swift`). They take 7 to 9 bytes more for each move, measured with three models on the Mac; not measured on a phone.
+- **Contract version 12**: which settings are enabled and shown for the current values, by the desktop app's own rules. `ConfigManipulation.cpp` is compiled unchanged, and CMake takes the functions with rules out of `Tab.cpp`, so an upgrade brings its new rules along and a missing function stops the build (`ios/Core/upstream_rules.cmake`, `ios/compat/desktop`). One rule, a line in `ParamsPanel.cpp`, is written again by hand. Tests search upstream's interface for rules in places we do not take them from. 11 new core test cases; `MockEngine` has a few of the rules and passes the same `ios/Engine/Tests/SettingRuleRules.swift`. Not compared with the desktop app's window.
 
 ## Known problems
 
@@ -58,9 +60,18 @@ Developer: Mikołaj Gałązka
 
 **A test of yours depends on the speed of the Mac:** `SettingsTests.everyPageCanBeShown` needs a window scene, and there was none yet when the test ran while the Mac was busy. Waiting for the scene would help.
 
-**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 to 11. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
+**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 to 12. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 
-**For the first upload:** the core calls `stat`, `fstat`, `lstat`, `statfs` and `mach_absolute_time`. As far as we know Apple wants a reason for these in a `PrivacyInfo.xcprivacy`, and the app has none yet. We did not check Apple's current list.
+**About `statfs`, which you asked for:** only Boost.Log calls it, to look for free space before it writes a log file. Upstream's `utils.cpp` can turn that on, but our core never does, so the call never runs. The linker keeps it all the same. I have put its removal on my list, before the first upload. Until then reason `E174.1` does not describe what the app does.
+
+**Contract version 12: which settings are enabled and shown**, in `LiveEngine` and `MockEngine`.
+
+- `engine.settingRules(kind, slot:)` gives a `SettingRule` for each setting whose state is not the usual one: `isEnabled`, `isVisible` and a `reason`, another `label`, or fewer `values` to choose from. A setting without a rule is enabled and visible. Read the rules again after every change, also for the other kinds of preset: a change of the printer can hide a setting of the process. A call takes 0.3 to 2 ms on a Mac.
+- With `index` a rule is for one value of a list only, for example the second nozzle of an H2D.
+- Hidden is the desktop's word. Every setting must stay reachable on the iPhone, so please show hidden ones somehow, for example when a person searches for them, with the reason.
+- `reason`, `label` and `valueLabels` are English. Upstream's translation files have them, as `_L("...")` in `Tab.cpp` and `ConfigManipulation.cpp`.
+- The current value can be missing from `values`. The desktop app then asks whether to change it. The core does not: such a value stays until a person chooses another.
+- The app has the whole folder `resources/printers` now (100 KB), from `ios/project-core.yml`, because the rules read it.
 
 **Contract version 11: more colours for the preview**, in `LiveEngine` and `MockEngine`.
 
@@ -72,7 +83,6 @@ Developer: Mikołaj Gałązka
 
 - `result.export3MF(to:)` writes the `.gcode.3mf` that printers of Bambu Lab take, and others when their setting `use_3mf` is on. Name it `summary.filename` + ".3mf". It works any time after the slice, also when the project is gone. It compresses the G-code, so call it off the main actor: 0.6 s for 5.5 MB on a busy Mac, without progress and cancel.
 - It throws `.validationError` with a text for the person when the printer cannot print the plate. It does not fail for toolpaths that run into each other, although that warning is blocking: ask first.
-- **The project needs `bambu_filament_ids.json`** now. It is in `ios/project-core.yml`, which I changed for it, so nothing is left to do.
 - **Pictures.** Nothing has to change: with today's `PictureSource` the file has the front picture only. To add the others, pass a `PlatePictureSource`. After the sizes for the G-code, each slice asks for four pictures of 512 x 512. Draw only `picture.objects`, each with its `matrix` and `color`: no bed, no prime tower, transparent background. Return nil for a view you do not draw.
   - `.front`: as today, with light.
   - `.frontFlat`: the same camera. Every pixel of an object is exactly the four bytes of `color`, also the alpha. No light, no smooth edges, no blending, no colour conversion.
