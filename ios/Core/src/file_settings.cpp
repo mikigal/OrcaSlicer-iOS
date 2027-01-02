@@ -202,15 +202,22 @@ static std::string vendor_to_install(sc_engine &engine, FileSettings &settings)
     return core::is_installed(engine, vendor) ? "" : vendor;
 }
 
+// Empty for an empty list, where the engine's opt_string() reads memory that is not there.
+static std::string first_text(const DynamicPrintConfig &config, const char *key)
+{
+    const auto *texts = config.option<ConfigOptionStrings>(key);
+    return texts == nullptr || texts->empty() ? "" : texts->values.front();
+}
+
 // For a filament, the type of material counts most, and then that it has values for as many kinds of nozzles.
 static const Preset &find_similar(sc_engine &engine, sc_preset_kind kind, const Preset &printer, const std::string &filament_type = {},
                                   size_t nozzle_kinds = 0)
 {
     const std::string usual = kind == SC_PRESET_PROCESS ? printer.config.opt_string("default_print_profile") :
-                                                          printer.config.opt_string("default_filament_profile", 0u);
+                                                          first_text(printer.config, "default_filament_profile");
     PresetCollection &presets = collection(engine, kind);
     const auto        rate    = [&](const Preset &preset) {
-        const bool same_type = kind == SC_PRESET_FILAMENT && preset.config.opt_string("filament_type", 0u) == filament_type;
+        const bool same_type = kind == SC_PRESET_FILAMENT && first_text(preset.config, "filament_type") == filament_type;
         const bool complete  = kind == SC_PRESET_FILAMENT &&
                               preset.config.option<ConfigOptionStrings>("filament_extruder_variant")->size() >= nozzle_kinds;
         return 8 * same_type + 4 * complete + 2 * (preset.name == usual) + boost::algorithm::starts_with(preset.name, "Generic");

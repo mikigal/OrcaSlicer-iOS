@@ -384,6 +384,18 @@ TEST_CASE("Projects keep their colours, and lists of a wrong length do no harm",
     CHECK(again["flush_volumes_matrix"].size() == 9);
 }
 
+TEST_CASE("A filament nobody knows, for a printer that names no usual filament", "[file settings]")
+{
+    Engine engine(nullptr);
+    REQUIRE(sc_vendor_install(engine.handle, "Eryone", engine.error.out()) == SC_OK);
+    REQUIRE(engine.select(SC_PRESET_PRINTER, "Eryone ER20 Klipper 0.2 nozzle") == SC_OK);
+    const fs::path file = save(engine);
+    edit(file, [](json &settings) { settings["filament_settings_id"] = {"Somebody's filament"}; });
+    const json report = apply(engine, file);
+    CHECK(report["filaments"][0]["name"] == "Somebody's filament");
+    CHECK(engine.selection()["filaments"][0] == report["filaments"][0]["preset"]);
+}
+
 TEST_CASE("Projects from before version 2 keep their prime tower", "[file settings]")
 {
     Engine         engine;
