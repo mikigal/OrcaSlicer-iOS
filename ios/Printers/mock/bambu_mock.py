@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A pretended Bambu Lab printer in LAN mode: MQTT 3.1.1 over TLS and FTP with implicit TLS, on this Mac only.
+"""A pretended Bambu Lab printer in LAN mode: MQTT 3.1.1 over TLS, FTP with implicit TLS and a camera, on this Mac only.
 
     bambu_mock.py                                  free ports, runs until Ctrl-C
     bambu_mock.py --model P1S --mqtt-port 18883 --ftps-port 10990 --fault full
@@ -29,6 +29,10 @@ import threading
 import time
 import zipfile
 
+# Nothing is left behind in the folder of the sources.
+sys.dont_write_bytecode = True
+import bambu_camera
+
 FAULTS = {
     "silent": "keeps connections open and says nothing more, as after a loss of power",
     "mute": "takes the access code, but sends no reports and no answers",
@@ -48,6 +52,7 @@ FAULTS = {
     "hang-up": "breaks the connection when an order arrives",
     "no-storage": "no SD card",
     "no-session-reuse": "its FTP server does not know TLS sessions",
+    **bambu_camera.FAULTS,
 }
 
 MODELS = {
@@ -70,8 +75,9 @@ class Printer:
         self.storage = os.path.join(self.directory, "storage")
         os.mkdir(self.storage)
         self.problems, self.orders, self.uploads = [], [], []
-        self.counts = {"logins": 0, "refused_logins": 0, "pushall": 0, "handshakes_failed": 0, "resumed": 0, "disconnects": 0, "pings": 0, "ftp_logins": 0}
-        self.clients = []
+        self.counts = {"logins": 0, "refused_logins": 0, "pushall": 0, "handshakes_failed": 0, "resumed": 0, "disconnects": 0, "pings": 0, "ftp_logins": 0,
+                       "camera_logins": 0, "camera_refused": 0, "camera_pings": 0, "camera_goodbyes": 0}
+        self.clients, self.viewers = [], []
         self.job = None
         self.paused = threading.Event()
         self.stop = threading.Event()
@@ -137,7 +143,7 @@ class Printer:
                     data = file.read()
                 files[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             return {"problems": list(self.problems), "orders": list(self.orders), "uploads": list(self.uploads), "files": files,
-                    "counts": dict(self.counts), "state": self.state["gcode_state"], "clients": len(self.clients)}
+                    "counts": dict(self.counts), "state": self.state["gcode_state"], "clients": len(self.clients), "viewers": len(self.viewers)}
 
     # --- State
 
@@ -154,6 +160,7 @@ class Printer:
             "layer_num": 0, "total_layer_num": 0, "subtask_name": "", "gcode_file": "", "gcode_file_prepare_percent": "0", "project_id": "", "profile_id": "",
             "task_id": "", "subtask_id": "", "print_type": "", "nozzle_temper": 25.5, "nozzle_target_temper": 0.0, "bed_temper": 24.0, "bed_target_temper": 0.0,
             "chamber_temper": 5.0 if self.options.model == "P1S" else 27.0, "wifi_signal": "-45dBm", "sdcard": not self.has("no-storage"), "hms": [],
+            "ipcam": bambu_camera.state(self.options.model, self.faults),
             "online": {"ahb": False, "rfid": False, "version": 7}, "upgrade_state": {"status": "IDLE", "progress": "0", "err_code": 0},
             "ams": {
                 "ams": [{"id": "0", "humidity": "4", "temp": "22.7", "tray": [
@@ -750,6 +757,7 @@ def control(printer):
     {"do": "pause", "error": 117473297, "stage": 6}    the printer pauses by itself
     {"do": "fail", "error": 50348044}                  the print fails
     {"do": "publish", "text": "..."}              any message on the topic for reports
+    {"do": "camera"}                              tells again what the faults say about the camera
     """
     for line in sys.stdin:
         order = json.loads(line)
@@ -769,6 +777,8 @@ def control(printer):
         elif kind == "fail":
             printer.reason = order["error"]
             printer.stop.set()
+        elif kind == "camera":
+            printer.change(ipcam=bambu_camera.state(printer.options.model, printer.faults))
         elif kind == "publish":
             for client in list(printer.clients):
                 topic = client.report.encode()
@@ -790,10 +800,19 @@ def main():
     parser.add_argument("--half", type=int, default=100000, help="bytes of a file after which it breaks")
     parser.add_argument("--data-rate", type=int, default=0, help="bytes a second that it takes")
     parser.add_argument("--fault", choices=FAULTS, action="append", default=[])
+    parser.add_argument("--picture-port", type=int, default=0, help="the camera of the A1 and P1")
+    parser.add_argument("--video-port", type=int, default=0, help="the camera of the X1 and newer models")
+    parser.add_argument("--camera-rate", type=float, default=15, help="pictures a second")
+    parser.add_argument("--camera-after", type=int, default=0, help="pictures before a fault of the camera")
+    parser.add_argument("--camera-login", choices=("digest", "digest-new", "basic", "both"), default="digest", help="how the video asks for the access code")
+    parser.add_argument("--camera-sets", choices=("sdp", "stream", "both"), default="both", help="where the parameters of the video are")
+    parser.add_argument("--camera-timeout", type=int, default=60, help="seconds until the video ends without a sign of life")
     parser.add_argument("--control", action="store_true", help="take orders on stdin")
     printer = Printer(parser.parse_args())
     try:
-        ports = {"mqtt": serve(printer, printer.options.mqtt_port, Broker), "ftps": serve(printer, printer.options.ftps_port, FileServer)}
+        options = printer.options
+        ports = {"mqtt": serve(printer, options.mqtt_port, Broker), "ftps": serve(printer, options.ftps_port, FileServer),
+                 "pictures": serve(printer, options.picture_port, bambu_camera.PictureServer), "video": serve(printer, options.video_port, bambu_camera.VideoServer)}
         print(json.dumps({**ports, "serial": printer.options.serial, "fingerprint": printer.fingerprint}), flush=True)
         if printer.options.control:
             control(printer)
