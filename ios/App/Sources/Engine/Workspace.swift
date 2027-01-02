@@ -123,6 +123,10 @@ final class Workspace {
         let stripped: Set<Int>
 
         static func == (a: State, b: State) -> Bool { a.items == b.items }
+
+        mutating func move(by shift: SIMD2<Double>) {
+            for i in items.indices { items[i].placement.position += SIMD3(shift, 0) }
+        }
     }
 
     /// Something a person should know although it worked.
@@ -255,6 +259,8 @@ final class Workspace {
     private var nextKey = 0
     private var removals = 0
     private var arrived: [URL] = []
+    /// Where a session began that is over, until its step is recorded.
+    private var ending: State?
     private var nextVersion = 1
     /// Models that lack something of their file, because this printer has fewer filaments. It comes back with them.
     private var stripped: Set<Int> = []
@@ -620,12 +626,13 @@ final class Workspace {
 
     private var modelsFolder: URL { plateStore?.modelsFolder ?? Self.temporaryModels }
     private nonisolated static var temporaryModels: URL { .temporaryDirectory.appending(path: "Models") }
+    private nonisolated static var arrivedFolder: URL { .temporaryDirectory.appending(path: "Arrived") }
     private nonisolated static var exportFolder: URL { .temporaryDirectory.appending(path: "Export") }
     private nonisolated static var projectFolder: URL { .temporaryDirectory.appending(path: "Project") }
 
     /// Deletes what earlier launches left behind. Only for the start of the app, before the engine opens.
     static func removeOldFiles() {
-        for folder in [temporaryModels, exportFolder, projectFolder, DroppedModel.folder, URL.temporaryDirectory.appending(path: "Engine")] {
+        for folder in [temporaryModels, arrivedFolder, exportFolder, projectFolder, DroppedModel.folder, URL.temporaryDirectory.appending(path: "Engine")] {
             try? FileManager.default.removeItem(at: folder)
         }
     }
@@ -637,7 +644,15 @@ final class Workspace {
         guard !urls.isEmpty else { return }
         // Nothing is lost when a cut ends. The others go on, and one step of undo has to stay one.
         cancelCut()
-        guard painting == nil, placingPart == nil, objectSettings == nil else { return arrived.append(contentsOf: urls) }
+        guard painting == nil, placingPart == nil, objectSettings == nil else {
+            // Who sent them can delete them or take the permission away before they are opened.
+            for url in urls {
+                do { arrived.append(try await Self.copy(url, to: Self.arrivedFolder.appending(path: UUID().uuidString))) } catch { report(error) }
+            }
+            // It may be over by now.
+            if !hasTool, objectSettings == nil { await openArrived() }
+            return
+        }
         openings += 1
         defer { openings -= 1 }
         await perform { [self] in
@@ -653,7 +668,24 @@ final class Workspace {
     private func openArrived() async {
         let urls = arrived
         arrived = []
-        if !urls.isEmpty { await open(urls) }
+        guard !urls.isEmpty else { return }
+        await open(urls)
+        for url in urls { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    }
+
+    /// The only file in the new folder.
+    private nonisolated static func copy(_ url: URL, to folder: URL) async throws -> URL {
+        // Files from other apps need permission while they are read.
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        let file = folder.appending(path: url.lastPathComponent)
+        return try await Task.detached {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            do { try FileManager.default.copyItem(at: url, to: file) } catch {
+                throw EngineError(.fileError, String(localized: "\(url.lastPathComponent) cannot be read."))
+            }
+            return file
+        }.value
     }
 
     func add(_ shape: BasicShape) async {
@@ -667,17 +699,8 @@ final class Workspace {
     }
 
     private func add(_ url: URL) async throws {
-        // Files from other apps need permission while they are read.
-        let isScoped = url.startAccessingSecurityScopedResource()
-        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
         // Undo may need the file later, when the other app's permission is gone.
-        let folder = modelsFolder.appending(path: UUID().uuidString), file = folder.appending(path: url.lastPathComponent)
-        try await Task.detached {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            do { try FileManager.default.copyItem(at: url, to: file) } catch {
-                throw EngineError(.fileError, String(localized: "\(url.lastPathComponent) cannot be read."))
-            }
-        }.value
+        let file = try await Self.copy(url, to: modelsFolder.appending(path: UUID().uuidString))
         files.insert(file)
         let plates = (try? await engine.filePlates(file)) ?? []
         if plates.count > 1 {
@@ -1155,17 +1178,21 @@ final class Workspace {
         let object: ObjectID, part: PartID
         /// As the person wants it. The engine follows.
         fileprivate(set) var placement: ObjectPlacement
+        fileprivate var start: ObjectPlacement
+        /// The part was added for this. Cancelling takes it away again.
+        fileprivate let isNew: Bool
         /// Width, depth and height before it is scaled, in its own directions.
         let length: SIMD3<Double>
         /// To draw it, and where it stood then.
         fileprivate let mesh: (geometry: MeshGeometry, matrix: simd_double4x4)
-        fileprivate let before: State
+        fileprivate var before: State
         fileprivate var wanted: ObjectPlacement?
         fileprivate var moving: Task<Void, Never>?
         fileprivate var hasChanged = false
 
-        fileprivate init(_ part: ModelPart, of object: ObjectID, _ mesh: (geometry: MeshGeometry, matrix: simd_double4x4), before: State) {
-            (self.object, self.part, placement, self.mesh, self.before) = (object, part.id, part.placement, mesh, before)
+        fileprivate init(_ part: ModelPart, of object: ObjectID, _ mesh: (geometry: MeshGeometry, matrix: simd_double4x4), before: State, isNew: Bool) {
+            (self.object, self.part, placement, start, self.mesh, self.before, self.isNew) = (object, part.id, part.placement, part.placement, mesh, before, isNew)
+            hasChanged = isNew
             let box = mesh.geometry.bounds(mesh.matrix.inverse.asFloat)
             length = SIMD3<Double>(box.max - box.min)
         }
@@ -1175,25 +1202,55 @@ final class Workspace {
 
     /// Adds a shape to a model as a part, and lets the person place it.
     func addPart(_ shape: PartShape, as type: ModelPart.PartType, to id: ObjectID) async {
+        await addPart(to: id) { [self] in try await engine.addShape(shape, as: type, to: id, in: project) }
+    }
+
+    /// Adds what is printed in a file. Files that were drawn together fit together.
+    func addPart(_ file: URL, as type: ModelPart.PartType, to id: ObjectID) async {
+        // Files from other apps need permission while they are read.
+        let isScoped = file.startAccessingSecurityScopedResource()
+        defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
+        await addPart(to: id) { [self] in try await engine.addPart(file, as: type, to: id, in: project) }
+    }
+
+    private func addPart(to id: ObjectID, _ add: @escaping () async throws -> PartID) async {
         guard !isBusy, objectSettings == nil else { return }
-        var added: PartID?
         await perform { [self] in
             let before = now
             try await orGoBack(to: before) {
-                let part = try await self.engine.addShape(shape, as: type, to: id, in: self.project)
-                try await self.settle([id], moving: [], before)
-                added = part
+                let part = try await add()
+                self.revision += 1
+                try await self.reloadShape(of: id)
+                try await self.place(part, of: id, before, isNew: true)
             }
         }
-        if let added { await startPlacing(added, of: id) }
+    }
+
+    /// Reads a model again whose printed parts have changed, although nothing is kept yet.
+    private func reloadShape(of id: ObjectID) async throws {
+        if let key = keys[id] {
+            sources[key]?.version = nextVersion
+            nextVersion += 1
+        }
+        try await reloadModels()
     }
 
     func startPlacing(_ part: PartID, of id: ObjectID) async {
-        guard !isBusy, objectSettings == nil, let found = models.first(where: { $0.id == id })?.object.parts.first(where: { $0.id == part }), let mesh = await readPart(found, of: id) else { return }
-        guard !isBusy else { return }
+        guard !hasTool, objectSettings == nil else { return }
+        // After everything that is on its way.
+        await perform { [self] in
+            guard !hasTool, objectSettings == nil else { return }
+            try await place(part, of: id, now, isNew: false)
+        }
+    }
+
+    private func place(_ part: PartID, of id: ObjectID, _ before: State, isNew: Bool) async throws {
+        guard let found = models.first(where: { $0.id == id })?.object.parts.first(where: { $0.id == part }) else { return }
+        guard let mesh = await readPart(found, of: id) else { throw EngineError(.internalError, String(localized: "This part cannot be shown.")) }
         stopMeasuring()
         picksSide = false
-        placingPart = PartSession(found, of: id, mesh, before: now)
+        selected = id
+        placingPart = PartSession(found, of: id, mesh, before: before, isNew: isNew)
     }
 
     func placePart(at placement: ObjectPlacement) {
@@ -1216,7 +1273,15 @@ final class Workspace {
                     if session.wanted == nil, object.id == session.object, let part = object.parts.first(where: { $0.id == session.part }) { session.placement = part.placement }
                 }
             }
+            // A printed part changes the shape of its model.
+            if models.first(where: { $0.id == session.object })?.object.parts.first(where: { $0.id == session.part })?.type == .part { try? await reloadShape(of: session.object) }
             session.moving = nil
+            // Something came while the model was read.
+            if let wanted = session.wanted {
+                session.wanted = nil
+                session.placement = session.start
+                placePart(at: wanted)
+            }
         }
     }
 
@@ -1232,9 +1297,12 @@ final class Workspace {
         await session.moving?.value
         guard placingPart === session else { return }
         placingPart = nil
+        ending = session.before
+        defer { ending = nil }
         if session.hasChanged {
             await perform { [self] in
-                guard keeps else { return try await go(to: session.before) }
+                // Moved and put back is nothing to undo.
+                guard keeps, session.isNew || session.placement != session.start else { return try await go(to: session.before) }
                 try await orGoBack(to: session.before) { try await self.settle([session.object], moving: [], session.before) }
             }
         }
@@ -1244,7 +1312,8 @@ final class Workspace {
     func removePart(_ part: PartID, of id: ObjectID) async {
         // One that is moved goes as it was before, so that undo brings it back there.
         if placingPart?.part == part { await finishPlacing(keeps: false) }
-        guard !isBusy, objectSettings == nil else { return }
+        // One that was only just added is gone with that.
+        guard !isBusy, objectSettings == nil, models.first(where: { $0.id == id })?.object.parts.contains(where: { $0.id == part }) == true else { return }
         await perform { [self] in
             let before = now
             try await orGoBack(to: before) {
@@ -1259,6 +1328,14 @@ final class Workspace {
         var problem: String?
         await perform { [self] in
             do {
+                guard objectSettings === session else {
+                    // What was typed last can come when the settings have just closed. Then it is a step of its own.
+                    let before = now
+                    return try await orGoBack(to: before) {
+                        try await work()
+                        try await self.settle([session.id], moving: [], before)
+                    }
+                }
                 try await work()
                 revision += 1
                 session.hasChanged = true
@@ -1270,12 +1347,22 @@ final class Workspace {
         return problem
     }
 
+    /// - Parameter part: nil for the model itself.
+    func rename(_ part: PartID?, to name: String, in session: ObjectSettingsSession) async -> String? {
+        await change(session) { [self] in try await engine.rename(session.id, part: part, to: name, in: project) }
+    }
+
     func changeType(of part: PartID, to type: ModelPart.PartType, in session: ObjectSettingsSession) async -> String? {
         await change(session) { [self] in try await engine.changeType(of: part, to: type, of: session.id, in: project) }
     }
 
     func removePart(_ part: PartID, in session: ObjectSettingsSession) async -> String? {
-        await change(session) { [self] in try await engine.removePart(part, of: session.id, in: project) }
+        await change(session) { [self] in
+            try await engine.removePart(part, of: session.id, in: project)
+            session.parts[part] = nil
+            // The model takes over the settings of the last part.
+            try await session.settings.load()
+        }
     }
 
     /// Above the last one, or from the plate. Returns why it did not work.
@@ -1332,7 +1419,7 @@ final class Workspace {
         fileprivate var parts: [PartID: SettingsModel] = [:]
         /// The person wants to place this part next.
         var placesNext: PartID?
-        fileprivate let before: State
+        fileprivate var before: State
         fileprivate var hasChanged = false
 
         fileprivate init(id: ObjectID, settings: SettingsModel, before: State) {
@@ -1366,8 +1453,18 @@ final class Workspace {
 
     private func watch(_ settings: SettingsModel, in session: ObjectSettingsSession) {
         settings.changed = { [weak self, weak session] _ in
-            self?.revision += 1
-            session?.hasChanged = true
+            guard let self, let session else { return }
+            revision += 1
+            session.hasChanged = true
+            guard objectSettings !== session, ending == nil else { return }
+            // What was typed last can come when the settings have just closed. Then it is a step of its own.
+            Task {
+                await self.perform {
+                    let before = self.now
+                    guard self.models.contains(where: { $0.id == session.id }) else { return }
+                    try await self.orGoBack(to: before) { try await self.settle([session.id], moving: [], before) }
+                }
+            }
         }
     }
 
@@ -1390,6 +1487,8 @@ final class Workspace {
     func closeObjectSettings() async {
         guard let session = objectSettings else { return }
         objectSettings = nil
+        ending = session.before
+        defer { ending = nil }
         for settings in [session.settings] + session.parts.values { await settings.finishChanges() }
         if session.hasChanged {
             await perform { [self] in
@@ -1551,7 +1650,7 @@ final class Workspace {
     /// Deletes the files of models that no step needs any more.
     private func forgetUnused() {
         // A painting, or the settings of a model, can still go back to where they began.
-        let items = (history.states + [beforePainting, objectSettings?.before, placingPart?.before].compactMap(\.self)).flatMap(\.items), used = Set(models.map(\.key)).union(items.map(\.key))
+        let items = (history.states + [beforePainting, objectSettings?.before, placingPart?.before, ending].compactMap(\.self)).flatMap(\.items), used = Set(models.map(\.key)).union(items.map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
         let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(offeredPlates.map(\.file))
@@ -1699,8 +1798,15 @@ final class Workspace {
         revision += 1
         history.update { state in
             var state = state
-            for i in state.items.indices { state.items[i].placement.position += SIMD3(shift, 0) }
+            state.move(by: shift)
             return state
+        }
+        beforePainting?.move(by: shift)
+        objectSettings?.before.move(by: shift)
+        if let session = placingPart {
+            session.before.move(by: shift)
+            session.start.position += SIMD3(shift, 0)
+            session.placement.position += SIMD3(shift, 0)
         }
     }
 

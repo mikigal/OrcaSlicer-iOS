@@ -1702,6 +1702,16 @@
         }
       }
     },
+    "From a File" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z pliku"
+          }
+        }
+      }
+    },
     "From the printer or process: %@" : {
       "localizations" : {
         "pl" : {
@@ -4786,6 +4796,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ta aplikacja jest wolnym oprogramowaniem. Możesz jej używać, badać jej działanie, rozpowszechniać ją i zmieniać na warunkach GNU Affero General Public License w wersji 3. Nie jest objęta żadną gwarancją."
+          }
+        }
+      }
+    },
+    "This part cannot be shown." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tej części nie da się pokazać."
           }
         }
       }

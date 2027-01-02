@@ -47,6 +47,8 @@ extension PartShape {
 struct AddPartMenu: View {
     let workspace: Workspace
     let model: ObjectID
+    /// Asks for a file with such a part.
+    let openFile: (ModelPart.PartType) -> Void
 
     var body: some View {
         Menu("Add to Model", systemImage: "plus.square.on.square") {
@@ -55,6 +57,8 @@ struct AddPartMenu: View {
                     ForEach(PartShape.allCases, id: \.self) { shape in
                         Button(shape.title) { Task { await workspace.addPart(shape, as: type, to: model) } }
                     }
+                    Divider()
+                    Button("From a File", systemImage: "folder") { openFile(type) }
                 }
             }
         }
@@ -103,7 +107,7 @@ struct PartPanel: View {
                     .accessibilityLabel("Remove")
                     .accessibilityIdentifier(AccessibilityID.Parts.remove)
                 }
-                Button { Task { await workspace.finishPlacing(keeps: true) } } label: { Text("Done").fontWeight(.semibold).fixedSize().frame(minHeight: 44).contentShape(.rect) }
+                Button { AppNavigation.shared.finishTyping { Task { await workspace.finishPlacing(keeps: true) } } } label: { Text("Done").fontWeight(.semibold).fixedSize().frame(minHeight: 44).contentShape(.rect) }
                     .accessibilityIdentifier(AccessibilityID.Parts.done)
             }
             Picker("Tool", selection: $tool) {
@@ -121,6 +125,8 @@ struct PartPanel: View {
     }
 
     private func field(_ name: String, _ axis: Int) -> some View {
+        // A number can be handed over when another tool is chosen already.
+        let tool = tool
         let value = switch tool {
         case .move: session.placement.position[axis]
         case .rotate: session.placement.rotation[axis]

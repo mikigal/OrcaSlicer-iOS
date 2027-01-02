@@ -473,7 +473,7 @@ final class PlateUITests: AppUITestCase {
         let page = element(AccessibilityID.Settings.link("process.strength"))
         XCTAssertTrue(page.waitForExistence(timeout: 10))
         capture("object-settings")
-        try auditAccessibility()
+        try auditAccessibility(unclipped: [""])
         page.tap()
         let loops = element(AccessibilityID.Settings.control("wall_loops"))
         XCTAssertTrue(loops.waitForExistence(timeout: 10))
@@ -515,7 +515,7 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(part.waitForExistence(timeout: 10))
         capture("parts")
         // The system's pickers, which have a second line for a long name, and a label with a symbol.
-        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C", "Move, Turn and Scale", "Printed Part"]
+        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C", "Move, Turn and Scale", "Printed Part", ""]
         try auditAccessibility(unclipped: names)
         part.tap()
         let filament = element(AccessibilityID.ObjectSettings.filament)
@@ -579,12 +579,26 @@ final class PlateUITests: AppUITestCase {
         sleep(1)
         XCTAssertNotEqual(element(AccessibilityID.Parts.field("X")).value as? String, x, "a finger moves it")
         element(AccessibilityID.Parts.tool).buttons["Scale"].tap()
-        type("10", into: AccessibilityID.Parts.field("Z"))
+        // Not confirmed: it counts all the same.
+        element(AccessibilityID.Parts.field("Z")).tap()
+        element(AccessibilityID.Parts.field("Z")).typeText("10")
         sleep(1)
         capture("parts-scale")
         element(AccessibilityID.Parts.done).tap()
         XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
 
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Settings of the Model"].firstMatch.tap()
+        let cylinder = element(AccessibilityID.ObjectSettings.part("Generic-Cylinder"))
+        XCTAssertTrue(cylinder.waitForExistence(timeout: 10))
+        cylinder.tap()
+        XCTAssertTrue(element(AccessibilityID.ObjectSettings.place).waitForExistence(timeout: 10))
+        element(AccessibilityID.ObjectSettings.place).tap()
+        XCTAssertTrue(element(AccessibilityID.Parts.tool).waitForExistence(timeout: 20))
+        element(AccessibilityID.Parts.tool).buttons["Scale"].tap()
+        assertValue(element(AccessibilityID.Parts.field("Z")), "10")
+        element(AccessibilityID.Parts.cancel).tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.tools).waitForExistence(timeout: 20))
         element(AccessibilityID.Plate.tools).tap()
         app.buttons["Settings of the Model"].firstMatch.tap()
         let add = element(AccessibilityID.ObjectSettings.addRange)
@@ -594,7 +608,7 @@ final class PlateUITests: AppUITestCase {
         let range = element(AccessibilityID.ObjectSettings.range(0))
         XCTAssertTrue(range.waitForExistence(timeout: 10))
         capture("ranges")
-        try auditAccessibility()
+        try auditAccessibility(unclipped: [""])
         range.tap()
         XCTAssertTrue(element(AccessibilityID.ObjectSettings.layerHeight).waitForExistence(timeout: 10))
         type("10", into: AccessibilityID.ObjectSettings.to)
@@ -604,12 +618,20 @@ final class PlateUITests: AppUITestCase {
         capture("ranges-range")
         try auditAccessibility(unclipped: [""])
         app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        // A name that is still being typed when the sheet closes.
+        let name = element(AccessibilityID.ObjectSettings.name)
+        for _ in 0..<4 where !name.isHittable { app.swipeDown() }
+        name.tap()
+        name.typeText(" two")
         element(AccessibilityID.ObjectSettings.done).tap()
         if element(AccessibilityID.Placement.done).waitForExistence(timeout: 5) { element(AccessibilityID.Placement.done).tap() }
         slice(timeout: 120)
         // 10 mm with 0.08, and 10 mm with 0.2.
         XCTAssertTrue((element(AccessibilityID.Preview.canvas).value as? String ?? "").contains("of 17"), "\(element(AccessibilityID.Preview.canvas).value ?? "")")
         capture("ranges-sliced")
+        tab("Plate").tap()
+        openModels()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'models.' AND identifier CONTAINS 'two'")).firstMatch.waitForExistence(timeout: 10))
     }
 
     /// Painting with a finger, with the real core when it is linked.

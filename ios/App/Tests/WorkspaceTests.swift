@@ -290,8 +290,7 @@ struct WorkspaceTests {
         let next = try await launch(store)
         #expect(next.failure == nil && next.models[0].object.parts.map(\.type) == [.part, .modifier])
         #expect(try abs(modifier(next).placement.position.z - 10) < 0.01)
-        await w.undo()
-        #expect(try abs(modifier(w).size[2] - 30) > 1)
+        // Adding and placing are one step.
         await w.undo()
         #expect(w.models[0].object.parts.count == 1 && w.helpers.isEmpty && !w.models.isEmpty)
         await w.redo()
@@ -299,6 +298,34 @@ struct WorkspaceTests {
         #expect(w.models[0].object.parts.count == 1 && w.failure == nil)
         await w.undo()
         #expect(w.models[0].object.parts.count == 2)
+
+        // Moved and put back is no step.
+        await w.startPlacing(try modifier(w).id, of: id)
+        session = try #require(w.placingPart)
+        let start = session.placement
+        placement = start
+        placement.position.x += 5
+        w.placePart(at: placement)
+        w.placePart(at: start)
+        await w.finishPlacing(keeps: true)
+        #expect(w.canRedo, "a step would have ended redo")
+        // Cancelling takes a new part away again, also a printed one that was saved and moved meanwhile.
+        for type in [ModelPart.PartType.part, .negative] {
+            let before = state(w), triangles = w.models[0].geometry?.bounds(w.models[0].transform).max.x
+            await w.addPart(.cube, as: type, to: id)
+            session = try #require(w.placingPart)
+            placement = session.placement
+            placement.position.x = 200
+            w.placePart(at: placement)
+            await w.saveEverything()
+            if type == .part { #expect(abs((w.models[0].geometry?.bounds(w.models[0].transform).max.x ?? 0) - 200) < 30, "the model is drawn with it") }
+            await w.finishPlacing(keeps: false)
+            #expect(state(w) == before && w.models[0].geometry?.bounds(w.models[0].transform).max.x == triangles && w.failure == nil)
+        }
+        await w.addPart(.cube, as: .part, to: id)
+        // Printed ones come first.
+        await w.removePart(try #require(w.placingPart).part, of: id)
+        #expect(w.models[0].object.parts.map(\.type) == [.part, .modifier] && w.failure == nil && w.placingPart == nil, "\(w.models[0].object.parts.map(\.type)) \(w.failure ?? "")")
     }
 
     @Test func kindsOfPartsAndHeightRangesChangeInTheSettings() async throws {
@@ -343,6 +370,31 @@ struct WorkspaceTests {
         // All of it is one step.
         await w.undo()
         #expect(ranges(w).isEmpty && w.models[0].object.parts.last?.type == .modifier)
+    }
+
+    @Test func aPartComesFromAFileAndHasAName() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        let id = w.models[0].id
+        await w.addPart(try model("plate-40x30x4mm.obj"), as: .part, to: id)
+        await w.finishPlacing(keeps: true)
+        #expect(w.models[0].object.parts.map(\.type) == [.part, .part] && w.failure == nil)
+        await w.addPart(try model("damaged.stl"), as: .part, to: id)
+        #expect(w.failure != nil && w.placingPart == nil && w.models[0].object.parts.count == 2)
+        w.failure = nil
+
+        await w.openSettings(of: id)
+        let session = try #require(w.objectSettings), part = w.models[0].object.parts[1].id
+        #expect(await w.rename(nil, to: "Box", in: session) == nil)
+        #expect(await w.rename(part, to: "a/b", in: session) != nil)
+        await w.closeObjectSettings()
+        // The last name comes after the settings have closed.
+        #expect(await w.rename(part, to: "Lid", in: session) == nil)
+        #expect(w.models[0].object.name == "Box" && w.models[0].object.parts[1].name == "Lid" && w.failure == nil)
+        await w.undo()
+        #expect(w.models[0].object.name == "Box" && w.models[0].object.parts[1].name != "Lid")
+        await w.undo()
+        #expect(w.models[0].object.name == "cube-20mm.stl")
     }
 
     @Test func partsHaveTheirOwnFilamentAndSettings() async throws {
@@ -520,7 +572,11 @@ struct WorkspaceTests {
             await w.open([try model("cube-20mm.stl")])
             await w.startPainting(.seam, on: w.models[0].id)
             await w.saveEverything()
-            await w.open([try model("plate-40x30x4mm.obj")])
+            // Who dropped it deletes it at once.
+            let dropped = URL.temporaryDirectory.appending(path: "dropped-\(UUID().uuidString).obj")
+            try FileManager.default.copyItem(at: try model("plate-40x30x4mm.obj"), to: dropped)
+            await w.open([dropped])
+            try FileManager.default.removeItem(at: dropped)
             #expect(w.models.count == 1)
             await w.finishPainting(keeps: keeps)
             #expect(w.models.count == 2 && w.failure == nil)

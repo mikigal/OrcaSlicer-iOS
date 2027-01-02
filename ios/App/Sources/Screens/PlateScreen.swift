@@ -26,6 +26,11 @@ struct PlateScreen: View {
     }
 }
 
+/// Files with models.
+enum ModelFile {
+    static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) }
+}
+
 private struct PlateView: View {
     let workspace: Workspace
     @Bindable var navigation: AppNavigation
@@ -47,7 +52,7 @@ private struct PlateView: View {
         var hasMoved = false
     }
 
-    private static let types = ["stl", "obj", "3mf", "step", "stp"].compactMap { UTType(filenameExtension: $0) } + PresetFile.types
+    private static let types = ModelFile.types + PresetFile.types
 
     var body: some View {
         CanvasAndControls(isWide: isWide) {

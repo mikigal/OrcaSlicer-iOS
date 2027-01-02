@@ -121,6 +121,7 @@ struct EngineTextsTests {
         ("Nobody answers at a.local. If the printer has no safe connection, use the address without https://.", "Nikt nie odpowiada pod adresem a.local. Jeśli drukarka nie ma bezpiecznego połączenia, użyj adresu bez https://."),
         ("The address is not valid: it cannot have the character \"?\".", "Adres jest nieprawidłowy: nie może mieć znaku „?”."),
         ("server has no printer with the name B. It has: A, C.", "server nie ma drukarki o nazwie B. Ma: A, C."),
+        ("server has no printer with the name B. It has: Default.", "server nie ma drukarki o nazwie B. Ma: Default."),
         ("Something new.", "Something new."), ("", ""),
     ]) func whatPrintersSayIsTranslated(english: String, expected: String) {
         #expect(polish.filled(english) == expected)

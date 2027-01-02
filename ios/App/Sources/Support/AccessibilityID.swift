@@ -140,6 +140,7 @@ nonisolated enum AccessibilityID {
         static let done = "objectSettings.done"
         static func part(_ name: String) -> String { "objectSettings.part.\(name)" }
         static let partType = "objectSettings.partType"
+        static let name = "objectSettings.name"
         static let place = "objectSettings.place"
         static let removePart = "objectSettings.removePart"
         static let problem = "objectSettings.problem"

@@ -30,8 +30,9 @@ nonisolated struct EngineTexts: Sendable {
             let rest = template.pieces.count > 2 ? [String(english[range.upperBound...])] : []
             return Self.fill(template.translation, [filled(String(english[..<range.lowerBound]))] + rest)
         }
+        // A reason is a sentence too. A name stays as it is, also when a setting has the same.
         for (pieces, translation) in templates {
-            if let values = Self.values(of: english, in: pieces) { return Self.fill(translation, values.map(filled)) }
+            if let values = Self.values(of: english, in: pieces) { return Self.fill(translation, values.map { $0.hasSuffix(".") ? filled($0) : $0 }) }
         }
         return english
     }

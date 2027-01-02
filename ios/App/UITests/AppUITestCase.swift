@@ -182,8 +182,8 @@ class AppUITestCase: XCTestCase {
                 if self.isPad, issue.auditType == .contrast, navigationBars.contains(where: { $0.minX <= frame.minX && frame.maxX <= $0.maxX && frame.minY < $0.maxY }) { return true }
                 // Black letters on white beside the picture of an iPad.
                 if self.isPad, issue.auditType == .contrast, ["X", "Y", "Z"].contains(element?.label ?? "") { return true }
-                // The lower edge of a sheet on an iPad cuts a row in two.
-                if issue.auditType == .contrast, lists.contains(where: { $0.minX <= frame.minX && frame.maxX <= $0.maxX && $0.minY < frame.minY && frame.minY < $0.maxY && frame.maxY > $0.maxY - 4 }) { return true }
+                // The lower edge of a sheet on an iPad cuts a row in two, and the next ones are outside.
+                if issue.auditType == .contrast, lists.contains(where: { $0.minX <= frame.minX && frame.maxX <= $0.maxX && $0.minY < frame.minY && frame.minY < $0.maxY + 60 && frame.maxY > $0.maxY - 24 }) { return true }
                 // Controls that cannot be used are pale on purpose.
                 if issue.auditType == .contrast && element?.isEnabled == false { return true }
                 if issue.auditType == .dynamicType {

@@ -20,6 +20,7 @@ struct ObjectSettingsSheet: View {
             List {
                 OwnSettings(settings: session.settings, intro: "What you change here is for this model only. Everything else follows the process.",
                             question: "Let this model follow the process again?") {
+                    if let model { Section { NameRow(name: model.object.name) { await workspace.rename(nil, to: $0, in: session) } } }
                     if let model, workspace.selection.filaments.count > 1 {
                         Section {
                             FilamentPicker(workspace: workspace, slot: Binding(get: { model.object.filament }, set: { slot in Task { await workspace.selectFilament(slot, in: session) } }), model: nil)
@@ -54,7 +55,7 @@ struct ObjectSettingsSheet: View {
             .navigationTitle(((model?.object.name ?? "") as NSString).deletingPathExtension)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier(AccessibilityID.ObjectSettings.done) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { AppNavigation.shared.finishTyping { dismiss() } }.accessibilityIdentifier(AccessibilityID.ObjectSettings.done) }
             }
         }
         .blocksMenuBar()
@@ -87,6 +88,54 @@ private extension LayerRange {
     }
 }
 
+/// The name of a model or part, to change it.
+private struct NameRow: View {
+    let name: String
+    /// Returns why it did not work.
+    let rename: (String) async -> String?
+    @State private var typed = ""
+    @State private var id = UUID()
+    /// On its way to the engine.
+    @State private var sent: String?
+    @State private var problem: String?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack {
+            Text("Name")
+            TextField("Name", text: $typed)
+                .multilineTextAlignment(.trailing)
+                .autocorrectionDisabled()
+                .focused($isFocused)
+                .submitLabel(.done)
+                .accessibilityIdentifier(AccessibilityID.ObjectSettings.name)
+        }
+        .onChange(of: name, initial: true) { if !isFocused { typed = name } }
+        .onChange(of: isFocused) {
+            if isFocused { AppNavigation.shared.beganEditing(id) } else {
+                finish()
+                AppNavigation.shared.endedEditing(id)
+            }
+        }
+        .onDisappear {
+            finish()
+            AppNavigation.shared.endedEditing(id)
+        }
+        if let problem { ProblemLabel(text: problem) }
+    }
+
+    private func finish() {
+        let wanted = typed.trimmingCharacters(in: .whitespaces)
+        guard typed != name, wanted != name, wanted != sent else { return }
+        sent = wanted
+        Task {
+            problem = await rename(wanted)
+            sent = nil
+            if problem != nil { typed = name }
+        }
+    }
+}
+
 private struct ProblemLabel: View {
     let text: String
 
@@ -116,6 +165,7 @@ private struct PartSettings: View {
         List {
             if let shown {
                 Section {
+                    NameRow(name: shown.name) { await workspace.rename(part, to: $0, in: session) }
                     if shown.type != .seam, !isNeeded {
                         Picker("Kind", selection: Binding(get: { shown.type }, set: { type in Task { problem = await workspace.changeType(of: part, to: type, in: session) } })) {
                             ForEach(ModelPart.PartType.choices, id: \.self) { Text($0.title).tag($0) }
@@ -123,8 +173,10 @@ private struct PartSettings: View {
                         .accessibilityIdentifier(AccessibilityID.ObjectSettings.partType)
                     }
                     Button("Move, Turn and Scale", systemImage: "move.3d") {
-                        session.placesNext = part
-                        close()
+                        AppNavigation.shared.finishTyping {
+                            session.placesNext = part
+                            close()
+                        }
                     }
                     .accessibilityIdentifier(AccessibilityID.ObjectSettings.place)
                     if !isNeeded {

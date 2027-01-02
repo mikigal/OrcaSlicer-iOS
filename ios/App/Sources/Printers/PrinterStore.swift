@@ -54,6 +54,8 @@ final class PrinterStore {
     private(set) var sending: Sending?
     /// Who wants to see the live picture once wants to see it the next time.
     var showsPicture = false { didSet { defaults?.set(showsPicture, forKey: Self.pictureKey) } }
+    /// Grows when a printer is saved. Its access data can be other ones although it looks the same.
+    private(set) var saves = 0
     /// Nothing here is real.
     let isSimulated: Bool
     /// The kinds of connection there are.
@@ -107,6 +109,7 @@ final class PrinterStore {
             throw PrinterError(.rejected, String(localized: "The access data cannot be saved in the Keychain of this device."))
         }
         if let i = printers.firstIndex(where: { $0.id == printer.id }) { printers[i] = printer } else { printers.append(printer) }
+        saves += 1
         save()
     }
 

@@ -4,6 +4,11 @@ import SwiftUI
 
 /// One printer: what it is doing, and how to stop it.
 struct PrinterScreen: View {
+    private struct Watched: Equatable {
+        let printer: Printer
+        let saves: Int
+    }
+
     let store: PrinterStore
     let id: UUID
     /// Made once for each printer, because it holds a connection.
@@ -34,7 +39,7 @@ struct PrinterScreen: View {
             .navigationTitle(printer.name)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(AccessibilityID.Printers.detail)
-            .task(id: printer) {
+            .task(id: Watched(printer: printer, saves: store.saves)) {
                 camera = store.camera(printer)
                 await store.watch(printer)
             }

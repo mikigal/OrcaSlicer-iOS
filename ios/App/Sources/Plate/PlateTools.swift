@@ -3,7 +3,15 @@ import SwiftUI
 
 /// Tools for the models in a corner of the plate, and what they ask for.
 struct PlateTools: View {
+    /// What a part from a file becomes, and of which model.
+    private struct Wanted {
+        let model: ObjectID
+        let type: ModelPart.PartType
+    }
+
     let workspace: Workspace
+    @State private var fileFor: Wanted?
+    @State private var picksFile = false
 
     var body: some View {
         ZStack {
@@ -12,6 +20,13 @@ struct PlateTools: View {
             if let session = workspace.measuring { measuring(session) }
             if let tool = workspace.runningTool {
                 ProgressView(Self.title(tool)).padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
+            }
+        }
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: ModelFile.types) { result in
+            guard let wanted = fileFor else { return }
+            switch result {
+            case .success(let url): Task { await workspace.addPart(url, as: wanted.type, to: wanted.model) }
+            case .failure(let error): workspace.failure = error.localizedDescription
             }
         }
     }
@@ -99,7 +114,10 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.simplify)
                 Button("Cut", systemImage: "scissors") { workspace.startCut(model.id) }
                     .accessibilityIdentifier(AccessibilityID.Cut.open)
-                AddPartMenu(workspace: workspace, model: model.id)
+                AddPartMenu(workspace: workspace, model: model.id) {
+                    fileFor = Wanted(model: model.id, type: $0)
+                    picksFile = true
+                }
                 let object = model.object, losesSomething = !object.painted.isEmpty || !object.layerRanges.isEmpty || object.parts.contains { $0.type != .part }
                 Menu("Split", systemImage: "square.split.2x1") {
                     Section(losesSomething ? "Paint, modifiers and height ranges can get lost" : "") {
