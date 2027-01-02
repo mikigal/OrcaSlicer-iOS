@@ -193,7 +193,8 @@ import Testing
 
     /// While another program gives orders too.
     @Test func pauseResumeAndStop() async throws {
-        let mock = try MockPrinter("--tick", "0.1", "--fault", "others")
+        // So many layers that the print does not end by itself on a busy Mac.
+        let mock = try MockPrinter("--tick", "0.1", "--layers", "500", "--fault", "others")
         let connection = mock.connect()
         #expect(await failure { try await connection.pause() }?.kind == .rejected)
         let file = try SampleFile.make()
