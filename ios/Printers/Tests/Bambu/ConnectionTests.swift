@@ -1,7 +1,9 @@
 @testable import BambuPrinters
 import CryptoKit
 import Foundation
+import Network
 import SlicerEngine
+import Synchronization
 import Testing
 
 extension Data {
@@ -16,6 +18,21 @@ extension Data {
         let identity = try await mock.connect().identify()
         #expect(identity == PrinterIdentity(model: model, serialNumber: mock.serial, firmware: "01.08.02.00"))
         #expect(try mock.record().problems == [])
+    }
+
+    /// A P2S does not answer when it is offered TLS 1.3.
+    @Test func everyConnectionOffersTheVersionThatAllPrintersKnow() async throws {
+        let greeted = try GreetedServer()
+        var limits = MockPrinter.limits
+        limits.connect = .milliseconds(500)
+        let port = try await greeted.port()
+        let printer = Printer(name: "P2S", link: .bambuLAN, address: "127.0.0.1", serialNumber: "1", certificate: "00")
+        let target = BambuTarget(printer, PrinterSecret(MockPrinter.code), BambuPorts(messages: port, files: port, pictures: port, video: port), limits)
+        #expect(await failure { _ = try await BambuChannel.open(target) } != nil)
+        #expect(await failure { _ = try await FTPSClient.open(target) } != nil)
+        #expect(await failure { _ = try await JPEGStream.open(target) } != nil)
+        #expect(await failure { _ = try await RTSPStream.open(target) } != nil)
+        #expect(greeted.versions == Array(repeating: [0x0303], count: 4))
     }
 
     @Test func aCertificateIsNeverAcceptedSilently() async throws {
@@ -51,7 +68,7 @@ extension Data {
         let target = BambuTarget(mock.printer, PrinterSecret(MockPrinter.code), mock.ports, MockPrinter.limits)
         let port = target.endpoint(mock.ports.files)
         func open(_ confirmed: String?) async throws(PrinterError) -> SecureStream {
-            try await SecureStream.open(port, confirmed: confirmed, newest: .TLSv12, limit: target.limits.connect)
+            try await SecureStream.open(port, confirmed: confirmed, limit: target.limits.connect)
         }
         let first = try await open(mock.fingerprint)
         _ = try await first.read()
@@ -160,5 +177,53 @@ extension Data {
         task.cancel()
         #expect(await task.value?.kind == .canceled)
         #expect(start.duration(to: .now) < .seconds(1))
+    }
+}
+
+/// Reads how TLS connections begin, and does not answer.
+private final class GreetedServer: Sendable {
+    private let listener: NWListener
+    private let seen = Mutex<[[Int]]>([])
+
+    init() throws {
+        listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 100, maximumLength: 16384) { [weak self] data, _, _, _ in
+                self?.seen.withLock { $0.append(data.map { Self.versions([UInt8]($0)) } ?? []) }
+                // Kept until the other side hangs up.
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in connection.cancel() }
+            }
+        }
+        listener.start(queue: .global())
+    }
+
+    deinit { listener.cancel() }
+
+    func port() async throws -> UInt16 {
+        for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        return try #require(listener.port?.rawValue)
+    }
+
+    /// What each connection offered, in the order they came. 0x0303 is TLS 1.2.
+    var versions: [[Int]] { seen.withLock { $0 } }
+
+    /// The versions in a ClientHello, RFC 8446, 4.1.2.
+    private static func versions(_ bytes: [UInt8]) -> [Int] {
+        func number(_ at: Int, _ count: Int) -> Int { at + count <= bytes.count ? bytes[at..<at + count].reduce(0) { $0 << 8 | Int($1) } : 0 }
+        guard number(0, 1) == 22, number(5, 1) == 1 else { return [] }
+        let highest = number(9, 2)
+        var at = 43
+        at += 1 + number(at, 1) // the session
+        at += 2 + number(at, 2) // the ciphers
+        at += 1 + number(at, 1) // the compression
+        at += 2
+        while at + 4 <= bytes.count {
+            let kind = number(at, 2), length = number(at + 2, 2)
+            // Each one has two bytes, and some are only there to keep servers flexible: 0x?A?A.
+            if kind == 43 { return stride(from: at + 5, to: at + 4 + length, by: 2).map { number($0, 2) }.filter { $0 & 0x0F0F != 0x0A0A } }
+            at += 4 + length
+        }
+        return [highest]
     }
 }

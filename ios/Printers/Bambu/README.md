@@ -49,7 +49,7 @@ Upstream: `src/slic3r/GUI/DeviceManager.cpp`, `src/slic3r/GUI/DeviceCore`, `src/
 | A1, A1 mini, A2L, P1P and P1S have the JPEG camera | upstream, `liveview` in `resources/printers`; ha-bambulab agrees |
 | Login and header of the JPEG camera, port 322 | OpenBambuAPI `video.md`; ha-bambulab and bambuddy agree |
 | A wrong code on port 6000 only ends the connection | ha-bambulab |
-| The P2S does not answer to TLS 1.3, so the camera offers 1.2 at most | ha-bambulab |
+| The P2S does not answer to TLS 1.3, so every connection offers 1.2 only | ha-bambulab |
 | Room for one viewer at a time | bambuddy and Bambu Lab's forum |
 | How the RTSP server logs in, packs and describes its video | nobody has written it down; the standards |
 

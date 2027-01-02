@@ -37,7 +37,7 @@ actor RTSPStream: CameraStream {
     }
 
     static func open(_ target: BambuTarget) async throws(PrinterError) -> RTSPStream {
-        let stream = try await SecureStream.open(target.endpoint(target.ports.video), confirmed: target.certificate, newest: CameraLimits.newestTLS, limit: target.limits.connect)
+        let stream = try await SecureStream.open(target.endpoint(target.ports.video), confirmed: target.certificate, limit: target.limits.connect)
         let client = RTSPStream(stream, target)
         do throws(PrinterError) { try await client.play() } catch {
             await client.close()

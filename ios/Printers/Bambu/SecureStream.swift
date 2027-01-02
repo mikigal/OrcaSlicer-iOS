@@ -20,6 +20,10 @@ enum Fingerprint {
 /// An encrypted connection to a printer with the certificate that a person has confirmed. With another one it does not open,
 /// and the printer gets no access code.
 final class SecureStream: Sendable {
+    /// The P2S does not answer when it is offered a newer version, and file servers in printers do not all know how newer ones
+    /// take up a session (ha-bambulab and community notes, unofficial). Every printer knows this one.
+    private static let version = tls_protocol_version_t.TLSv12
+
     private let connection: NWConnection
     /// The name in the certificate. Bambu Lab puts the serial number there (community notes, unofficial).
     let certificateName: String?
@@ -31,16 +35,14 @@ final class SecureStream: Sendable {
 
     deinit { connection.cancel() }
 
-    /// - Parameters:
-    ///   - confirmed: the fingerprint a person has confirmed, or nil.
-    ///   - newest: the newest version of TLS to offer; nil for the system's choice.
-    static func open(_ endpoint: NWEndpoint, confirmed: String?, newest: tls_protocol_version_t? = nil, limit: Duration) async throws(PrinterError) -> SecureStream {
+    /// - Parameter confirmed: the fingerprint a person has confirmed, or nil.
+    static func open(_ endpoint: NWEndpoint, confirmed: String?, limit: Duration) async throws(PrinterError) -> SecureStream {
         let queue = DispatchQueue(label: "Printer")
         let refused = Mutex<String?>(nil)
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
-        sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
-        if let newest { sec_protocol_options_set_max_tls_protocol_version(options, newest) }
+        sec_protocol_options_set_min_tls_protocol_version(options, version)
+        sec_protocol_options_set_max_tls_protocol_version(options, version)
         let isConfirmed: @Sendable (SecCertificate) -> Bool = { certificate in
             let fingerprint = Fingerprint.of(certificate)
             if let confirmed, Fingerprint.areEqual(fingerprint, confirmed) { return true }

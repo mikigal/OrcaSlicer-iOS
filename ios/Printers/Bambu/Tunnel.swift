@@ -75,11 +75,11 @@ final class Tunnel: Sendable {
     }
 
     /// Encrypts a lane. One at a time.
-    func secure(_ lane: Lane, confirmed: String?, newest: tls_protocol_version_t?, limit: Duration) async throws(PrinterError) -> SecureStream {
+    func secure(_ lane: Lane, confirmed: String?, limit: Duration) async throws(PrinterError) -> SecureStream {
         guard let port = listener.port else { throw .brokenOff }
         next.withLock { $0 = lane }
         do throws(PrinterError) {
-            return try await SecureStream.open(.hostPort(host: "127.0.0.1", port: port), confirmed: confirmed, newest: newest, limit: limit)
+            return try await SecureStream.open(.hostPort(host: "127.0.0.1", port: port), confirmed: confirmed, limit: limit)
         } catch {
             next.withLock { $0 = nil }
             lane.cancel()

@@ -10,10 +10,6 @@ actor FTPSClient {
         var isGood: Bool { code < 400 }
     }
 
-    /// Newer versions of TLS take up sessions in another way, which file servers in printers do not all know (community
-    /// notes about the P2S, unofficial).
-    private static let newestTLS = tls_protocol_version_t.TLSv12
-
     private let target: BambuTarget
     private let tunnel: Tunnel
     private let commands: SecureStream
@@ -29,7 +25,7 @@ actor FTPSClient {
         let limit = target.limits.connect
         let tunnel = try await Tunnel.open(limit: limit)
         let lane = try await tunnel.lane(to: target.endpoint(target.ports.files), limit: limit)
-        let commands = try await tunnel.secure(lane, confirmed: target.certificate, newest: newestTLS, limit: limit)
+        let commands = try await tunnel.secure(lane, confirmed: target.certificate, limit: limit)
         let client = FTPSClient(target, tunnel, commands)
         try await client.logIn()
         return client
@@ -141,7 +137,7 @@ actor FTPSClient {
         guard start.isGood else { throw refusal(start) }
         do throws(PrinterError) {
             // The server encrypts the connection only now.
-            let data = try await tunnel.secure(lane, confirmed: target.certificate, newest: Self.newestTLS, limit: limits.connect)
+            let data = try await tunnel.secure(lane, confirmed: target.certificate, limit: limits.connect)
             let watch = Task { [commands] in
                 await Self.watch(lane, size: size, limits, progress)
                 guard !Task.isCancelled else { return }

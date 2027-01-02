@@ -50,7 +50,7 @@ actor JPEGStream: CameraStream {
 
     static func open(_ target: BambuTarget) async throws(PrinterError) -> JPEGStream {
         guard let login = JPEGReader.login(user: BambuTarget.user, secret: target.secret) else { throw .wrongCode }
-        let stream = try await SecureStream.open(target.endpoint(target.ports.pictures), confirmed: target.certificate, newest: CameraLimits.newestTLS, limit: target.limits.connect)
+        let stream = try await SecureStream.open(target.endpoint(target.ports.pictures), confirmed: target.certificate, limit: target.limits.connect)
         try await stream.write(login)
         return JPEGStream(stream)
     }

@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import SlicerEngine
 
 /// An open connection to a camera. When it ends, it stays ended; `BambuCamera` opens another one.
@@ -11,9 +10,6 @@ protocol CameraStream: Actor {
 }
 
 enum CameraLimits {
-    /// The P2S does not answer when it is offered a newer version (ha-bambulab, unofficial).
-    static let newestTLS = tls_protocol_version_t.TLSv12
-
     /// Printers have 1920 x 1080 at most. A few bytes can claim a picture that fills the memory.
     static func allows(width: Int, height: Int) -> Bool { (1...4096).contains(width) && (1...4096).contains(height) }
 }
