@@ -19,6 +19,9 @@ Slic3r::Preset &stored_preset(sc_engine &engine, sc_preset_kind kind, const std:
 // others back into the presets the engine works with.
 void apply_changes(sc_engine &engine);
 
+// The values of a selected preset, with its changes.
+Slic3r::DynamicPrintConfig current_config(sc_engine &engine, sc_preset_kind kind, int32_t slot);
+
 // The settings in which a preset read from a file differs from a stored one. What sc_setting_set() would refuse is left out,
 // and the reasons go to `refused`.
 Slic3r::DynamicPrintConfig find_changes(sc_preset_kind kind, const Slic3r::DynamicPrintConfig &stored,

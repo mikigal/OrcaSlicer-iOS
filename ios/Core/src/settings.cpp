@@ -274,6 +274,15 @@ Preset &core::stored_preset(sc_engine &engine, sc_preset_kind kind, const std::s
     return *preset;
 }
 
+DynamicPrintConfig core::current_config(sc_engine &engine, sc_preset_kind kind, int32_t slot)
+{
+    const std::string  name   = selected_name(engine, kind, slot);
+    DynamicPrintConfig config = stored_preset(engine, kind, name).config;
+    if (const auto found = engine.changes[kind].find(name); found != engine.changes[kind].end())
+        config.apply(found->second);
+    return config;
+}
+
 static void store_change(sc_engine &engine, sc_preset_kind kind, const std::string &name, const std::string &key, OptionPtr value)
 {
     auto               &changes = engine.changes[kind];

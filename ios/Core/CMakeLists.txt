@@ -10,6 +10,7 @@ add_library(slicer_core STATIC
     src/prime_tower.cpp src/prime_tower.hpp
     src/project.cpp src/project.hpp
     src/result.cpp src/result.hpp
+    src/setting_rules.cpp src/setting_rules.hpp
     src/settings.cpp src/settings.hpp
     src/sliced_3mf.cpp src/sliced_3mf.hpp
     src/user_presets.cpp src/user_presets.hpp
