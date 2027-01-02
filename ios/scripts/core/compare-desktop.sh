@@ -26,6 +26,10 @@
 # The "arrange" cases save a project with many models, arrange it with both programs, and compare the places. The desktop
 # command line does not know of the strip where the printer measures itself, so that is off; the desktop's window does. With a
 # prime tower it keeps room for one on 36 plates, which gives other places on the first one, so there is no case for that.
+# The "calibration" cases save a test print as a project, and both programs slice that file: what stays of a calibration in a file
+# has to mean the same in both. The command line cannot make calibrations. So the G-code of the calibration itself is compared
+# with the same file, without the lines that only a calibration has; see compare_calibration.py. Two things cannot be compared:
+# our core does not read the lines of a PA pattern from a file, and the lines of a PA line test are in no file.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
 # The cases without changed settings, "objects" and "plates" also compare the sliced 3MF, which printers of Bambu Lab take; see
 # compare_sliced.py.
@@ -167,6 +171,26 @@ compare_plates() {
     done
 }
 
+compare_calibration() { # kind, options
+    local kind="$1" work="$out/calibration-$1"
+    shift
+    rm -rf "$work"
+    mkdir -p "$work"
+    {
+        "${core[@]}" --data "$work/core-data" "${presets[@]}" --calibration "$kind" "$@" --export-3mf "$work/saved.3mf" --output "$work/calibration.gcode" &&
+        "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" "$work/saved.3mf" < /dev/null &&
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/saved.3mf" --take-over --output "$work/core.gcode" "$work/saved.3mf"
+    } > "$work/log.txt" 2>&1 || { echo "calibration-$kind: FAILED, see $work/log.txt" >&2; return 1; }
+    if [ "$kind" = pressureAdvancePattern ]; then
+        toolpaths "$work/plate_1.gcode" > "$work/desktop.txt"
+    else
+        compare_toolpaths "calibration-$kind" || return 1
+    fi
+    [ "$kind" != pressureAdvanceLine ] || return 0
+    toolpaths "$work/calibration.gcode" > "$work/calibration.txt"
+    python3 "$scripts/compare_calibration.py" "$kind" "$work/desktop.txt" "$work/calibration.txt"
+}
+
 compare_arranging() { # case, options for the project, "--", models
     local work="$out/$1" options=("${presets[@]}" --set printer.scan_first_layer=0) models=() turn_desktop=() turn_core=()
     shift
@@ -224,6 +248,15 @@ pids+=($!)
 compare_objects objects-layers --set process.enable_prime_tower=0 &
 pids+=($!)
 compare_plates &
+pids+=($!)
+(
+    status=0
+    for kind in temperature maxFlowrate pressureAdvanceTower pressureAdvanceLine flowRatio retraction cornering vfa; do
+        compare_calibration "$kind" || status=1
+    done
+    compare_calibration pressureAdvancePattern --choose 'accelerations=["2000","6000"]' --choose 'speeds=["100","200"]' || status=1
+    exit $status
+) &
 pids+=($!)
 many=(20mm_cube A extruder_idler frog_legs V bridge pyramid)
 compare_arranging arrange -- "${many[@]}" "${many[@]}" "${many[@]}" "${many[@]}" &
