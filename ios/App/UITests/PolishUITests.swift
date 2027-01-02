@@ -3,24 +3,28 @@ import XCTest
 /// The main screens in Polish, mostly for their screenshots: Polish is longer than English, so look at them on the small
 /// iPhone too.
 final class PolishUITests: AppUITestCase {
-    private func scroll(to identifier: String) {
-        for _ in 0..<10 where !element(identifier).exists || !element(identifier).isHittable { app.swipeUp() }
+    /// - Parameter list: what to scroll, where a wide window shows several lists.
+    private func scroll(to identifier: String, in list: String? = nil) {
+        for _ in 0..<10 where !element(identifier).exists || !element(identifier).isHittable { (list.map(element) ?? app).swipeUp() }
+    }
+
+    private func waitForTheCube() {
+        assertVisible(isWide ? AccessibilityID.Models.model("cube-20mm.stl") : AccessibilityID.Plate.models)
     }
 
     func testPlate() {
         launch(screen: "plate", language: .polish)
         assertVisible(AccessibilityID.Plate.emptyState)
-        XCTAssertTrue(app.navigationBars["Płyta"].exists)
+        XCTAssertTrue(isWide || app.navigationBars["Płyta"].exists)
         XCTAssertEqual(element(AccessibilityID.Plate.slice).label, "Potnij")
         capture("polish-plate-empty")
         for title in ["Podgląd", "Ustawienia", "Płyta"] { tab(title).tap() }
 
         launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl,cylinder-ascii.stl")
-        assertVisible(AccessibilityID.Plate.models)
-        XCTAssertEqual(element(AccessibilityID.Plate.models).label, "2 modele")
+        waitForTheCube()
+        if !isWide { XCTAssertEqual(element(AccessibilityID.Plate.models).label, "2 modele") }
         capture("polish-plate-models")
-        element(AccessibilityID.Plate.models).tap()
-        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        selectModel("cube-20mm.stl")
         assertVisible(AccessibilityID.Placement.x)
         for (tool, name) in [("Przesuń", "move"), ("Obróć", "rotate"), ("Skaluj", "scale")] {
             app.buttons[tool].tap()
@@ -30,8 +34,7 @@ final class PolishUITests: AppUITestCase {
 
     func testPlateTools() {
         launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl,cylinder-ascii.stl")
-        element(AccessibilityID.Plate.models).tap()
-        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        selectModel("cube-20mm.stl")
         element(AccessibilityID.Plate.tools).tap()
         XCTAssertTrue(app.buttons["Rozmieść wszystkie modele"].waitForExistence(timeout: 5))
         capture("polish-plate-tools")
@@ -48,7 +51,7 @@ final class PolishUITests: AppUITestCase {
 
     func testPresets() {
         launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl")
-        element(AccessibilityID.Plate.presets).tap()
+        openPresets()
         assertVisible(AccessibilityID.Presets.plateType)
         capture("polish-presets")
         element(AccessibilityID.Presets.addFilament).tap()
@@ -57,9 +60,10 @@ final class PolishUITests: AppUITestCase {
         element(AccessibilityID.Presets.vendors).tap()
         assertVisible(AccessibilityID.Presets.install("Prusa"))
         capture("polish-presets-manufacturers")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        element(AccessibilityID.Presets.done).tap()
+        if isWide { return }
+        goBack()
+        goBack()
+        closePresets()
         XCTAssertTrue(element(AccessibilityID.Plate.presets).label.contains("2 filamenty"), element(AccessibilityID.Plate.presets).label)
     }
 
@@ -68,12 +72,12 @@ final class PolishUITests: AppUITestCase {
         assertVisible(AccessibilityID.Preview.emptyState)
         capture("polish-preview-empty")
         launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl")
-        assertVisible(AccessibilityID.Plate.models)
+        waitForTheCube()
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
         assertValue(element(AccessibilityID.Preview.canvas), "Warstwa 100 z 100")
         capture("polish-preview")
-        element(AccessibilityID.Preview.legend).tap()
+        openLegend()
         assertVisible(AccessibilityID.Preview.coloring)
         capture("polish-legend")
         app.swipeUp()
@@ -95,7 +99,7 @@ final class PolishUITests: AppUITestCase {
         capture("polish-settings-help")
         element(AccessibilityID.Settings.helpDone).tap()
         element(AccessibilityID.Settings.control("precise_outer_wall")).switches.firstMatch.tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        closePage()
         let reset = element(AccessibilityID.Settings.resetAll("process"))
         XCTAssertTrue(reset.waitForExistence(timeout: 5))
         XCTAssertEqual(reset.label, "Cofnij 1 zmianę w procesie")
@@ -173,7 +177,7 @@ final class PolishUITests: AppUITestCase {
 
     func testPrinting() {
         launch(screen: "plate", language: .polish, "-open", "cube-20mm.stl", "-printers", "demo")
-        assertVisible(AccessibilityID.Plate.models)
+        waitForTheCube()
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
         element(AccessibilityID.Preview.print).tap()
@@ -199,10 +203,9 @@ final class PolishUITests: AppUITestCase {
 
     func testLargeText() {
         launch(screen: "plate", textSize: .accessibility, language: .polish, "-open", "cube-20mm.stl")
-        assertVisible(AccessibilityID.Plate.models)
+        waitForTheCube()
         capture("polish-plate-large-text")
-        element(AccessibilityID.Plate.models).tap()
-        element(AccessibilityID.Models.model("cube-20mm.stl")).tap()
+        selectModel("cube-20mm.stl")
         assertVisible(AccessibilityID.Placement.x)
         capture("polish-placement-move-large-text")
         app.buttons["Skaluj"].tap()
@@ -211,7 +214,7 @@ final class PolishUITests: AppUITestCase {
         element(AccessibilityID.Plate.slice).tap()
         assertVisible(AccessibilityID.Preview.canvas, timeout: 30)
         capture("polish-preview-large-text")
-        element(AccessibilityID.Preview.legend).tap()
+        openLegend()
         assertVisible(AccessibilityID.Preview.coloring)
         capture("polish-legend-large-text")
         launch(screen: "settings", textSize: .accessibility, language: .polish, "-settings-page", "filament.setting-overrides", "-settings-mode", "advanced")
@@ -225,7 +228,7 @@ final class PolishUITests: AppUITestCase {
     func testAbout() {
         launch(screen: "settings", language: .polish)
         assertVisible(AccessibilityID.Settings.list)
-        scroll(to: AccessibilityID.About.open)
+        scroll(to: AccessibilityID.About.open, in: AccessibilityID.Settings.list)
         element(AccessibilityID.About.open).tap()
         assertVisible(AccessibilityID.About.source)
         capture("polish-about")
