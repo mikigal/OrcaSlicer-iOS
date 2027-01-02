@@ -15,8 +15,8 @@ struct BedMenu: View {
         Menu {
             Picker("Plates", selection: Binding(get: { shown.id }, set: { id in Task { await workspace.show(id) } })) {
                 ForEach(beds) { bed in
-                    Text(workspace.title(bed))
-                    Text("\(workspace.modelCount(bed)) models")
+                    // One text: a menu makes a line of its own of each.
+                    Text("\(workspace.title(bed)) (\(workspace.modelCount(bed)))")
                 }
             }
             .pickerStyle(.inline)
