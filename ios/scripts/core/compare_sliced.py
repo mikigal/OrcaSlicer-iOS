@@ -6,7 +6,9 @@
 Left out is what differs by design. The command line also saves the models and draws pictures. It does not write the numbers of
 the printer model and of the filaments, the time of the first layer in the JSON, and the extruders of the filaments among the
 plate's settings. The desktop's window writes all of them, and we follow that. It also writes some settings only when they
-have a value. Colours and the numbers of objects are never the same.
+have a value, and how many values each filament has only when it is not always one. Colours and the numbers of objects are
+never the same. The engine writes the filaments of layers in any order, and spaces in the sizes of pictures come from the file
+of the preset.
 """
 import hashlib
 import json
@@ -30,15 +32,19 @@ def read(path):
     found["checksum"] = text["Metadata/plate_1.gcode.md5"] == hashlib.md5(gcode).hexdigest().upper()
     found["slice_info"] = without(r'<metadata key="printer_model_id".*|(identify_id|tray_info_idx|color)="[^"]*"',
                                   text["Metadata/slice_info.config"])
+    layers = [line for line in found["slice_info"] if "<layer_filament_list " in line]
+    found["slice_info"] = [line for line in found["slice_info"] if line not in layers] + sorted(layers)
     found["plate settings"] = without(r'(?s)<object .*?</object>|<model_instance>.*?</model_instance>|<assemble>.*?</assemble>|'
                                       r'<metadata key="((thumbnail|thumbnail_no_light|top|pick)_file|filament_maps|filament_volume_maps)"[^>]*>',
                                       text["Metadata/model_settings.config"])
-    plate = json.loads(text["Metadata/plate_1.json"])
+    plate = json.loads(text["Metadata/plate_1.json"], parse_float=lambda number: round(float(number), 3))
     for item in plate["bbox_objects"]:
         del item["id"]
     found["plate"] = {key: value for key, value in plate.items() if key not in ("first_layer_time", "filament_colors")}
     found["filament sequence"] = json.loads(text["Metadata/filament_sequence.json"])
     settings = json.loads(text["Metadata/project_settings.config"])
+    settings["filament_dev_value_count"] = [item for item in settings.get("filament_dev_value_count", []) if set(item.split(":")[1]) != set("1,")]
+    settings["thumbnails"] = settings["thumbnails"].replace(" ", "")
     found.update({"setting " + key: value for key, value in settings.items()
                   if any(value) and key not in ("filament_colour", "filament_multi_colour", "filament_colour_type", "filament_ids")})
     return found
