@@ -12,7 +12,7 @@ struct NumberField: View {
     @ScaledMetric private var width = 50.0
     @State private var typed = ""
     @State private var selection: TextSelection?
-    /// The text when editing began; nil while nobody edits.
+    /// The value when editing began, as text; nil while nobody edits.
     @State private var before: String?
     @State private var id = UUID()
     @FocusState private var isFocused: Bool
@@ -30,7 +30,8 @@ struct NumberField: View {
                 .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
                 .onChange(of: isFocused) {
                     if isFocused {
-                        before = typed
+                        // Not what the field shows: on a busy phone this can come after the first digits.
+                        before = text
                         AppNavigation.shared.beganEditing(id)
                         if !typed.isEmpty { selection = TextSelection(range: typed.startIndex..<typed.endIndex) }
                     } else {

@@ -50,9 +50,8 @@ struct PadTests {
         (canvas?.delegate as? SceneCanvas.Coordinator)?.perform(Selector(("pinch:")), with: Pinch(scale: 1.7))
         let before = (canvas: canvas, camera: camera, field: x)
         #expect(before.field?.becomeFirstResponder() == true)
-        // Selected by the field itself, one moment later.
-        try await Task.sleep(for: .milliseconds(100))
-        before.field?.selectAll(nil)
+        // At once, before SwiftUI knows that somebody edits. It happened on a busy Mac, and the number was lost.
+        before.field?.text = ""
         before.field?.insertText("60")
 
         for narrow in [true, false] {
@@ -64,7 +63,6 @@ struct PadTests {
             #expect(x === before.field && x?.isFirstResponder == true && x?.text == "60")
             #expect(workspace.models[0].object.placement.position.x == 128)
         }
-        // Fails now and then together with the other tests. This tells why.
         let state = "key \(window.isKeyWindow) field \(String(describing: x?.text)) first \(String(describing: x?.isFirstResponder)) busy \(workspace.isBusy)"
         x?.resignFirstResponder()
         for _ in 0..<1000 where workspace.models[0].object.placement.position.x != 60 { try await Task.sleep(for: .milliseconds(10)) }
