@@ -296,6 +296,22 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// When `SlicerEngine.simplify` stops: at whichever comes first. At least one of them has to be set.
+public struct SimplifyLimit: Sendable, Equatable {
+    /// How far the surface may move, squared, in the object's own coordinates without its scale. 0 sets no limit.
+    public var maxError: Double
+    /// The share of the triangles that is kept in each part, 0 to 1. 0 sets no limit.
+    public var keep: Double
+
+    public init(maxError: Double = 0, keep: Double = 0) {
+        self.maxError = maxError
+        self.keep = keep
+    }
+
+    /// The levels of detail in the desktop app, from "Extra high" to "Extra low". Its slider starts in the middle.
+    public static let levels = [0.001, 0.01, 0.1, 0.5, 1].map { SimplifyLimit(maxError: $0) }
+}
+
 /// `sc_mesh`: the object as it stands on the plate, ready for a vertex buffer.
 public struct ObjectMesh: Sendable, Equatable {
     /// x, y, z for each vertex.

@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 14
+#define SC_CONTRACT_VERSION 15
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -373,6 +373,22 @@ typedef struct sc_arrange_options {
 // with a warning. An object that is larger than the plate stays where it was.
 sc_status sc_project_arrange(sc_project *project, const uint64_t *object_ids, size_t count, const sc_arrange_options *options,
                              char **json, sc_error *error);
+
+// Makes do with fewer triangles for an object, like "Simplify model" in the desktop app. It looks nearly the same then, and
+// drawing, slicing and saving take less time and memory. It stays where it is. This cannot be
+// undone yet.
+//
+// It stops at whichever comes first:
+// - `max_error`: how far the surface may move, squared, in the object's own coordinates without its scale. 0 sets no limit.
+//   The levels of the desktop app are 0.001 (extra high detail), 0.01 (high), 0.1 (medium), 0.5 (low) and 1 (extra low).
+// - `keep`: the share of the triangles that is kept in each part, 0 to 1. 0 sets no limit.
+// SC_INVALID_ARGUMENT when neither sets one, or when a number is out of its range.
+//
+// What was painted on the object is gone afterwards, as in the desktop app, unless nothing was simplified. Settings and filaments
+// stay, and so do modifiers and all other parts that are not printed. Its file has nothing more to take over.
+// `triangle_count` is how many it has now, and can be NULL. A million triangles take about 2.5 seconds on a Mac, without progress.
+sc_status sc_project_simplify(sc_project *project, uint64_t object_id, double max_error, double keep, size_t *triangle_count,
+                              sc_error *error);
 
 // Pictures of the plate in files. Programs read numbers from the "flat" ones. There, each pixel of an object has exactly the
 // four numbers of its `color`, also the alpha: no light, no smooth edges, no blending.

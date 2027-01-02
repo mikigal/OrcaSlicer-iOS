@@ -13,7 +13,7 @@ Developer: Mikołaj Gałązka
 
 ## Next
 
-- Simplifying models, height ranges and modifiers
+- Height ranges and modifiers
 - Not run yet with contract versions 10 to 12: the UI tests on the small iPhone and the iPad. Passed: all 60 UI tests for the iPhone with the real core (8 more are only for the iPad), all 106 core tests, all 177 unit tests, `compare-simulator.sh` without its first step, and `compare-app.sh` (11,377 lines, identical)
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
 
@@ -49,6 +49,7 @@ Developer: Mikołaj Gałązka
 - The core does not ask for the free space of the disk (`statfs`) any more, for which Apple wants a reason, and is 24 MB smaller: the linker could not drop any of its unused code, because GMP's assembly was packed into the same file. `package.sh` refuses a core that brings either back. Checked in a release build of the app for the simulator.
 - **`ios/Printers/Bambu`**: a client for Bambu Lab printers in LAN Only mode with Developer Mode, without their network plugin: model and firmware, state, sending files, starting, pausing, resuming and stopping prints. 50 tests against our own mock printer (`ios/scripts/core/test-printers.sh`), which follows upstream's sources and community notes. **Not tested on a real printer**, on an iPhone or in the simulator, and not connected to the app yet. Camera, finding printers in the network, and choosing nozzles on printers with two are missing.
 - **Contract version 14**: painting supports, seams, filaments and fuzzy skin on the surface of objects, with the engine's own code: sphere, circle, single triangle, filling up to sharp edges, a band of a height, and overhangs only. 7 new core test cases, which slice painted models too; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PaintingRules.swift`). With a million triangles on the busy Mac a movement of the brush takes less than 10 ms, the painted surface 1 ms and filling everything 0.3 s. Not measured on a phone, and not compared with the desktop app's window. Left out: filling small gaps, and cutting the view open to paint inside.
+- **Contract version 15**: simplifying an object to fewer triangles, with the engine's own code, by an error or by the share to keep. 5 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SimplifyRules.swift`). A million triangles take 1.3 to 2.4 seconds on the busy Mac; not measured on a phone.
 
 ## Known problems
 
@@ -77,6 +78,8 @@ Developer: Mikołaj Gałązka
 **`statfs` is gone, which you asked for**, after your next `package.sh`. Reason `E174.1` can go from `PrivacyInfo.xcprivacy`, unless something of yours asks for free space. The linker can drop unused code of the core now, so its part of the app went from 66 to 42 MB, measured for the simulator. `build.sh --release` works with the real core now; it asked for a version for Intel's processors, which we do not build.
 
 **Load progress: we suggest to leave it out.** You measured 0.4 s for a million triangles on the phone. The engine reports only a few coarse steps, and none for OBJ, so a bar would jump from start to end. Only large STEP files could take long, and we have none to measure. Tell us if you have one that does.
+
+**Contract version 15: simplifying a model**, in `LiveEngine` and `MockEngine`. `simplify(id, in: project, to: limit)` gives the object fewer triangles and returns how many it has. `SimplifyLimit.levels` are the five levels of detail of the desktop app, whose slider starts in the middle; `SimplifyLimit(keep: 0.5)` keeps half of the triangles. It works at once on the project: for a preview like in the desktop app, take a snapshot first, and restore it when the user cancels or tries another level. What was painted is gone afterwards, so please say that when `painted` is not empty. Models from the internet with more than a million triangles are the reason to offer it; the desktop app suggests it above 1,000,000.
 
 **Contract version 14: painting**, in `LiveEngine` and `MockEngine`. The last of the five plate tools you asked for.
 

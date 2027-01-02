@@ -457,6 +457,15 @@ public actor MockEngine: SlicerEngine {
         return indices
     }
 
+    public func simplify(_ object: ObjectID, in project: ProjectID, to limit: SimplifyLimit) throws(EngineError) -> Int {
+        let index = try index(of: object, in: project)
+        guard limit.maxError.isFinite, limit.maxError >= 0, (0...1).contains(limit.keep), limit.maxError > 0 || limit.keep > 0 else {
+            throw EngineError(.invalidArgument, "Simplifying needs an error above 0 or a share of the triangles between 0 and 1.")
+        }
+        projects[project]![index].simplify(to: limit)
+        return projects[project]![index].indices.count / 3
+    }
+
     public func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let target = try objectsOf(project)[index(of: object, in: project)]
         guard let part else { return ObjectMesh(positions: target.onPlate(target.positions), indices: target.indices) }
@@ -515,7 +524,7 @@ public actor MockEngine: SlicerEngine {
     public func openPainting(_ kind: PaintKind, of object: ObjectID, in project: ProjectID) throws(EngineError) -> PaintingID {
         let target = try objectsOf(project)[index(of: object, in: project)], id = PaintingID(rawValue: nextPaintingID)
         nextPaintingID += 1
-        paintings[id] = MockPainting(project: project, object: object, kind: kind, values: target.painted[kind] ?? [:])
+        paintings[id] = MockPainting(project: project, object: object, indices: target.indices, kind: kind, values: target.painted[kind] ?? [:])
         return id
     }
 
@@ -550,7 +559,11 @@ public actor MockEngine: SlicerEngine {
 
     private func opened(_ painting: PaintingID) throws(EngineError) -> (MockPainting, MockObject) {
         guard let open = paintings[painting] else { throw EngineError(.invalidArgument, "This painting is not open.") }
-        return (open, try objectsOf(open.project)[index(of: open.object, in: open.project)])
+        let object = try objectsOf(open.project)[index(of: open.object, in: open.project)]
+        guard object.indices == open.indices else {
+            throw EngineError(.invalidArgument, "The shape of the object has changed since its painting was opened.")
+        }
+        return (open, object)
     }
 
     private func check(_ value: Int, for kind: PaintKind) throws(EngineError) {
@@ -930,14 +943,14 @@ struct MockObject: Sendable {
     let id: ObjectID
     let name: String
     /// Of the printed parts.
-    let positions: [SIMD3<Double>]
-    let indices: [UInt32]
+    private(set) var positions: [SIMD3<Double>] = []
+    private(set) var indices: [UInt32] = []
     var parts: [MockPart]
     var own = MockOwnSettings(filament: 0)
     var layerRanges: [MockLayerRange] = []
     var painted: MockPaint = [:]
     /// What its file says about it.
-    let source: MockFileObject?
+    private(set) var source: MockFileObject?
     private(set) var placement: ObjectPlacement
     private(set) var matrix = matrix_identity_double4x4
     /// Around the object as it stands on the plate.
@@ -948,13 +961,31 @@ struct MockObject: Sendable {
         self.name = name
         self.parts = parts
         self.source = source
+        placement = ObjectPlacement(position: [center.x, center.y, 0])
+        joinParts()
+        place(placement)
+    }
+
+    private mutating func joinParts() {
         let printed = parts.filter { $0.type == .part }
         positions = printed.flatMap(\.positions)
         indices = printed.reduce(into: (list: [UInt32](), corners: UInt32(0))) { all, part in
             all.list += part.indices.map { [corners = all.corners] in $0 + corners }
             all.corners += UInt32(part.positions.count)
         }.list
-        placement = ObjectPlacement(position: [center.x, center.y, 0])
+    }
+
+    /// What was painted, and what the file says, belongs to the old triangles.
+    mutating func simplify(to limit: SimplifyLimit) {
+        var changed = false
+        for (index, part) in parts.enumerated() where part.type == .part {
+            guard let mesh = MockSimplify.simplify((part.positions, part.indices), to: limit) else { continue }
+            (parts[index].positions, parts[index].indices) = mesh
+            changed = true
+        }
+        guard changed else { return }
+        (painted, source) = ([:], nil)
+        joinParts()
         place(placement)
     }
 

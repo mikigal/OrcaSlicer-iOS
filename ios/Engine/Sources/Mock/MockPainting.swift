@@ -16,6 +16,8 @@ extension MockPaint {
 struct MockPainting {
     let project: ProjectID
     let object: ObjectID
+    /// Of the object when the painting was opened.
+    let indices: [UInt32]
     let kind: PaintKind
     /// By triangle.
     var values: [Int: Int]

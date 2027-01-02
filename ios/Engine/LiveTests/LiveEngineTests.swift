@@ -96,6 +96,10 @@ import Testing
         try await checkPaintingRules(engine())
     }
 
+    @Test func simplifyingFollowsTheContract() async throws {
+        try await checkSimplifyRules(engine())
+    }
+
     @Test func rulesForSettingsFollowTheContract() async throws {
         try await checkSettingRuleRules(engine())
     }

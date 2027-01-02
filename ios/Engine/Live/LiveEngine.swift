@@ -232,6 +232,13 @@ public actor LiveEngine: SlicerEngine {
         }.outside
     }
 
+    public func simplify(_ object: ObjectID, in project: ProjectID, to limit: SimplifyLimit) throws(EngineError) -> Int {
+        let project = try handle(project)
+        var triangles = 0
+        try check { sc_project_simplify(project.pointer, object, limit.maxError, limit.keep, &triangles, $0) }
+        return triangles
+    }
+
     public func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let project = try handle(project)
         return try copyMesh { mesh, error in

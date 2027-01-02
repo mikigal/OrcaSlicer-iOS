@@ -8,8 +8,8 @@ struct MockPart: Sendable {
     let name: String
     let type: ModelPart.PartType
     /// Around the centre of the object.
-    let positions: [SIMD3<Double>]
-    let indices: [UInt32]
+    var positions: [SIMD3<Double>]
+    var indices: [UInt32]
     var own = MockOwnSettings()
 
     var hasSettings: Bool { type == .part || type == .modifier }

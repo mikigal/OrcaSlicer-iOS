@@ -129,6 +129,14 @@ public protocol SlicerEngine: Actor {
     func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
 
+    /// Makes do with fewer triangles for an object, like "Simplify model" in the desktop app. It looks nearly the same then, and
+    /// drawing, slicing and saving take less time and memory. It stays where it is. Takes a few seconds for a million triangles.
+    ///
+    /// What was painted on the object is gone afterwards, unless nothing was simplified. Read `objects(in:)` and the mesh again.
+    /// Returns how many triangles it has now.
+    @discardableResult
+    func simplify(_ object: ObjectID, in project: ProjectID, to limit: SimplifyLimit) throws(EngineError) -> Int
+
     // Painting
     /// Starts painting on an object, with what is painted already. Nothing reaches the project before `applyPainting`. Several can
     /// be open. Removing the object or changing its shape ends the painting, and for `.filaments` also removing a filament: the
