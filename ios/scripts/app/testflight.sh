@@ -3,6 +3,7 @@
 #
 #   testflight.sh            build the archive without signing and check it; nothing leaves this Mac
 #   testflight.sh --upload   sign it, send it to App Store Connect, and tag the commit
+#   --packed                 with either: take the packed core as it is. For GitHub, which has just made it
 #
 # The usual way to send a build is the workflow "iOS TestFlight" on GitHub (.github/workflows/ios-testflight.yml), which runs
 # this script. There, testflight-signing.sh provides the certificate, the profile and the key for App Store Connect.
@@ -15,9 +16,11 @@
 source "$(dirname "$0")/common.sh"
 
 upload=0
+packed=0
 while (($#)); do
     case "$1" in
         --upload) upload=1 ;;
+        --packed) packed=1 ;;
         *) die "unknown option: $1" ;;
     esac
     shift
@@ -34,11 +37,13 @@ if ((upload)) && [[ -n "$(git ls-remote --tags origin "refs/tags/testflight-*-$b
     die "Build $build is in App Store Connect already. Another one needs another commit."
 fi
 
-# Always, so that no old engine gets into a release. The simulator's part only where it is in use.
-note "Packing the core"
-platforms=(iphoneos)
-[[ -d "$BUILD_DIR/iphonesimulator/prefix/lib" ]] && platforms+=(iphonesimulator)
-"$IOS_DIR/scripts/core/package.sh" "${platforms[@]}" >/dev/null
+# So that no old engine gets into a release. The simulator's part only where it is in use.
+if ((!packed)); then
+    note "Packing the core"
+    platforms=(iphoneos)
+    [[ -d "$BUILD_DIR/iphonesimulator/prefix/lib" ]] && platforms+=(iphonesimulator)
+    "$IOS_DIR/scripts/core/package.sh" "${platforms[@]}" >/dev/null
+fi
 generate_project
 
 settings=$(xcodebuild -showBuildSettings -json -project "$PROJECT" -scheme "$SCHEME" -configuration Release \

@@ -42,28 +42,55 @@ jobs:
       - name: Install tools
         run: brew install --quiet xcodegen autoconf automake libtool
 
-      # Everything the libraries are made from. They take most of the time and seldom change.
+      # The packed core takes 25 minutes and its libraries 40, so both are kept. The core is made from every file but these,
+      # so a file that nobody thought of makes it again.
+      - name: Work out the version of the core
+        id: version
+        run: |
+          others='^(ios/(App|Engine|Renderer|docs|scripts/app|Printers/(Bambu|Search|Tests|mock))/|ios/project[^/]*$|\.github/|CLAUDE\.md$)'
+          files=$(git ls-tree -r --format='%(path) %(objectname)' HEAD | grep -vE "$others" | shasum -a 256 | cut -d' ' -f1)
+          echo "core=$files" >> "$GITHUB_OUTPUT"
+
+      - name: Look for the finished core
+        id: core
+        uses: actions/cache/restore@v6
+        with:
+          path: ios/build/SlicerCore.xcframework
+          key: ios-core-xcode-26.6-${{ steps.version.outputs.core }}
+
       - name: Look for finished libraries
         id: libraries
+        if: steps.core.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: ios/build/iphoneos/prefix
           key: ios-libraries-xcode-26.6-${{ hashFiles('deps/**', 'ios/deps/**', 'ios/cmake/**', 'ios/scripts/core/build-deps.sh') }}
 
       - name: Build the libraries
-        if: steps.libraries.outputs.cache-hit != 'true'
+        if: steps.core.outputs.cache-hit != 'true' && steps.libraries.outputs.cache-hit != 'true'
         run: ios/scripts/core/build-deps.sh iphoneos
 
       - name: Keep the libraries
-        if: steps.libraries.outputs.cache-hit != 'true'
+        if: steps.core.outputs.cache-hit != 'true' && steps.libraries.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ios/build/iphoneos/prefix
           key: ${{ steps.libraries.outputs.cache-primary-key }}
 
+      - name: Build the core
+        if: steps.core.outputs.cache-hit != 'true'
+        run: ios/scripts/core/package.sh iphoneos
+
+      - name: Keep the core
+        if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ios/build/SlicerCore.xcframework
+          key: ${{ steps.core.outputs.cache-primary-key }}
+
       - name: Build and check the app
         if: ${{ !inputs.upload }}
-        run: ios/scripts/app/testflight.sh
+        run: ios/scripts/app/testflight.sh --packed
 
       - name: Prepare signing
         if: inputs.upload
@@ -81,7 +108,7 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: ios/scripts/app/testflight.sh --upload
+        run: ios/scripts/app/testflight.sh --packed --upload
 
       - name: Show the logs of the core
         if: failure()
