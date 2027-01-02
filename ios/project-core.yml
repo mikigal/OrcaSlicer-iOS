@@ -1,5 +1,10 @@
 # Links the real slicing core. Included by project.yml when ios/build/SlicerCore.xcframework exists; make it with
 # ios/scripts/core/package.sh. Without it the app builds with MockEngine only.
+settings:
+  base:
+    # The core is built for Apple's processors only. Release builds ask for all of them.
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+
 targets:
   SlicerEngine:
     sources:

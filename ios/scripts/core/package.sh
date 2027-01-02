@@ -26,23 +26,42 @@ pack() {
     mkdir -p "$out"
     grep -oE '\bsc_[a-z0-9_]+\(' "$ios_dir/Core/include/slicer_core.h" | tr -d '(' | sort -u | sed 's/^/_/' > "$out/exports.txt"
 
-    # The libraries are the ones slicer-cli is linked with.
-    local archives=() archive
+    # The libraries are the ones slicer-cli is linked with. GMP is written in assembly, which the linker can only take as a
+    # whole. One such file in SlicerCore.o, and nothing in there could be dropped from the app any more.
+    local archives=() whole=() archive
     while IFS= read -r archive; do
         [[ "$archive" == /* ]] || archive="$core/$archive"
-        [[ "$archive" == */libslicer_core.a ]] || archives+=("$archive")
+        case "$archive" in
+            */libslicer_core.a) ;;
+            */libgmp.a) whole+=("$archive") ;;
+            *) archives+=("$archive") ;;
+        esac
     done < <(ninja -C "$core" -t commands slicer-cli | tail -1 | tr ' ' '\n' | grep '\.a$' | awk '!seen[$0]++')
 
     xcrun --sdk "$1" clang++ -target "$target" -r -nostdlib -Wl,-exported_symbols_list,"$out/exports.txt" \
         -Wl,-force_load,"$core/Core/libslicer_core.a" "${archives[@]}" -o "$out/SlicerCore.o"
-    xcrun --sdk "$1" libtool -static -o "$out/libSlicerCore.a" "$out/SlicerCore.o"
+    if ! otool -hv "$out/SlicerCore.o" | grep -q SUBSECTIONS_VIA_SYMBOLS; then
+        echo "$1: a library with assembly is in SlicerCore.o, so the app would keep code that nobody uses" >&2
+        return 1
+    fi
+    xcrun --sdk "$1" libtool -static -no_warning_for_no_symbols -o "$out/libSlicerCore.a" "$out/SlicerCore.o" "${whole[@]}"
     rm "$out/SlicerCore.o"
 
+    # What stays in an app after the linker has dropped the code that nobody uses.
+    local used
+    xcrun --sdk "$1" clang++ -target "$target" -dynamiclib -Wl,-dead_strip -Wl,-exported_symbols_list,"$out/exports.txt" \
+        -Wl,-force_load,"$out/libSlicerCore.a" -liconv -lz -framework CoreFoundation -framework Foundation -framework ModelIO \
+        -o "$out/check.dylib"
+    used="$(nm -u "$out/check.dylib")"
+    rm "$out/check.dylib"
     # Private system calls, for which App Store review can reject the app. ios/deps/boost_user.hpp keeps them out of Boost.
-    local undefined
-    undefined="$(nm -u "$out/libSlicerCore.a")"
-    if grep ulock <<< "$undefined"; then
+    if grep ulock <<< "$used"; then
         echo "$1: the core uses private system calls; run build-deps.sh again" >&2
+        return 1
+    fi
+    # Apple wants a reason for asking how much space is free. Only Boost's log files do, which the core never writes.
+    if grep -E '_f?stat(v?fs)' <<< "$used"; then
+        echo "$1: the core asks for the free space of the disk" >&2
         return 1
     fi
 }

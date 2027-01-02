@@ -13,7 +13,6 @@ Developer: Mikołaj Gałązka
 - What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
 - Not run yet with contract versions 10 to 12: the app's own unit tests (`SlicerAppTests`), the UI tests and `compare-app.sh`. Since 2027-01-02, 02:47, no app starts in the simulators of this Mac, not even Apple's. Passed on the same state: all 106 core tests, the 94 tests of the engine and the renderer, and `compare-simulator.sh` without its first step. The app builds.
 - Import and export of user presets
-- Before the first upload: take `statfs` out of the app. Boost.Log brings it for log files, which we never write
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
 
 ## Done
@@ -45,6 +44,7 @@ Developer: Mikołaj Gałązka
 - Printers that come with a high flow nozzle (14 of Vivedino and Prusa) are sliced with its speeds and temperatures. Before, every printer was sliced as with a standard nozzle.
 - **Contract version 11**: more colours for the preview. One number for each move: actual speed, flow, actual flow, fan, temperature, pressure advance, acceleration and jerk, as the engine's G-code reader knows them. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PreviewValueRules.swift`). They take 7 to 9 bytes more for each move, measured with three models on the Mac; not measured on a phone.
 - **Contract version 12**: which settings are enabled and shown for the current values, by the desktop app's own rules. `ConfigManipulation.cpp` is compiled unchanged, and CMake takes the functions with rules out of `Tab.cpp`, so an upgrade brings its new rules along and a missing function stops the build (`ios/Core/upstream_rules.cmake`, `ios/compat/desktop`). One rule, a line in `ParamsPanel.cpp`, is written again by hand. Tests search upstream's interface for rules in places we do not take them from. 11 new core test cases; `MockEngine` has a few of the rules and passes the same `ios/Engine/Tests/SettingRuleRules.swift`. Not compared with the desktop app's window.
+- The core does not ask for the free space of the disk (`statfs`) any more, for which Apple wants a reason, and is 24 MB smaller: the linker could not drop any of its unused code, because GMP's assembly was packed into the same file. `package.sh` refuses a core that brings either back. Checked in a release build of the app for the simulator.
 
 ## Known problems
 
@@ -62,7 +62,7 @@ Developer: Mikołaj Gałązka
 
 **Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 to 12. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 
-**About `statfs`, which you asked for:** only Boost.Log calls it, to look for free space before it writes a log file. Upstream's `utils.cpp` can turn that on, but our core never does, so the call never runs. The linker keeps it all the same. I have put its removal on my list, before the first upload. Until then reason `E174.1` does not describe what the app does.
+**`statfs` is gone, which you asked for**, after your next `package.sh`. Reason `E174.1` can go from `PrivacyInfo.xcprivacy`, unless something of yours asks for free space. The linker can drop unused code of the core now, so its part of the app went from 66 to 42 MB, measured for the simulator. `build.sh --release` works with the real core now; it asked for a version for Intel's processors, which we do not build.
 
 **Load progress: we suggest to leave it out.** You measured 0.4 s for a million triangles on the phone. The engine reports only a few coarse steps, and none for OBJ, so a bar would jump from start to end. Only large STEP files could take long, and we have none to measure. Tell us if you have one that does.
 
