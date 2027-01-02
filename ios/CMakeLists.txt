@@ -136,9 +136,9 @@ correct_engine_source(GCode.cpp
     "            const LayerTools& layer_tools = tool_ordering.tools_for_layer(layer.first);
 "
     "            const LayerTools& layer_tools = tool_ordering.tools_for_layer(layer.first);
-            void release_layers(const Print &print, const std::vector<LayerToPrint> &layers);
+            void release_layers(const Print &print, const std::vector<LayerToPrint> &layers, SeamPlacer &seams);
             if (precomputed.index > 1)
-                release_layers(print, layers_to_print[precomputed.index - 2].second);
+                release_layers(print, layers_to_print[precomputed.index - 2].second, m_seam_placer);
 ")
 
 # See compat/reserve_moves.cpp. This is the last thing the engine prepares before it writes the first G-code.

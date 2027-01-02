@@ -9,6 +9,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 using namespace Slic3r;
 
 namespace Slic3r {
@@ -83,13 +85,20 @@ TEST_CASE("No memory is reserved for G-code without a print", "[slicing][memory]
     CHECK(moves.capacity() == 0);
 }
 
-TEST_CASE("Paths are released when they are in the G-code", "[slicing][memory]")
+TEST_CASE("Layers are released when they are in the G-code", "[slicing][memory]")
 {
+    // With something that only their G-code needs.
     const auto count_layers = [](const Print &print) {
         size_t layers = 0;
         for (const PrintObject *object : print.objects()) {
-            for (const Layer *layer : object->layers())
-                layers += layer->has_extrusions();
+            for (const Layer *layer : object->layers()) {
+                CHECK_FALSE(layer->lslices.empty()); // others need this: the next layer, and the sliced 3MF
+                const auto &regions = layer->regions();
+                layers += std::any_of(regions.begin(), regions.end(), [](const LayerRegion *region) {
+                    return region->has_extrusions() || !region->slices.empty() || !region->fill_surfaces.empty() ||
+                           !region->fill_expolygons.empty() || !region->fill_no_overlap_expolygons.empty();
+                });
+            }
             for (const SupportLayer *layer : object->support_layers())
                 layers += layer->has_extrusions();
         }
