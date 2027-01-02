@@ -8,10 +8,11 @@ Developer: Mikołaj Gałązka
 
 - Upstream's own test suites with our libraries (PLAN.md, section 9)
 - Less memory at the peak of a slice
+- The hands-on controls for Bambu Lab's printers, `PrinterConnection.perform()`, tested with the mock only
 
 ## Next
 
-- C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
+- C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`. The P1S that Maciej connected on 2027-01-02 is the first real one; please write down which of the points worked.
 
 ## Done
 
