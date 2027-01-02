@@ -49,6 +49,19 @@ struct Settings
     int      part;
 };
 
+// A step of undo.
+struct Snapshot
+{
+    explicit Snapshot(Project &project) : project(project)
+    {
+        REQUIRE(sc_project_snapshot_take(project.handle, &handle, project.engine.error.out()) == SC_OK);
+    }
+    ~Snapshot() { sc_snapshot_destroy(handle); }
+    void         restore() { REQUIRE(sc_project_snapshot_restore(project.handle, handle, project.engine.error.out()) == SC_OK); }
+    Project     &project;
+    sc_snapshot *handle = nullptr;
+};
+
 inline ModelObject &model_of(Project &project, size_t object = 0)
 {
     return *project.handle->model.objects.at(object);

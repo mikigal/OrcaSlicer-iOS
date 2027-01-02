@@ -153,6 +153,13 @@ extension PlatePicture {
     }
 }
 
+extension sc_placement {
+    init(_ placement: ObjectPlacement) {
+        func numbers(_ v: SIMD3<Double>) -> (Double, Double, Double) { (v.x, v.y, v.z) }
+        self.init(position: numbers(placement.position), rotation: numbers(placement.rotation), scale: numbers(placement.scale))
+    }
+}
+
 extension PaintKind {
     var cValue: sc_paint_kind { sc_paint_kind(rawValue: UInt32(rawValue)) }
 }

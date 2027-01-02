@@ -31,14 +31,6 @@ static const Slic3r::ModelObject &only_object(Project &project)
     return *project.handle->model.objects.front();
 }
 
-// A step of undo.
-struct Snapshot
-{
-    explicit Snapshot(Project &project) { REQUIRE(sc_project_snapshot_take(project.handle, &handle, project.engine.error.out()) == SC_OK); }
-    ~Snapshot() { sc_snapshot_destroy(handle); }
-    sc_snapshot *handle = nullptr;
-};
-
 // --- Objects ---------------------------------------------------------------------------------------------------------
 
 TEST_CASE("The pieces of an object become objects", "[split]")

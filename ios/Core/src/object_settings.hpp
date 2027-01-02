@@ -1,4 +1,4 @@
-// Settings and filaments of single objects and parts, which replace those of the process.
+// Settings and filaments of objects, parts and ranges of layers, which replace those of the process.
 #pragma once
 
 #include "engine.hpp"
@@ -15,8 +15,12 @@ enum class Scope { Object, Part, Layers };
 // TabPrintPart and TabPrintLayer have in the desktop app.
 const std::set<std::string> &own_settings(Scope scope);
 
-// The keys of sc_project_objects_json() for the filament, the settings, the parts and the painting of an object.
-nlohmann::json describe_settings(const Slic3r::ModelObject &object);
+// The keys of sc_project_objects_json() for the filament, the settings, the parts and the painting of an object. The IDs of ranges
+// must be up to date.
+nlohmann::json describe_settings(const sc_project &project, const Slic3r::ModelObject &object);
+
+// Moves the settings and the filament of a part to its object. For the only part that is left, as in the desktop app.
+void give_settings_to_object(Slic3r::ModelObject &object, Slic3r::ModelVolume &part);
 
 // The highest number of a filament that the object, its parts, settings or painting name.
 int last_filament(const Slic3r::ModelObject &object);

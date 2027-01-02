@@ -5,12 +5,18 @@ import simd
 /// sc_project_filament_set().
 struct MockPart: Sendable {
     let id: PartID
-    let name: String
-    let type: ModelPart.PartType
-    /// Around the centre of the object.
+    var name: String
+    var type: ModelPart.PartType
+    /// In the coordinates of the object.
     var positions: [SIMD3<Double>]
     var indices: [UInt32]
+    /// From the part's own coordinates to those of the object.
+    var matrix = matrix_identity_double4x4
+    /// The point of its file that is the origin of its own coordinates. Nil for a part that does not know its file.
+    var origin: SIMD3<Double>?
     var own = MockOwnSettings()
+    /// What is painted on it, by its own triangles, as long as it is not printed.
+    var hiddenPaint: MockPaint = [:]
 
     var hasSettings: Bool { type == .part || type == .modifier }
 }
@@ -35,14 +41,21 @@ struct MockOwnSettings: Codable, Sendable, Equatable {
 }
 
 extension MockObject {
-    /// Nil stands for the object itself.
+    /// What can have settings.
+    func scope(of part: PartID?) -> MockScope {
+        part == nil ? .object : layerRanges.contains { $0.id == part } ? .layers : .part
+    }
+
+    /// Of a part or a range of layers. Nil stands for the object itself.
     func own(_ part: PartID?) throws(EngineError) -> MockOwnSettings {
         guard let part else { return own }
+        if let range = layerRanges.first(where: { $0.id == part }) { return range.own }
         return parts[try index(of: part)].own
     }
 
     mutating func change(_ part: PartID?, _ change: (inout MockOwnSettings) -> Void) throws(EngineError) {
         guard let part else { return change(&own) }
+        if let range = layerRanges.firstIndex(where: { $0.id == part }) { return change(&layerRanges[range].own) }
         change(&parts[try index(of: part)].own)
     }
 
@@ -57,6 +70,7 @@ extension MockObject {
     }
 
     mutating func selectFilament(_ slot: Int?, for part: PartID?) throws(EngineError) {
+        if scope(of: part) == .layers { return try change(part) { $0.filament = slot } }
         if let part {
             let index = try index(of: part)
             guard parts.count == 1 else {
@@ -85,13 +99,15 @@ extension MockObject {
     }
 
     /// Takes over what the file says. Returns warnings in the form of the contract.
-    mutating func takeOver(_ content: FileContent, filaments: Int) -> [[String: Any]] {
+    mutating func takeOver(_ content: FileContent, filaments: Int, newID: () -> UInt64) -> [[String: Any]] {
         guard let source, source.parts.count == parts.count else { return [] }
         if content.contains(.painting), !source.painted.isEmpty { painted = source.painted }
         if content.contains(.places) { place(ObjectPlacement(position: source.position)) }
         if content.contains(.settings), source.hasSettings {
             own = source.own
-            layerRanges = source.layerRanges
+            layerRanges = source.layerRanges.map { range in
+                range.with(id: layerRanges.first { $0.limits == range.limits }?.id ?? newID())
+            }
             for index in parts.indices { parts[index].own = source.parts[index].own }
         }
         let used = ([own] + parts.map(\.own) + layerRanges.map(\.own)).compactMap(\.filament), painted = painted[.filaments]?.values.max() ?? 0
@@ -117,11 +133,12 @@ extension MockObject {
     var description: [String: Any] {
         ["filament": own.filament ?? 0, "changed": own.changes.keys.sorted(),
          "parts": parts.map { part in
-             ["id": part.id, "name": part.name, "type": part.type.rawValue, "triangles": part.indices.count / 3,
-              "filament": part.own.filament ?? NSNull(), "changed": part.own.changes.keys.sorted()] as [String: Any]
+             let shown = part.hasSettings ? part.own : MockOwnSettings()
+             return ["id": part.id, "name": part.name, "type": part.type.rawValue, "triangles": part.indices.count / 3,
+                     "filament": shown.filament ?? NSNull(), "changed": shown.changes.keys.sorted()].merging(describePlace(of: part)) { $1 } as [String: Any]
          },
          "layerRanges": layerRanges.map {
-             ["from": $0.from, "to": $0.to, "filament": $0.own.filament ?? NSNull(), "changed": $0.own.changes.keys.sorted()] as [String: Any]
+             ["id": $0.id, "from": $0.from, "to": $0.to, "filament": $0.own.filament ?? NSNull(), "changed": $0.own.changes.keys.sorted()] as [String: Any]
          },
          "painted": painted.named.keys.sorted(),
          "file": source.map { ($0.hasSettings ? ["settings"] : []) + ($0.painted.isEmpty ? [] : ["painting"]) + ["places"] } ?? []]
@@ -129,9 +146,9 @@ extension MockObject {
 }
 
 extension MockSettings {
-    /// The settings of an object or part over those below it: the process's, or its object's.
-    func own(_ own: MockOwnSettings, over below: [String: SettingValue], ofPart: Bool, variants: [PresetSettings.Variant]) -> ObjectSettings {
-        let keys = ofPart ? objectKeys.part : objectKeys.object
+    /// The settings of an object, part or range over those below it: the process's, or its object's.
+    func own(_ own: MockOwnSettings, over below: [String: SettingValue], of scope: MockScope, variants: [PresetSettings.Variant]) -> ObjectSettings {
+        let keys = objectKeys.keys(of: scope)
         let values = below.filter { keys.contains($0.key) }
         return ObjectSettings(values: values.merging(own.changes) { below, own in
             guard case .list(let items) = own else { return own }
@@ -140,15 +157,28 @@ extension MockSettings {
     }
 
     /// The value to store, or nil when the setting follows what is below it.
-    func ownValue(_ key: String, _ value: SettingValue, ofPart: Bool, now: SettingValue?) throws(EngineError) -> SettingValue? {
-        try checkOwn(key, ofPart: ofPart)
+    func ownValue(_ key: String, _ value: SettingValue, of scope: MockScope, now: SettingValue?) throws(EngineError) -> SettingValue? {
+        try checkOwn(key, of: scope)
         let new = try read(key, value, .process, count: now?.texts.count ?? 0, allowsNil: true)
         return new.texts.allSatisfy { $0 == "nil" } && new != .text("nil") ? nil : new
     }
 
-    func checkOwn(_ key: String, ofPart: Bool) throws(EngineError) {
-        guard (ofPart ? objectKeys.part : objectKeys.object).contains(key) else {
-            throw EngineError(.invalidArgument, "\(ofPart ? "Parts" : "Objects") have no setting \(key).", settingKey: key)
+    func checkOwn(_ key: String, of scope: MockScope) throws(EngineError) {
+        guard objectKeys.keys(of: scope).contains(key) else {
+            throw EngineError(.invalidArgument, "\(scope.rawValue) have no setting \(key).", settingKey: key)
+        }
+    }
+}
+
+/// What can have settings of its own.
+enum MockScope: String { case object = "Objects", part = "Parts", layers = "Ranges of layers" }
+
+extension MockRecording.ObjectKeys {
+    func keys(of scope: MockScope) -> Set<String> {
+        switch scope {
+        case .object: object
+        case .part: part
+        case .layers: part.union([MockLayerRange.height])
         }
     }
 }
@@ -168,7 +198,22 @@ struct MockFileObject: Sendable {
 }
 
 struct MockLayerRange: Codable, Sendable {
-    let from: Double
-    let to: Double
+    /// The setting that each range has.
+    static let height = "layer_height"
+
+    private enum CodingKeys: CodingKey { case from, to, own }
+
+    /// Not in a file.
+    var id: PartID = 0
+    var from: Double
+    var to: Double
     var own: MockOwnSettings
+
+    var limits: SIMD2<Double> { [from, to] }
+
+    func with(id: PartID) -> MockLayerRange {
+        var range = self
+        range.id = id
+        return range
+    }
 }

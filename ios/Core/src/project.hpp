@@ -20,6 +20,8 @@ struct FileObject
 } // namespace core
 
 using FileObjects = std::map<uint64_t, std::shared_ptr<const core::FileObject>>; // by ID of the object
+// By ID of the object. The engine only knows a range of layers by its limits, which a person can change.
+using LayerRangeIds = std::map<uint64_t, std::map<Slic3r::t_layer_height_range, uint64_t>>;
 
 struct sc_project
 {
@@ -31,12 +33,14 @@ struct sc_project
     sc_engine    &engine;
     Slic3r::Model model;
     FileObjects   files;
+    LayerRangeIds layer_range_ids; // can be out of date, see core::update_layer_range_ids()
 };
 
 struct sc_snapshot
 {
     const Slic3r::Model model; // shares the meshes, which nobody changes
     const FileObjects   files;
+    const LayerRangeIds layer_range_ids;
     const size_t        removed_filaments; // how many the engine had removed by then
 };
 
@@ -49,8 +53,17 @@ Slic3r::ModelVolume &find_part(const Slic3r::ModelObject &object, uint64_t id);
 // The point where the engine puts a single object.
 Slic3r::Vec2d plate_center(const Slic3r::Pointfs &shape);
 
-// Whether all points of the objects are where the engine can count with them.
+// Whether a point, or all points of the objects, are where the engine can count with them.
+bool is_usable(const Slic3r::Vec3d &point);
 bool has_usable_coordinates(const Slic3r::Model &model);
+
+// Fails for a placement that nothing can have.
+void check_placement(const sc_placement &placement);
+// Writes down the rotation and the scale of a matrix, and gives it those of another placement. Only what differs from the
+// current ones is touched, so that there are no rounding errors in the rest.
+void                describe_shape(const Slic3r::Transform3d &matrix, sc_placement &placement);
+Slic3r::Transform3d reshaped(const Slic3r::Transform3d &matrix, const sc_placement &current, const sc_placement &wanted);
+bool                same(const double (&a)[3], const double (&b)[3]);
 
 // Turns an object on the plate around its own centre and puts it down on the plate.
 void turn_object(Slic3r::ModelObject &object, const Slic3r::Matrix3d &rotation);

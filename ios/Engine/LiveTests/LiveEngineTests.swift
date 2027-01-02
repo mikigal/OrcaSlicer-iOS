@@ -96,6 +96,14 @@ import Testing
         try await checkCutRules(engine())
     }
 
+    @Test func partsOfObjectsFollowTheContract() async throws {
+        try await checkModifierRules(engine())
+    }
+
+    @Test func rangesOfLayersFollowTheContract() async throws {
+        try await checkLayerRangeRules(engine())
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(engine())
     }

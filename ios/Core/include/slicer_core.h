@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 18
+#define SC_CONTRACT_VERSION 19
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -328,8 +328,9 @@ sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, u
 // [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
 //   "position": [128, 128, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...],
 //   "filament": 0, "changed": ["wall_loops"],
-//   "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": []}],
-//   "layerRanges": [{"from": 0, "to": 5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports"],
+//   "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": [], "size": [20, 20, 20],
+//              "position": [128, 128, 10], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...]}],
+//   "layerRanges": [{"id": 14, "from": 0, "to": 5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports"],
 //   "file": ["settings", "painting", "places"]}]
 // "size" belongs to the box around the object as it stands on the plate. "position", "rotation" and "scale" are
 // explained at sc_placement. "matrix" has 16 numbers, column by column, and takes the object from its own coordinates
@@ -338,9 +339,12 @@ sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, u
 // "filament" is a slot, and null for a part or a range of layers that has the one of its object. "changed" are the keys of the
 // object's own settings.
 // A part is of "type" part, negative, modifier, supportBlocker, supportEnforcer or seam. Only a "part" is printed. A modifier
-// gives its filament and settings to what it overlaps, and a negative part is cut out of it.
-// "painted" holds supports, seam, filaments or fuzzySkin, see sc_painting_open(). Ranges of layers come from a file, and cannot
-// be edited yet.
+// gives its filament and settings to what it overlaps, and a negative part is cut out of it. Printed parts come first in the list.
+// The "size", "position", "rotation", "scale" and "matrix" of a part are also those on the plate. So the matrix works with a mesh
+// from sc_project_part_mesh() as that of the object does with its mesh, and it changes when the object is placed. The rest is
+// explained at sc_project_part_place().
+// "from" and "to" of a range of layers are heights above the plate. See sc_project_layer_range_add().
+// "painted" holds supports, seam, filaments or fuzzySkin, see sc_painting_open().
 // "file" is what sc_project_object_take_over() can take over from the object's file.
 sc_status sc_project_objects_json(sc_project *project, char **json, sc_error *error);
 
@@ -363,31 +367,35 @@ sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
 
-// Objects and their parts can have settings of their own, which replace those of the process. These functions are like the mode
-// "Objects" of the desktop app. `part_id` is the "id" of a part or modifier, or 0 for the object itself. SC_INVALID_ARGUMENT
-// for the other types of parts.
+// Objects, their parts and ranges of their layers can have settings of their own, which replace those of the process. These
+// functions are like the mode "Objects" of the desktop app. `part_id` is the "id" of a part, a modifier or a range of layers, or 0
+// for the object itself. SC_INVALID_ARGUMENT for the other types of parts.
+// Where several have the same setting, a range replaces that of the part, and a modifier that of both.
 
 // {"values": {"wall_loops": "4"}, "changed": {"wall_loops": "2"}, "variants": [{"extruder": 0, "name": "Direct Drive Standard"}]}
-// "values" has every setting that the object or part can have for itself, with the value it is printed with. "changed" are its
-// own, with the values it would have without: those of the process, or for a part those of its object.
+// "values" has every setting that the object, part or range can have for itself, with the value it is printed with. "changed" are
+// its own, with the values it would have without: those of the process, or for a part or range those of its object.
+// "layer_height" of a range is always one of them.
 sc_status sc_project_settings_json(sc_project *project, uint64_t object_id, uint64_t part_id, char **json, sc_error *error);
 
-// Changes one setting of an object or part. `value` and the errors are as in sc_setting_set().
+// Changes one setting of an object, part or range. `value` and the errors are as in sc_setting_set().
 // The setting then no longer follows the process, even when both have the same value. An item of a list with a value for each
 // "variant" can be "nil", which follows the process.
+// SC_VALIDATION_ERROR also for a "layer_height" of a range outside the printer's "min_layer_height" and "max_layer_height".
 sc_status sc_project_setting_set(sc_project *project, uint64_t object_id, uint64_t part_id, const char *key, const char *value,
                                  sc_error *error);
 
-// Goes back to the value of the process, or for a part to that of its object. With a NULL `key`, all settings do. The filament,
-// and for an object the settings of its parts, stay.
+// Goes back to the value of the process, or for a part or range to that of its object. With a NULL `key`, all settings do. The
+// filament, and for an object the settings of its parts and ranges, stay. The "layer_height" of a range gets the value of its
+// object as it is now, and does not follow it afterwards.
 sc_status sc_project_setting_reset(sc_project *project, uint64_t object_id, uint64_t part_id, const char *key, sc_error *error);
 
-// As sc_setting_rules_json(), for the values of an object or part.
+// As sc_setting_rules_json(), for the values of an object, part or range.
 sc_status sc_project_setting_rules_json(sc_project *project, uint64_t object_id, uint64_t part_id, char **json, sc_error *error);
 
-// Chooses the filament an object or part is printed with. `slot` is a filament slot, or -1 for a part that should have the one of
-// its object. As in the desktop app, the filament of an object also replaces those of its parts, but not those of its modifiers.
-// The only part of an object has no filament of its own, so its object gets it.
+// Chooses the filament an object, part or range is printed with. `slot` is a filament slot, or -1 for a part or range that should
+// have the one of its object. As in the desktop app, the filament of an object also replaces those of its parts, but not those of
+// its modifiers and ranges. The only part of an object has no filament of its own, so its object gets it.
 // SC_INVALID_ARGUMENT when there is no such slot, and for -1 with an object.
 sc_status sc_project_filament_set(sc_project *project, uint64_t object_id, uint64_t part_id, int32_t slot, sc_error *error);
 
@@ -568,6 +576,105 @@ sc_status sc_project_cut_check_json(sc_project *project, uint64_t object_id, con
 // as objects.
 sc_status sc_project_cut(sc_project *project, uint64_t object_id, const sc_cut *cut, char **json, sc_error *error);
 
+// --- Parts of an object ----------------------------------------------------------------------------------------------
+
+// The next ones change what an object consists of, like "Add part", "Add modifier" and so on in the desktop app. The object keeps
+// its ID, and so do all other parts with their settings and painting. SC_INVALID_ARGUMENT when the project does not have the object
+// or part. Undo needs a snapshot from before.
+//
+// What is not printed never moves the object: its "matrix", "position" and "size" stay the same. When a printed part is added,
+// changed or removed, the "matrix" stays too, but "position" and "size" are about all printed parts and can be others. An object
+// that would float then goes down on the plate as a whole, with all its parts. What reaches below the plate stays there and is not
+// printed: give the object the height 0 with sc_project_object_place() to lift it.
+// After adding or removing a part or changing its type, the file of the object has nothing more to take over.
+
+// Also the "type" of a part in sc_project_objects_json().
+typedef enum sc_part_type {
+    SC_PART_PRINTED          = 0, // "part"
+    SC_PART_NEGATIVE         = 1, // "negative": cut out of the printed parts
+    SC_PART_MODIFIER         = 2, // "modifier": gives its settings and filament to what it overlaps
+    SC_PART_SUPPORT_BLOCKER  = 3, // "supportBlocker": no supports under what it overlaps
+    SC_PART_SUPPORT_ENFORCER = 4, // "supportEnforcer": supports under what it overlaps, also with a manual "support_type". Both
+                                  // need the process setting "enable_support".
+} sc_part_type;
+
+// The comments give the numbers of its size.
+typedef enum sc_shape {
+    SC_SHAPE_CUBE     = 0, // width, depth, height
+    SC_SHAPE_CYLINDER = 1, // diameter, height
+    SC_SHAPE_SPHERE   = 2, // diameter
+    SC_SHAPE_CONE     = 3, // diameter, height
+    SC_SHAPE_DISC     = 4, // diameter, height
+    SC_SHAPE_TORUS    = 5, // diameter of the hole, diameter of the ring itself
+    SC_SHAPE_SLAB     = 6, // none. It covers the lower half of the object and reaches beyond its sides.
+} sc_shape;
+
+// The size a shape has in the desktop app, which depends on the size of the plate. Numbers that the shape does not have are 0.
+sc_status sc_project_shape_size(sc_project *project, sc_shape shape, double size[3], sc_error *error);
+
+// Adds a shape to an object. NULL `size` is the one above. As in the desktop app it stands upright beside the object, at the right
+// end of its front side and at the height of its bottom, and has the filament of the object. Its name is "Generic-Cube" and so on.
+// `part_id` gets the ID of the part. SC_INVALID_ARGUMENT for numbers outside 0.001 to 10000.
+sc_status sc_project_part_add_shape(sc_project *project, uint64_t object_id, sc_part_type type, sc_shape shape, const double *size,
+                                    uint64_t *part_id, sc_error *error);
+
+// Adds what is printed in a file as one part. The files and the errors are as in sc_project_add_file(), with all plates, settings and
+// painting are left out, and the name is that of the file.
+// As in the desktop app, files that were drawn together fit together: the part stands to the first part of the object as its
+// coordinates stand to those of that part's file. So it can also be far away. When that says nothing, it stands beside the object
+// like a shape: for a 3MF project with several parts, and for an object that came out of splitting or cutting.
+sc_status sc_project_part_add_file(sc_project *project, uint64_t object_id, sc_part_type type, const char *path, uint64_t *part_id,
+                                   sc_error *error);
+
+// Moves, turns and scales a part on the plate. Change what you read from sc_project_objects_json() and keep the rest.
+// It is like the placement of an object, with one difference: "position" is the middle of the part in all three directions, so its
+// height can be anything. "scale" is along the part's own axes and has the scale of the object in it.
+// When the object has different scales and the part is turned in it, the part is skewed. Then the numbers only come close.
+// SC_INVALID_ARGUMENT when a number is not finite, a scale is not above 0, or the part would be kilometres away. Nothing has
+// changed then.
+sc_status sc_project_part_place(sc_project *project, uint64_t object_id, uint64_t part_id, const sc_placement *placement, sc_error *error);
+
+// Its settings, filament and painting stay, and count again when it gets a type that has them.
+// SC_INVALID_ARGUMENT for the last printed part of an object, and SC_UNSUPPORTED when a text or a drawing from the desktop app should
+// place supports.
+sc_status sc_project_part_set_type(sc_project *project, uint64_t object_id, uint64_t part_id, sc_part_type type, sc_error *error);
+
+// SC_INVALID_ARGUMENT for the last printed part of an object. Remove the object instead.
+// When only one part is left, its settings and filament become those of the object, as in the desktop app.
+sc_status sc_project_part_remove(sc_project *project, uint64_t object_id, uint64_t part_id, sc_error *error);
+
+// Renames a part, or the object when `part_id` is 0. An object and its only part are renamed together. Spaces around the name are left
+// out. SC_VALIDATION_ERROR when it is empty or has one of these characters: <>:/\|?*"
+sc_status sc_project_rename(sc_project *project, uint64_t object_id, uint64_t part_id, const char *name, sc_error *error);
+
+// --- Ranges of layers ------------------------------------------------------------------------------------------------
+
+// The layers of an object between two heights, with a layer height, settings and a filament of their own, like "Height range modifier"
+// in the desktop app. Heights are measured from the plate, also for an object that is sunk into it, and without a raft. They stay
+// when the object is scaled or turned.
+// The functions for settings and filaments take the "id" of a range as `part_id`. It is different from the IDs of objects and parts,
+// and stays when the limits change, and after restoring a snapshot.
+// Ranges can overlap, and then the one that begins lower counts. Where they end above the object, the rest does nothing. The first
+// layer keeps the height from the process.
+// Slicing fails with SC_VALIDATION_ERROR when other layer heights do not go with the rest: a prime tower needs the same ones in all
+// objects, and tree supports in the organic style, which is their default, need a single one in the object.
+// After choosing another printer or nozzle, ranges can have layers that it cannot print. They stay, and the slice has a warning.
+
+// Adds a range that has the layer height its object has now, and follows it in everything else. The desktop app begins with 0 to 2.
+// SC_INVALID_ARGUMENT when a limit is not finite or below 0, when the range is thinner than the printer's "min_layer_height", or when
+// there is a range with the same limits.
+sc_status sc_project_layer_range_add(sc_project *project, uint64_t object_id, double from, double to, uint64_t *range_id, sc_error *error);
+
+// Adds a range that begins where the range `after_id` ends, like the button "+" of the desktop app. It fills the gap to the next one,
+// or takes the lower half of a next one without a gap, or is 2 mm high after the last one.
+// `range_id` is 0 when there is no room, because the gap or the next one is too thin, or overlaps. Then nothing has changed.
+sc_status sc_project_layer_range_add_after(sc_project *project, uint64_t object_id, uint64_t after_id, uint64_t *range_id, sc_error *error);
+
+// Changes the limits and keeps the settings. Errors as in sc_project_layer_range_add().
+sc_status sc_project_layer_range_move(sc_project *project, uint64_t object_id, uint64_t range_id, double from, double to, sc_error *error);
+
+sc_status sc_project_layer_range_remove(sc_project *project, uint64_t object_id, uint64_t range_id, sc_error *error);
+
 // Pictures of the plate in files. Programs read numbers from the "flat" ones. There, each pixel of an object has exactly the
 // four numbers of its `color`, also the alpha: no light, no smooth edges, no blending.
 typedef enum sc_picture_view {
@@ -666,8 +773,8 @@ typedef struct sc_surface_hit {
 } sc_surface_hit;
 
 // Painting on one object. Nothing reaches the project before sc_painting_apply(). Destroy it before the project.
-// Removing the object or changing its shape ends the painting, and for SC_PAINT_FILAMENTS also removing a filament slot: the
-// functions then fail with SC_INVALID_ARGUMENT. Placing the object is fine.
+// Removing the object, or changing the shape or the number of its printed parts, ends the painting, and for SC_PAINT_FILAMENTS
+// also removing a filament slot: the functions then fail with SC_INVALID_ARGUMENT. Placing the object or its parts is fine.
 typedef struct sc_painting sc_painting;
 
 // Starts with what is painted already.

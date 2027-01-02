@@ -1069,7 +1069,11 @@ TEST_CASE("The halves of an object keep its settings and those of its parts", "[
         }
         CHECK(project.objects()[object]["filament"] == 1);
         CHECK(project.objects()[object]["painted"].empty());
-        CHECK(project.objects()[object].at("layerRanges") == before[0].at("layerRanges"));
+        json ranges = project.objects()[object].at("layerRanges"), old_ranges = before[0].at("layerRanges");
+        for (json *list : {&ranges, &old_ranges})
+            for (json &range : *list)
+                range.erase("id"); // test_layer_ranges.cpp checks it
+        CHECK(ranges == old_ranges);
         CHECK(Settings(project, object).value("wall_loops") == "5");
         for (const json &part : parts)
             for (const json &old : before[0]["parts"])

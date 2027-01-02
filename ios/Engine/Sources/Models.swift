@@ -280,20 +280,68 @@ public struct ModelPart: Decodable, Sendable, Equatable, Identifiable {
     public let filament: Int?
     /// The keys of the part's own settings.
     public let changed: [String]
+    /// Width, depth and height in millimetres of the box around the part as it stands on the plate.
+    public let size: [Double]
+    /// For `SlicerEngine.placePart`. Unlike that of an object, `position` is the middle of the part also in z, so do not use
+    /// `ObjectPlacement.laid(on:)` with it.
+    public let placement: ObjectPlacement
+    /// From the part's own coordinates to the plate. It works with the mesh of the part as that of the object does with its mesh,
+    /// and changes when the object is placed.
+    public let matrix: simd_double4x4
 
     /// The other types have neither settings nor a filament.
     public var hasSettings: Bool { type == .part || type == .modifier }
+
+    private enum CodingKeys: String, CodingKey { case id, name, type, triangles, filament, changed, size, matrix }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(PartID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        type = try c.decode(PartType.self, forKey: .type)
+        triangles = try c.decode(Int.self, forKey: .triangles)
+        filament = try c.decode(Int?.self, forKey: .filament)
+        changed = try c.decode([String].self, forKey: .changed)
+        size = try c.decode([Double].self, forKey: .size)
+        placement = try ObjectPlacement(from: decoder)
+        matrix = try c.decodeMatrix(forKey: .matrix)
+    }
 }
 
-/// Layers of an object with settings of their own. They come from a file, and cannot be edited yet.
-public struct LayerRange: Decodable, Sendable, Equatable {
+/// Layers of an object between two heights, with a layer height, settings and a filament of their own. See
+/// `SlicerEngine.addLayerRange`.
+public struct LayerRange: Decodable, Sendable, Equatable, Identifiable {
+    /// Goes where the functions for settings and filaments take a `part`. No part has the same one.
+    public let id: PartID
     /// Millimetres above the plate.
     public let from: Double
     public let to: Double
     /// A slot, or nil for the filament of the object.
     public let filament: Int?
-    /// The keys of the settings.
+    /// The keys of its own settings. "layer_height" is always one of them.
     public let changed: [String]
+}
+
+private extension ObjectPlacement {
+    enum CodingKeys: String, CodingKey { case position, rotation, scale }
+
+    /// Its numbers stand beside the others of an object or part.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(position: try c.decode(SIMD3<Double>.self, forKey: .position), rotation: try c.decode(SIMD3<Double>.self, forKey: .rotation),
+                  scale: try c.decode(SIMD3<Double>.self, forKey: .scale))
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// From 16 numbers, column by column.
+    func decodeMatrix(forKey key: Key) throws -> simd_double4x4 {
+        let m = try decode([Double].self, forKey: key)
+        guard m.count == 16 else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "A matrix needs 16 numbers")
+        }
+        return simd_double4x4(columns: (SIMD4(m[0...3]), SIMD4(m[4...7]), SIMD4(m[8...11]), SIMD4(m[12...15])))
+    }
 }
 
 /// `sc_file_content`: what a 3MF project can say about an object besides its shape.
@@ -358,7 +406,7 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
     public let fileContent: FileContent
 
     enum CodingKeys: String, CodingKey {
-        case id, name, instances, triangles, size, position, rotation, scale, matrix, filament, changed, parts, layerRanges, painted
+        case id, name, instances, triangles, size, matrix, filament, changed, parts, layerRanges, painted
         case fileContent = "file"
     }
 
@@ -369,14 +417,8 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
         instances = try c.decode(Int.self, forKey: .instances)
         triangles = try c.decode(Int.self, forKey: .triangles)
         size = try c.decode([Double].self, forKey: .size)
-        placement = ObjectPlacement(position: try c.decode(SIMD3<Double>.self, forKey: .position),
-                                    rotation: try c.decode(SIMD3<Double>.self, forKey: .rotation),
-                                    scale: try c.decode(SIMD3<Double>.self, forKey: .scale))
-        let m = try c.decode([Double].self, forKey: .matrix)
-        guard m.count == 16 else {
-            throw DecodingError.dataCorruptedError(forKey: .matrix, in: c, debugDescription: "A matrix needs 16 numbers")
-        }
-        matrix = simd_double4x4(columns: (SIMD4(m[0...3]), SIMD4(m[4...7]), SIMD4(m[8...11]), SIMD4(m[12...15])))
+        placement = try ObjectPlacement(from: decoder)
+        matrix = try c.decodeMatrix(forKey: .matrix)
         filament = try c.decode(Int.self, forKey: .filament)
         changed = try c.decode([String].self, forKey: .changed)
         parts = try c.decode([ModelPart].self, forKey: .parts)

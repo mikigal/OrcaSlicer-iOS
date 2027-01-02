@@ -61,7 +61,7 @@ extension MockPart {
             let number = numbers[last(corner), default: pieces.count]
             if number == pieces.count {
                 numbers[last(corner)] = number
-                pieces.append(MockPart(id: id, name: name, type: type, positions: [], indices: [], own: own))
+                pieces.append(MockPart(id: id, name: name, type: type, positions: [], indices: [], matrix: matrix, own: own))
             }
             if images[corner] == nil {
                 images[corner] = UInt32(pieces[number].positions.count)
@@ -176,7 +176,8 @@ struct MockCut {
             }
         }
         for part in object.parts where part.type != .part {
-            parts.append(MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions, indices: part.indices, own: part.own))
+            parts.append(MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions, indices: part.indices, matrix: part.matrix,
+                                  own: part.own))
         }
         var whole = object
         whole.replaceParts(parts)
@@ -368,12 +369,14 @@ private extension MockObject {
         for part in old.parts where withModifiers && part.type != .part {
             let box = old.box(of: part)
             guard (0..<3).allSatisfy({ box.min[$0] <= hi[$0] && box.max[$0] >= lo[$0] }) else { continue }
-            parts.append(MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions.map(old.onPlate), indices: part.indices, own: part.own))
+            var copy = MockPart(id: newID(), name: part.name, type: part.type, positions: part.positions, indices: part.indices, matrix: part.matrix, own: part.own)
+            copy.transform(old.matrix)
+            parts.append(copy)
         }
-        for index in parts.indices { parts[index].positions = parts[index].positions.map { $0 - center } }
+        for index in parts.indices { parts[index].transform(.moving(by: -center)) }
         self.init(id: id, name: name, parts: parts, own: old.own,
                   placement: ObjectPlacement(position: [center.x, center.y, hi.z > 0 && turned == nil ? lo.z : 0],
                                              rotation: turned.map { ObjectPlacement.angles(of: simd_double3x3($0)) } ?? .zero))
-        layerRanges = old.layerRanges
+        layerRanges = old.layerRanges.map { $0.with(id: newID()) }
     }
 }

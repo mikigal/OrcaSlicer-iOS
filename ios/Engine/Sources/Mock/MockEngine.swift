@@ -518,7 +518,7 @@ public actor MockEngine: SlicerEngine {
             let center = (box.min + box.max) / 2, place = center - (first + last) / 2 + middle
             let parts = object.allParts.map { part in
                 MockPart(id: newID(), name: part.name, type: part.type, positions: part.mesh.positions.map { SIMD3<Double>($0) - center },
-                                indices: part.indices)
+                         indices: part.indices, origin: center)
             }
             var source: MockFileObject?
             if file != nil {
@@ -535,7 +535,7 @@ public actor MockEngine: SlicerEngine {
         guard content.subtracting([.settings, .painting, .places]).isEmpty else {
             throw EngineError(.invalidArgument, "There is no such content of a file.")
         }
-        let warnings = projects[project]![index].takeOver(content, filaments: selected.filaments.count)
+        let warnings = projects[project]![index].takeOver(content, filaments: selected.filaments.count, newID: newID)
         return try ContractJSON.decode(TakenOver.self, from: ContractJSON.encode(["warnings": warnings]), function: "sc_project_object_take_over").warnings
     }
 
@@ -551,10 +551,7 @@ public actor MockEngine: SlicerEngine {
 
     public func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError) {
         let index = try index(of: object, in: project)
-        for numbers in [placement.position, placement.rotation, placement.scale] where !(0..<3).allSatisfy({ numbers[$0].isFinite }) {
-            throw EngineError(.invalidArgument, "Position, rotation and scale must be numbers.")
-        }
-        guard placement.scale.min() > 0 else { throw EngineError(.invalidArgument, "The scale must be more than 0.") }
+        try check(placement)
         projects[project]?[index].place(placement)
     }
 
@@ -603,7 +600,7 @@ public actor MockEngine: SlicerEngine {
             guard pieces.count > 1 else { new.append(part); continue }
             for (number, piece) in pieces.enumerated() {
                 new.append(MockPart(id: newID(), name: "\(part.name)_\(number + 1)", type: .part, positions: piece.positions, indices: piece.indices,
-                                    own: part.own))
+                                    matrix: piece.matrix, own: part.own))
             }
         }
         guard new.count > old.count else { return nil }
@@ -611,7 +608,7 @@ public actor MockEngine: SlicerEngine {
         return new.count { $0.type == .part }
     }
 
-    /// For objects and their parts.
+    /// For objects, their parts and ranges of their layers.
     private func newID() -> UInt64 {
         nextObjectID += 1
         return nextObjectID
@@ -689,26 +686,154 @@ public actor MockEngine: SlicerEngine {
         return ObjectMesh(positions: target.onPlate(found.positions), indices: found.indices)
     }
 
-    // MARK: Settings of objects and parts
+    // MARK: Parts of an object
+
+    public func defaultSize(of shape: PartShape, in project: ProjectID) throws(EngineError) -> [Double] {
+        _ = try objectsOf(project)
+        let (least, most) = try plate().bounds, side = 0.1 * max(most.x - least.x, most.y - least.y)
+        switch shape {
+        case .cube: return [side, side, side]
+        case .cylinder, .cone: return [side, side]
+        case .sphere: return [side]
+        case .disc: return [side, 0.2]
+        case .torus: return [0.75 * side, 0.25 * side]
+        case .slab: return []
+        }
+    }
+
+    public func addShape(_ shape: PartShape, size: [Double]?, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID)
+        throws(EngineError) -> PartID {
+        _ = try type.known()
+        let index = try index(of: object, in: project), normal = try defaultSize(of: shape, in: project), size = size ?? normal
+        try shape.checkCount(of: size)
+        guard size.allSatisfy({ $0 >= 0.001 && $0 <= 10000 }) else { throw EngineError(.invalidArgument, "The size must be between 0.001 and 10000 mm.") }
+        let id = newID()
+        projects[project]![index].addShape(shape, size: size, as: type, id: id)
+        return id
+    }
+
+    public func addPart(_ url: URL, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID) throws(EngineError) -> PartID {
+        _ = try type.known()
+        let index = try index(of: object, in: project), file = try? MockProjectFile.read(url)
+        let meshes = file == nil ? [try MeshFileReader.read(url)] : file!.objects.map(\.mesh)
+        var all = MockShape()
+        for mesh in meshes {
+            all.add(MockShape(positions: mesh.positions.map { SIMD3<Double>($0) }, indices: mesh.indices))
+        }
+        guard !all.indices.isEmpty else { throw EngineError(.fileError, "There is no model in this file.") }
+        let box = MockObject.box(all.positions), middle = (box.min + box.max) / 2, id = newID()
+        all.positions = all.positions.map { $0 - middle }
+        projects[project]![index].addMesh(all, origin: middle, fits: file == nil, as: type, id: id, name: url.lastPathComponent)
+        return id
+    }
+
+    public func placePart(_ part: PartID, of object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError) {
+        try check(placement)
+        try change(object, in: project) { object throws(EngineError) in try object.placePart(part, at: placement) }
+    }
+
+    public func changeType(of part: PartID, to type: ModelPart.PartType, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        _ = try type.known()
+        try change(object, in: project) { object throws(EngineError) in try object.changeType(of: part, to: type) }
+    }
+
+    public func removePart(_ part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        try change(object, in: project) { object throws(EngineError) in try object.removePart(part) }
+    }
+
+    public func rename(_ object: ObjectID, part: PartID?, to name: String, in project: ProjectID) throws(EngineError) {
+        try change(object, in: project) { object throws(EngineError) in try object.rename(part, to: name) }
+    }
+
+    /// Changes nothing when it fails.
+    private func change(_ object: ObjectID, in project: ProjectID, _ change: (inout MockObject) throws(EngineError) -> Void) throws(EngineError) {
+        let index = try index(of: object, in: project)
+        var changed = projects[project]![index]
+        try change(&changed)
+        projects[project]![index] = changed
+    }
+
+    private func check(_ placement: ObjectPlacement) throws(EngineError) {
+        for numbers in [placement.position, placement.rotation, placement.scale] where !(0..<3).allSatisfy({ numbers[$0].isFinite }) {
+            throw EngineError(.invalidArgument, "Position, rotation and scale must be numbers.")
+        }
+        guard placement.scale.min() > 0 else { throw EngineError(.invalidArgument, "The scale must be more than 0.") }
+    }
+
+    // MARK: Ranges of layers
+
+    public func addLayerRange(from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID {
+        let height = try layerHeight(of: object, in: project), least = try layerHeights().lowerBound, id = newID()
+        try change(object, in: project) { object throws(EngineError) in try object.addRange([from, to], id: id, height: height, least: least) }
+        return id
+    }
+
+    public func addLayerRange(after range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID? {
+        let height = try layerHeight(of: object, in: project), least = try layerHeights().lowerBound, id = newID()
+        var added = false
+        try change(object, in: project) { object throws(EngineError) in added = try object.addRange(after: range, id: id, height: height, least: least) }
+        return added ? id : nil
+    }
+
+    public func moveLayerRange(_ range: LayerRange.ID, from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        let least = try layerHeights().lowerBound
+        try change(object, in: project) { object throws(EngineError) in try object.moveRange(range, to: [from, to], least: least) }
+    }
+
+    public func removeLayerRange(_ range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        try change(object, in: project) { object throws(EngineError) in object.layerRanges.remove(at: try object.rangeIndex(range)) }
+    }
+
+    /// Those the printer can print. The same defaults as in the engine, for a limit of 0.
+    private func layerHeights() throws(EngineError) -> ClosedRange<Double> {
+        let printer = try settings(.printer, slot: 0).values
+        func numbers(_ key: String) -> [Double] { printer[key]?.texts.compactMap(Double.init) ?? [] }
+        let least = numbers("min_layer_height").map { $0 > 0 ? $0 : 0.07 }.min() ?? 0.07
+        let nozzles = numbers("nozzle_diameter"), most = zip(numbers("max_layer_height"), nozzles).map { $0 > 0 ? $0 : 0.75 * $1 }.max() ?? 0.3
+        return least...max(least, most)
+    }
+
+    /// For a range that has none yet.
+    private func layerHeight(of object: ObjectID, in project: ProjectID) throws(EngineError) -> SettingValue {
+        let height = try settings(of: object, part: nil, in: project).values[MockLayerRange.height]
+        if let text = height?.texts.first, let number = Double(text), number > 1e-4 { return .text(text) }
+        return .text(String(try layerHeights().lowerBound))
+    }
+
+    // MARK: Settings of objects, parts and ranges of layers
 
     public func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings {
         let object = try objectsOf(project)[index(of: object, in: project)], process = try settings(.process, slot: 0)
-        let whole = settings.own(object.own, over: process.values, ofPart: false, variants: process.variants)
+        let whole = settings.own(object.own, over: process.values, of: .object, variants: process.variants)
         guard let part else { return whole }
-        return settings.own(try object.own(part), over: whole.values, ofPart: true, variants: process.variants)
+        return settings.own(try object.own(part), over: whole.values, of: object.scope(of: part), variants: process.variants)
     }
 
     public func changeSetting(_ key: String, to value: SettingValue, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
-        let now = try settings(of: object, part: part, in: project).values[key]
-        let new = try settings.ownValue(key, value, ofPart: part != nil, now: now)
+        let now = try settings(of: object, part: part, in: project).values[key], scope = try scope(of: part, in: object, project)
+        let new = try settings.ownValue(key, value, of: scope, now: now)
+        if scope == .layers, key == MockLayerRange.height, let height = new?.texts.first.flatMap(Double.init) {
+            let heights = try layerHeights()
+            guard height >= heights.lowerBound - 1e-4, height <= heights.upperBound + 1e-4 else {
+                throw EngineError(.validationError, "This printer can print layers of \(heights.lowerBound) to \(heights.upperBound) mm, and not of \(height) mm.",
+                                  settingKey: key)
+            }
+        }
         try change(object, part, in: project) { $0.changes[key] = new }
     }
 
     public func resetSetting(_ key: String?, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
-        if let key { try settings.checkOwn(key, ofPart: part != nil) }
+        let scope = try scope(of: part, in: object, project)
+        if let key { try settings.checkOwn(key, of: scope) }
+        let height = scope == .layers && key ?? MockLayerRange.height == MockLayerRange.height ? try layerHeight(of: object, in: project) : nil
         try change(object, part, in: project) { own in
             if let key { own.changes[key] = nil } else { own.changes = [:] }
+            if let height { own.changes[MockLayerRange.height] = height }
         }
+    }
+
+    private func scope(of part: PartID?, in object: ObjectID, _ project: ProjectID) throws(EngineError) -> MockScope {
+        try objectsOf(project)[index(of: object, in: project)].scope(of: part)
     }
 
     public func settingRules(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> [SettingRule] {
@@ -874,6 +999,7 @@ public actor MockEngine: SlicerEngine {
         let selection = selected
         // The only setting the mock's toolpaths follow, and only in the process.
         let layerHeight = try settings(.process, slot: 0).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
+        let heights = try layerHeights()
 
         // What is below the plate or beside it is not printed.
         let (least, most) = plate.bounds
@@ -912,6 +1038,8 @@ public actor MockEngine: SlicerEngine {
             "filaments": paths.usedFilaments,
             "warnings": beside.map {
                 ["text": "\"\($0.name)\" is outside the plate and will not be printed.", "setting": NSNull(), "blocking": false] as [String: Any]
+            } + printed.flatMap { $0.describeRanges(outside: heights) }.map {
+                ["text": $0, "setting": MockLayerRange.height, "blocking": false]
             },
             "filename": "\((objects[0].name as NSString).deletingPathExtension)_\(Self.filamentType(base(.filament, filament)))_\(Self.printTime(paths.totalTime)).gcode",
         ]
@@ -1195,10 +1323,12 @@ private struct MockPicture {
 /// An object as read from its file, around its own centre, and its place on the plate.
 struct MockObject: Sendable {
     let id: ObjectID
-    let name: String
+    var name: String
     /// Of the printed parts.
     private(set) var positions: [SIMD3<Double>] = []
     private(set) var indices: [UInt32] = []
+    /// The middle of the printed parts, around which it is turned.
+    private var middle = SIMD3<Double>.zero
     var parts: [MockPart]
     var own: MockOwnSettings
     var layerRanges: [MockLayerRange] = []
@@ -1229,6 +1359,8 @@ struct MockObject: Sendable {
             all.list += part.indices.map { [corners = all.corners] in $0 + corners }
             all.corners += UInt32(part.positions.count)
         }.list
+        let (lo, hi) = Self.box(positions)
+        middle = (lo + hi) / 2
     }
 
     /// In the same place. What was painted, and what the file says, belongs to the old triangles.
@@ -1236,7 +1368,45 @@ struct MockObject: Sendable {
         parts = new
         (painted, source) = ([:], nil)
         joinParts()
-        place(placement)
+        settle()
+    }
+
+    /// Puts them into the order of the contract. Parts keep what is painted on them. What the file says only fits the same parts.
+    mutating func changeParts(_ new: [MockPart], keepsSource: Bool = false) {
+        var paints: [PartID: MockPaint] = [:], first = 0
+        for part in parts where part.type == .part {
+            let triangles = first..<(first + part.indices.count / 3)
+            paints[part.id] = painted.mapValues { values in
+                Dictionary(uniqueKeysWithValues: values.filter { triangles.contains($0.key) }.map { ($0.key - triangles.lowerBound, $0.value) })
+            }
+            first = triangles.upperBound
+        }
+        let order: [ModelPart.PartType] = [.part, .negative, .modifier, .supportBlocker, .supportEnforcer, .seam]
+        parts = order.flatMap { type in new.filter { $0.type == type } }
+        (painted, first) = ([:], 0)
+        for index in parts.indices {
+            let paint = paints[parts[index].id] ?? parts[index].hiddenPaint
+            parts[index].hiddenPaint = parts[index].type == .part ? [:] : paint
+            guard parts[index].type == .part else { continue }
+            for (kind, values) in paint where !values.isEmpty {
+                painted[kind, default: [:]].merge(values.map { ($0.key + first, $0.value) }) { $1 }
+            }
+            first += parts[index].indices.count / 3
+        }
+        if !keepsSource { source = nil }
+        joinParts()
+        settle()
+    }
+
+    /// After its printed parts have changed. The object stays where it is, unless it would float.
+    private mutating func settle() {
+        box = Self.box(positions.lazy.map { [self] in onPlate($0) })
+        if box.min.z > 0 {
+            matrix[3].z -= box.min.z
+            box = (SIMD3(box.min.x, box.min.y, 0), SIMD3(box.max.x, box.max.y, box.max.z - box.min.z))
+        }
+        let now = onPlate(middle)
+        placement.position = [now.x, now.y, abs(box.min.z) < 1e-6 ? 0 : box.min.z]
     }
 
     mutating func simplify(to limit: SimplifyLimit) {
@@ -1253,10 +1423,10 @@ struct MockObject: Sendable {
         let shape = wanted.rotationMatrix * simd_double3x3(diagonal: wanted.scale)
         let (lo, hi) = Self.box(positions.lazy.map { shape * $0 })
         let height = min(wanted.position.z, 0) // nothing floats
-        let offset = SIMD3(wanted.position.x, wanted.position.y, height - lo.z)
+        let middle = shape * middle, offset = SIMD3(wanted.position.x - middle.x, wanted.position.y - middle.y, height - lo.z)
         matrix = simd_double4x4(columns: (SIMD4(shape[0], 0), SIMD4(shape[1], 0), SIMD4(shape[2], 0), SIMD4(offset, 1)))
         box = (lo + offset, hi + offset)
-        placement = ObjectPlacement(position: [offset.x, offset.y, height], rotation: ObjectPlacement.angles(of: wanted.rotationMatrix),
+        placement = ObjectPlacement(position: [wanted.position.x, wanted.position.y, height], rotation: ObjectPlacement.angles(of: wanted.rotationMatrix),
                                     scale: wanted.scale)
     }
 

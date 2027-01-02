@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 18)
+        #expect(SC_CONTRACT_VERSION == 19)
     }
 
     @Test func statusesMapBothWays() {
@@ -144,7 +144,10 @@ struct ContractTests {
         #expect(object.filament == 1 && object.changed == ["wall_loops"] && object.painted == [.supports, .fuzzySkin])
         #expect(object.parts.map(\.type) == [.part, .modifier, .supportBlocker] && object.parts.map(\.filament) == [nil, 2, nil])
         #expect(object.parts.map(\.hasSettings) == [true, true, false])
-        #expect(object.layerRanges == [LayerRange(from: 0, to: 5.5, filament: nil, changed: ["layer_height"])])
+        let modifier = object.parts[1]
+        #expect(modifier.size == [10, 20, 30] && modifier.matrix.columns.3 == [130, 128, 15, 1] && modifier.matrix.columns.2.z == 3)
+        #expect(modifier.placement == ObjectPlacement(position: [130, 128, 15], rotation: [0, 0, 90], scale: [1, 2, 3]))
+        #expect(object.layerRanges == [LayerRange(id: 16, from: 0, to: 5.5, filament: nil, changed: ["layer_height"])])
         #expect(object.fileContent == [.settings, .places])
         #expect(FileContent.settings.rawValue == SC_FILE_SETTINGS.rawValue && FileContent.painting.rawValue == SC_FILE_PAINTING.rawValue)
         #expect(FileContent.places.rawValue == SC_FILE_PLACES.rawValue)

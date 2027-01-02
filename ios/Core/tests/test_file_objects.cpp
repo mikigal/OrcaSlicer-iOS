@@ -219,11 +219,18 @@ static json description(Project &project, size_t index = 0)
     json object = project.objects().at(index);
     object.erase("id");
     object.erase("file");
-    for (json &part : object["parts"])
+    for (json &range : object["layerRanges"])
+        range.erase("id");
+    const auto round = [](json &entry) { // files have fewer digits
+        for (const char *key : {"position", "rotation", "scale", "size", "matrix"})
+            for (json &number : entry[key])
+                number = std::round(number.get<double>() * 1e4) / 1e4 + 0.;
+    };
+    round(object);
+    for (json &part : object["parts"]) {
         part.erase("id");
-    for (const char *key : {"position", "rotation", "scale", "size", "matrix"})
-        for (json &number : object[key])
-            number = std::round(number.get<double>() * 1e4) / 1e4 + 0.;
+        round(part);
+    }
     for (int part = -1; part <= MODIFIER && part < int(object["parts"].size()); ++part)
         object["settings"].push_back(Settings(project, index, part).json());
     return object;
@@ -310,7 +317,7 @@ TEST_CASE("Objects of a project", "[file objects]")
         take_over(project, SC_FILE_SETTINGS);
         object = project.objects()[0];
         CHECK(object["changed"] == expected["changed"]);
-        CHECK(object["layerRanges"] == expected["layerRanges"]);
+        CHECK(description(project)["layerRanges"] == expected["layerRanges"]);
         CHECK(object["position"] == before["position"]);
         take_over(project, SC_FILE_PLACES);
         CHECK(description(project) == expected);

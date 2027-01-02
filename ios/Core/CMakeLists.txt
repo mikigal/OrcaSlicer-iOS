@@ -7,9 +7,11 @@ add_library(slicer_core STATIC
     src/file_objects.cpp src/file_objects.hpp
     src/file_settings.cpp
     src/job.cpp
+    src/layer_ranges.cpp src/layer_ranges.hpp
     src/measure.cpp
     src/object_settings.cpp src/object_settings.hpp
     src/painting.cpp src/painting.hpp
+    src/parts.cpp src/parts.hpp
     src/picture.cpp src/picture.hpp
     src/plate_tools.cpp
     src/preset_files.cpp

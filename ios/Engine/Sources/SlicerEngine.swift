@@ -196,10 +196,73 @@ public protocol SlicerEngine: Actor {
     @discardableResult
     func simplify(_ object: ObjectID, in project: ProjectID, to limit: SimplifyLimit) throws(EngineError) -> Int
 
+    // Parts of an object, like "Add part", "Add modifier" and so on in the desktop app. The object keeps its ID, and so do all other
+    // parts with their settings and painting. Read `objects(in:)` again after each change, and the mesh when a printed part was part
+    // of it. Undo needs a snapshot from before.
+    //
+    // What is not printed never moves the object: its `matrix`, `placement` and `size` stay the same. When a printed part is added,
+    // changed or removed, the `matrix` stays too, but `placement` and `size` are about all printed parts and can be others. An object
+    // that would float then goes down on the plate as a whole, with all its parts. What reaches below the plate stays there and is not
+    // printed: place the object at the height 0 to lift it. After adding or removing a part or changing its type, `takeOver` has nothing
+    // more to take from the file of the object. All of these fail with `.invalidArgument` for the type `.seam`.
+
+    /// The size a shape has in the desktop app, which depends on the size of the plate: a number for each of `PartShape.dimensions`.
+    func defaultSize(of shape: PartShape, in project: ProjectID) throws(EngineError) -> [Double]
+    /// Adds a shape to an object and returns its ID. Nil for the size is the one above. As in the desktop app it stands upright beside
+    /// the object, at the right end of its front side and at the height of its bottom, and has the filament of the object. Its name is
+    /// "Generic-Cube" and so on. Fails with `.invalidArgument` for numbers outside 0.001 to 10000.
+    func addShape(_ shape: PartShape, size: [Double]?, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID)
+        throws(EngineError) -> PartID
+    /// Adds what is printed in a file as one part, without its settings and painting. The files and the errors are as in `addFile`, and
+    /// the name is that of the file.
+    ///
+    /// As in the desktop app, files that were drawn together fit together: the part stands to the first part of the object as its
+    /// coordinates stand to those of that part's file. So it can also be far away. When that says nothing, it stands beside the object
+    /// like a shape: for a 3MF project with several parts, and for an object that came out of splitting or cutting.
+    func addPart(_ url: URL, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID) throws(EngineError) -> PartID
+    /// Moves, turns and scales a part on the plate. Change `ModelPart.placement` and keep the rest of it. Its `position` is the middle of
+    /// the part in all three directions, so its height can be anything. Its `scale` has the scale of the object in it.
+    ///
+    /// When the object has different scales and the part is turned in it, the part is skewed. Then the numbers only come close. Fails
+    /// with `.invalidArgument` like `placeObject`, and when the part would be kilometres away.
+    func placePart(_ part: PartID, of object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
+    /// Its settings, filament and painting stay, and count again when it gets a type that has them. Fails with `.invalidArgument` for the
+    /// last printed part, and with `.unsupported` when a text or a drawing from the desktop app should place supports.
+    func changeType(of part: PartID, to type: ModelPart.PartType, of object: ObjectID, in project: ProjectID) throws(EngineError)
+    /// Fails with `.invalidArgument` for the last printed part. Remove the object instead. When only one part is left, its settings and
+    /// filament become those of the object, as in the desktop app.
+    func removePart(_ part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError)
+    /// Renames a part, or the object when `part` is nil. An object and its only part are renamed together. Spaces around the name are left
+    /// out. Fails with `.validationError` when it is empty or has one of these characters: <>:/\|?*"
+    func rename(_ object: ObjectID, part: PartID?, to name: String, in project: ProjectID) throws(EngineError)
+
+    // The layers of an object between two heights, with a layer height, settings and a filament of their own, like "Height range modifier"
+    // in the desktop app. Heights are measured from the plate, also for an object that is sunk into it, and without a raft. They stay when
+    // the object is scaled or turned. The ID of a range goes where the functions for settings and filaments take a `part`, and stays when
+    // the limits change.
+    //
+    // Ranges can overlap, and then the one that begins lower counts. Where they end above the object, the rest does nothing. The first
+    // layer keeps the height from the process. Slicing fails with `.validationError` when other layer heights do not go with the rest: a
+    // prime tower needs the same ones in all objects, and tree supports in the organic style, which is their default, need a single one in
+    // the object.
+    // After choosing another printer or nozzle, ranges can have layers that it cannot print. They stay, and the slice has a warning.
+
+    /// Adds a range that has the layer height its object has now, and follows it in everything else. The desktop app begins with 0 to 2.
+    /// Fails with `.invalidArgument` when a limit is not finite or below 0, when the range is thinner than the printer's
+    /// "min_layer_height", or when there is a range with the same limits.
+    func addLayerRange(from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID
+    /// Adds a range that begins where another one ends, like the button "+" of the desktop app. It fills the gap to the next one, or takes
+    /// the lower half of a next one without a gap, or is 2 mm high after the last one. Returns nil when there is no room, because the gap
+    /// or the next one is too thin, or overlaps. Then nothing has changed.
+    func addLayerRange(after range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID?
+    /// Changes the limits and keeps the settings. Fails like `addLayerRange`.
+    func moveLayerRange(_ range: LayerRange.ID, from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError)
+    func removeLayerRange(_ range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError)
+
     // Painting
     /// Starts painting on an object, with what is painted already. Nothing reaches the project before `applyPainting`. Several can
-    /// be open. Removing the object or changing its shape ends the painting, and for `.filaments` also removing a filament: the
-    /// functions then fail with `.invalidArgument`. Placing the object is fine.
+    /// be open. Removing the object, or changing the shape or the number of its printed parts, ends the painting, and for `.filaments`
+    /// also removing a filament: the functions then fail with `.invalidArgument`. Placing the object or its parts is fine.
     func openPainting(_ kind: PaintKind, of object: ObjectID, in project: ProjectID) throws(EngineError) -> PaintingID
     /// Unknown IDs are ignored.
     func closePainting(_ painting: PaintingID)
@@ -241,22 +304,27 @@ public protocol SlicerEngine: Actor {
     /// `pictures` is asked for the view from the front with 512 x 512 pixels, before this returns.
     func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError)
 
-    // Settings of objects and parts. They replace those of the process, like in the mode "Objects" of the desktop app. `part` is a
-    // part or modifier, or nil for the object itself. The other types of parts have none and fail with `.invalidArgument`.
+    // Settings of objects, parts and ranges of layers. They replace those of the process, like in the mode "Objects" of the desktop app.
+    // `part` is a part, a modifier or a range of layers, or nil for the object itself. The other types of parts have none and fail with
+    // `.invalidArgument`. Where several have the same setting, a range replaces that of the part, and a modifier that of both.
 
+    /// "layer_height" of a range is always one of `changed`.
     func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings
     /// As `changeSetting(_:to:in:slot:)`. The setting then no longer follows the process, even when both have the same value. An item
-    /// of a list with a value for each variant can be "nil", which follows the process.
+    /// of a list with a value for each variant can be "nil", which follows the process. Fails with `.validationError` also for a
+    /// "layer_height" of a range outside the printer's "min_layer_height" and "max_layer_height".
     func changeSetting(_ key: String, to value: SettingValue, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError)
-    /// Goes back to the value of the process, or for a part to that of its object, for all settings when `key` is nil. The
-    /// filament, and for an object the settings of its parts, stay.
+    /// Goes back to the value of the process, or for a part or range to that of its object, for all settings when `key` is nil. The
+    /// filament, and for an object the settings of its parts and ranges, stay. The "layer_height" of a range gets the value of its object
+    /// as it is now, and does not follow it afterwards.
     func resetSetting(_ key: String?, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError)
-    /// As `settingRules(_:slot:)`, for the values of an object or part.
+    /// As `settingRules(_:slot:)`, for the values of an object, part or range.
     func settingRules(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> [SettingRule]
-    /// Chooses the filament an object or part is printed with. `slot` is nil for a part that should have the one of its object.
+    /// Chooses the filament an object, part or range is printed with. `slot` is nil for a part or range that should have the one of its
+    /// object.
     ///
-    /// As in the desktop app, the filament of an object also replaces those of its parts, but not those of its modifiers. The only
-    /// part of an object has none of its own, so its object gets it. Read `objects(in:)` again.
+    /// As in the desktop app, the filament of an object also replaces those of its parts, but not those of its modifiers and ranges. The
+    /// only part of an object has none of its own, so its object gets it. Read `objects(in:)` again.
     func selectFilament(_ slot: Int?, for object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError)
 
     /// Slices the plate with the selected presets. The project and the selection are copied at the start, so both
@@ -319,6 +387,13 @@ extension SlicerEngine {
     @discardableResult
     public func arrange(_ objects: [ObjectID]? = nil, in project: ProjectID) throws(EngineError) -> [ObjectID] {
         try arrange(objects, in: project, options: ArrangeOptions())
+    }
+}
+
+extension SlicerEngine {
+    /// In the size of the desktop app.
+    public func addShape(_ shape: PartShape, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID) throws(EngineError) -> PartID {
+        try addShape(shape, size: nil, as: type, to: object, in: project)
     }
 }
 

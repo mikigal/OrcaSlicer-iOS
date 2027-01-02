@@ -1,6 +1,7 @@
 // Slicing in the background. Follows what the desktop app does in Plater::priv::update_background_process() and
 // BackgroundSlicingProcess::process_fff().
 #include "engine.hpp"
+#include "layer_ranges.hpp"
 #include "picture.hpp"
 #include "prime_tower.hpp"
 #include "project.hpp"
@@ -188,6 +189,9 @@ void sc_job::process_and_export()
     const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
     print->apply(model, config);
     check_layer_heights(*print);
+    for (const PrintObject *object : print->objects())
+        for (const std::string &text : core::describe_unprintable_ranges(config, *object->model_object()))
+            warn(text, "layer_height");
     if (core::fit_prime_tower(*print, config, core::all_instances(model)))
         print->apply(model, config);
     Model::setExtruderParams(config, int(filament_count));

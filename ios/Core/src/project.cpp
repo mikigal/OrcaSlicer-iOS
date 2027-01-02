@@ -2,7 +2,9 @@
 #include "project.hpp"
 #include "engine.hpp"
 #include "file_objects.hpp"
+#include "layer_ranges.hpp"
 #include "object_settings.hpp"
+#include "parts.hpp"
 
 #include <libslic3r/BuildVolume.hpp>
 #include <libslic3r/TriangleMesh.hpp>
@@ -23,16 +25,19 @@ using core::require;
 using nlohmann::json;
 
 // Some damaged files have "nan", "inf" or 1e38 as a coordinate. The engine reads them, and crashes later.
+bool core::is_usable(const Vec3d &point)
+{
+    return (point.array().abs() <= 1e7).all(); // 10 km. False for NaN.
+}
+
 bool core::has_usable_coordinates(const Model &model)
 {
-    static constexpr double LIMIT  = 1e7; // 10 km
-    const auto              usable = [](const auto &point) { return (point.array().abs() <= LIMIT).all(); }; // false for NaN
     for (const ModelObject *object : model.objects)
         for (const ModelVolume *volume : object->volumes)
             for (const ModelInstance *instance : object->instances) {
                 const Transform3d matrix = instance->get_matrix() * volume->get_matrix();
                 for (const stl_vertex &vertex : volume->mesh().its.vertices)
-                    if (!usable(vertex) || !usable(matrix * vertex.cast<double>()))
+                    if (!is_usable(vertex.cast<double>()) || !is_usable(matrix * vertex.cast<double>()))
                         return false;
             }
     return true;
@@ -67,27 +72,32 @@ static Vec3d pivot(const ModelObject &object, const ModelInstance &instance)
     return instance.get_matrix() * object.raw_mesh_bounding_box().center();
 }
 
-static sc_placement placement_of(const ModelObject &object)
+void core::describe_shape(const Transform3d &matrix, sc_placement &placement)
 {
-    const ModelInstance &instance = *object.instances.front();
-    const Vec3d          centre   = pivot(object, instance);
-    Vec3d                rotation = instance.get_rotation();
+    const Geometry::Transformation shape(matrix);
+    Vec3d                          rotation = shape.get_rotation();
     // Of the two ways to write a pose, the one with y between -90 and 90 degrees: 0, 0, -160 and not 180, 180, 20.
     if (std::abs(rotation.y()) > M_PI / 2.)
         rotation = {std::remainder(rotation.x() + M_PI, 2. * M_PI), std::copysign(M_PI, rotation.y()) - rotation.y(),
                     std::remainder(rotation.z() + M_PI, 2. * M_PI)};
-    const Vec3d          scale    = instance.get_scaling_factor();
-    const double         height   = object.get_instance_min_z(0);
-    sc_placement         placement;
+    const Vec3d scale = shape.get_scaling_factor();
     for (int axis = 0; axis < 3; ++axis) {
-        placement.position[axis] = axis < 2 ? centre[axis] : std::abs(height) < 1e-6 ? 0. : height; // without rounding errors
-        placement.rotation[axis] = Geometry::rad2deg(rotation[axis]) + 0.;                          // no "-0"
+        placement.rotation[axis] = Geometry::rad2deg(rotation[axis]) + 0.; // no "-0"
         placement.scale[axis]    = scale[axis];
     }
+}
+
+static sc_placement placement_of(const ModelObject &object)
+{
+    const ModelInstance &instance  = *object.instances.front();
+    const Vec3d          centre    = pivot(object, instance);
+    const double         height    = object.get_instance_min_z(0);
+    sc_placement         placement = {{centre.x(), centre.y(), std::abs(height) < 1e-6 ? 0. : height}, {}, {}}; // without rounding errors
+    core::describe_shape(instance.get_matrix(), placement);
     return placement;
 }
 
-static bool same(const double (&a)[3], const double (&b)[3])
+bool core::same(const double (&a)[3], const double (&b)[3])
 {
     return std::equal(a, a + 3, b, [](double x, double y) { return std::abs(x - y) < 1e-9; });
 }
@@ -124,12 +134,10 @@ static void pose_object(ModelObject &object, const Transform3d &matrix, const do
     object.invalidate_bounding_box();
 }
 
-// Like GLCanvas3D::do_move(), do_rotate() and do_scale() in the desktop app.
-static void place_object(ModelObject &object, const sc_placement &wanted)
+// Like GLCanvas3D::do_rotate() and do_scale() in the desktop app.
+Transform3d core::reshaped(const Transform3d &old_matrix, const sc_placement &current, const sc_placement &wanted)
 {
-    const sc_placement current    = placement_of(object);
-    const Transform3d  old_matrix = object.instances.front()->get_matrix();
-    Transform3d        matrix     = old_matrix;
+    Transform3d matrix = old_matrix;
     if (!same(wanted.rotation, current.rotation)) {
         Geometry::Transformation turned(matrix); // keeps scale and mirror
         turned.set_rotation(Vec3d(Geometry::deg2rad(wanted.rotation[0]), Geometry::deg2rad(wanted.rotation[1]),
@@ -139,7 +147,17 @@ static void place_object(ModelObject &object, const sc_placement &wanted)
     if (!same(wanted.scale, current.scale))
         for (int axis = 0; axis < 3; ++axis)
             matrix.linear().col(axis) *= wanted.scale[axis] / current.scale[axis];
-    pose_object(object, matrix, wanted.position);
+    return matrix;
+}
+
+void core::check_placement(const sc_placement &placement)
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(placement.position[axis]) || !std::isfinite(placement.rotation[axis]) || !std::isfinite(placement.scale[axis]))
+            throw Error(SC_INVALID_ARGUMENT, "Position, rotation and scale must be numbers.");
+        if (placement.scale[axis] <= 0.)
+            throw Error(SC_INVALID_ARGUMENT, "The scale must be more than 0.");
+    }
 }
 
 void core::turn_object(ModelObject &object, const Matrix3d &rotation)
@@ -237,12 +255,13 @@ sc_status sc_project_objects_json(sc_project *project, char **out, sc_error *err
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, out);
+        core::update_layer_range_ids(*project);
         json objects = json::array();
         for (const ModelObject *object : project->model.objects) {
             const Vec3d        size      = object->instance_bounding_box(0).size();
             const sc_placement placement = placement_of(*object);
             const Transform3d  matrix    = object->instances.front()->get_matrix();
-            json               entry     = core::describe_settings(*object);
+            json               entry     = core::describe_settings(*project, *object);
             entry.update({{"id", object->id().id},
                                {"name", object->name},
                                {"instances", object->instances.size()},
@@ -253,6 +272,8 @@ sc_status sc_project_objects_json(sc_project *project, char **out, sc_error *err
                                {"scale", placement.scale},
                                {"matrix", std::vector<double>(matrix.data(), matrix.data() + 16)},
                                {"file", core::describe_file(*project, *object)}});
+            for (size_t i = 0; i < object->volumes.size(); ++i)
+                entry["parts"][i].update(core::describe_place(*object, *object->volumes[i]));
             objects.push_back(std::move(entry));
         }
         *out = core::to_c_json(objects);
@@ -264,14 +285,8 @@ sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, placement);
         ModelObject &object = find_object(*project, object_id);
-        for (int axis = 0; axis < 3; ++axis) {
-            if (!std::isfinite(placement->position[axis]) || !std::isfinite(placement->rotation[axis]) ||
-                !std::isfinite(placement->scale[axis]))
-                throw Error(SC_INVALID_ARGUMENT, "Position, rotation and scale must be numbers.");
-            if (placement->scale[axis] <= 0.)
-                throw Error(SC_INVALID_ARGUMENT, "The scale must be more than 0.");
-        }
-        place_object(object, *placement);
+        core::check_placement(*placement);
+        pose_object(object, core::reshaped(object.instances.front()->get_matrix(), placement_of(object), *placement), placement->position);
     });
 }
 
@@ -313,7 +328,8 @@ sc_status sc_project_snapshot_take(sc_project *project, sc_snapshot **snapshot, 
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, project, snapshot);
-        *snapshot = new sc_snapshot{project->model, project->files, project->engine.removed_filaments.size()};
+        core::update_layer_range_ids(*project); // so that they are the same after restoring
+        *snapshot = new sc_snapshot{project->model, project->files, project->layer_range_ids, project->engine.removed_filaments.size()};
     });
 }
 
@@ -324,13 +340,15 @@ sc_status sc_project_snapshot_restore(sc_project *project, const sc_snapshot *sn
         const sc_engine &engine = project->engine;
         Model            model  = snapshot->model;
         auto             files  = snapshot->files;
+        auto             ids    = snapshot->layer_range_ids;
         for (ModelObject *object : model.objects) {
             for (size_t i = snapshot->removed_filaments; i < engine.removed_filaments.size(); ++i)
                 core::forget_filament(*object, engine.removed_filaments[i]);
             core::fit_filaments(*object, engine.presets.filament_presets.size());
         }
-        project->model = std::move(model); // cannot fail halfway
-        project->files = std::move(files);
+        project->model           = std::move(model); // cannot fail halfway
+        project->files           = std::move(files);
+        project->layer_range_ids = std::move(ids);
     });
 }
 

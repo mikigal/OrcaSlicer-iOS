@@ -168,6 +168,14 @@ struct MockEngineTests {
         try await checkCutRules(MockEngine(behavior: .instant))
     }
 
+    @Test func partsOfObjectsFollowTheContract() async throws {
+        try await checkModifierRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func rangesOfLayersFollowTheContract() async throws {
+        try await checkLayerRangeRules(MockEngine(behavior: .instant))
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(MockEngine(behavior: .instant))
     }
@@ -242,7 +250,9 @@ struct MockEngineTests {
         for object in try await engine.objects(in: opened) { try await engine.takeOver(object.fileContent, for: object.id, in: opened) }
         let object = try await engine.objects(in: opened)[0]
         #expect(object.parts.map(\.filament) == expected.parts.map(\.filament) && object.parts.map(\.changed) == expected.parts.map(\.changed))
-        #expect(object.changed == expected.changed && object.layerRanges == expected.layerRanges && object.painted == expected.painted)
+        #expect(object.changed == expected.changed && object.painted == expected.painted)
+        func values(_ range: LayerRange) -> LayerRange { LayerRange(id: 0, from: range.from, to: range.to, filament: range.filament, changed: range.changed) }
+        #expect(object.layerRanges.map(values) == expected.layerRanges.map(values))
         #expect(object.placement == expected.placement)
     }
 

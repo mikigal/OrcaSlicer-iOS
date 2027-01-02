@@ -231,9 +231,7 @@ public actor LiveEngine: SlicerEngine {
 
     public func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError) {
         let project = try handle(project)
-        func numbers(_ v: SIMD3<Double>) -> (Double, Double, Double) { (v.x, v.y, v.z) }
-        var placement = sc_placement(position: numbers(placement.position), rotation: numbers(placement.rotation),
-                                     scale: numbers(placement.scale))
+        var placement = sc_placement(placement)
         try check { sc_project_object_place(project.pointer, object, &placement, $0) }
     }
 
@@ -321,6 +319,79 @@ public actor LiveEngine: SlicerEngine {
         defer { sc_mesh_clear(&mesh) }
         return ObjectMesh(positions: Array(UnsafeBufferPointer(start: mesh.positions, count: mesh.vertex_count * 3)),
                           indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
+    }
+
+    // MARK: Parts of an object
+
+    public func defaultSize(of shape: PartShape, in project: ProjectID) throws(EngineError) -> [Double] {
+        let project = try handle(project)
+        var size = [Double](repeating: 0, count: 3)
+        try check { sc_project_shape_size(project.pointer, shape.cValue, &size, $0) }
+        return Array(size.prefix(shape.dimensions.count))
+    }
+
+    public func addShape(_ shape: PartShape, size: [Double]?, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID)
+        throws(EngineError) -> PartID {
+        let project = try handle(project), type = try type.known()
+        // The core reads as many numbers as the shape has.
+        if let size { try shape.checkCount(of: size) }
+        var part: PartID = 0
+        try check { sc_project_part_add_shape(project.pointer, object, type, shape.cValue, size, &part, $0) }
+        return part
+    }
+
+    public func addPart(_ url: URL, as type: ModelPart.PartType, to object: ObjectID, in project: ProjectID) throws(EngineError) -> PartID {
+        let project = try handle(project), type = try type.known()
+        var part: PartID = 0
+        try check { sc_project_part_add_file(project.pointer, object, type, url.path(percentEncoded: false), &part, $0) }
+        return part
+    }
+
+    public func placePart(_ part: PartID, of object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        var placement = sc_placement(placement)
+        try check { sc_project_part_place(project.pointer, object, part, &placement, $0) }
+    }
+
+    public func changeType(of part: PartID, to type: ModelPart.PartType, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project), type = try type.known()
+        try check { sc_project_part_set_type(project.pointer, object, part, type, $0) }
+    }
+
+    public func removePart(_ part: PartID, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_part_remove(project.pointer, object, part, $0) }
+    }
+
+    public func rename(_ object: ObjectID, part: PartID?, to name: String, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_rename(project.pointer, object, part ?? 0, name, $0) }
+    }
+
+    // MARK: Ranges of layers
+
+    public func addLayerRange(from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID {
+        let project = try handle(project)
+        var range: LayerRange.ID = 0
+        try check { sc_project_layer_range_add(project.pointer, object, from, to, &range, $0) }
+        return range
+    }
+
+    public func addLayerRange(after range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError) -> LayerRange.ID? {
+        let project = try handle(project)
+        var added: LayerRange.ID = 0
+        try check { sc_project_layer_range_add_after(project.pointer, object, range, &added, $0) }
+        return added == 0 ? nil : added
+    }
+
+    public func moveLayerRange(_ range: LayerRange.ID, from: Double, to: Double, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_layer_range_move(project.pointer, object, range, from, to, $0) }
+    }
+
+    public func removeLayerRange(_ range: LayerRange.ID, of object: ObjectID, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_layer_range_remove(project.pointer, object, range, $0) }
     }
 
     // MARK: Painting
@@ -422,9 +493,9 @@ public actor LiveEngine: SlicerEngine {
         }
     }
 
-    // MARK: Settings of objects and parts
+    // MARK: Settings of objects, parts and ranges of layers
 
-    // The core takes 0 for the object itself. No part has this ID.
+    // The core takes 0 for the object itself. No part or range has this ID.
 
     public func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings {
         let project = try handle(project)

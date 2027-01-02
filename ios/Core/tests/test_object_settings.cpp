@@ -522,8 +522,9 @@ TEST_CASE("Removing a filament slot", "[objects]")
         layers[{5., 9.}] = layers[{0., 5.}];
         layers[{5., 9.}].set_key_value("extruder", new Slic3r::ConfigOptionInt(4));
         REQUIRE(sc_filament_remove(engine.handle, 2, engine.error.out()) == SC_OK);
-        const json ranges = project.objects()[0]["layerRanges"];
+        json ranges = project.objects()[0]["layerRanges"];
         REQUIRE(ranges.size() == 2);
+        ranges[0].erase("id");
         CHECK(ranges[0] == json({{"from", 0.}, {"to", 5.}, {"filament", nullptr}, {"changed", {"layer_height"}}}));
         CHECK(ranges[1]["filament"] == 2);
     }

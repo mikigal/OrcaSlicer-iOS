@@ -1,7 +1,8 @@
-// Settings and filaments of single objects and parts, like the mode "Objects" of the desktop app. See TabPrintModel in Tab.cpp for
+// Settings and filaments of objects, parts and ranges of layers, like the mode "Objects" of the desktop app. See TabPrintModel in Tab.cpp for
 // the settings, and GUI_ObjectList.cpp for the filaments.
 #include "object_settings.hpp"
 #include "engine.hpp"
+#include "layer_ranges.hpp"
 #include "painting.hpp"
 #include "settings.hpp"
 
@@ -20,6 +21,8 @@ using nlohmann::json;
 
 // --- Settings --------------------------------------------------------------------------------------------------------
 
+static constexpr const char *LAYER_HEIGHT = "layer_height";
+
 const std::set<std::string> &core::own_settings(Scope scope)
 {
     static const auto find = [](const t_config_option_keys &keys) {
@@ -35,7 +38,7 @@ const std::set<std::string> &core::own_settings(Scope scope)
     };
     static const std::set<std::string> PART   = find(PrintRegionConfig().keys());
     static const std::set<std::string> OBJECT = join(find(PrintObjectConfig().keys()), PART);
-    static const std::set<std::string> LAYERS = join({"layer_height"}, PART);
+    static const std::set<std::string> LAYERS = join({LAYER_HEIGHT}, PART);
     return scope == Scope::Object ? OBJECT : scope == Scope::Part ? PART : LAYERS;
 }
 
@@ -67,26 +70,39 @@ static bool has_settings(const ModelVolume &part)
 
 namespace {
 
-// An object or one of its parts.
+// An object, one of its parts or a range of its layers.
 struct Target
 {
     ModelObject &object;
     ModelVolume *part;
+    ModelConfig *layers;
 
-    ModelConfig &own() const { return part == nullptr ? static_cast<ModelConfig &>(object.config) : part->config; }
-    Scope        scope() const { return part == nullptr ? Scope::Object : Scope::Part; }
-    void         check(const std::string &key) const
+    Scope        scope() const { return part != nullptr ? Scope::Part : layers != nullptr ? Scope::Layers : Scope::Object; }
+    ModelConfig &own() const
     {
+        return part != nullptr ? static_cast<ModelConfig &>(part->config) : layers != nullptr ? *layers : static_cast<ModelConfig &>(object.config);
+    }
+    void check(const std::string &key) const
+    {
+        static constexpr const char *NAMES[] = {"An object", "A part", "A range of layers"};
         if (core::own_settings(scope()).count(key) == 0)
-            throw Error(SC_INVALID_ARGUMENT, (part == nullptr ? "An object" : "A part") + std::string(" has no setting \"") + key + "\".", key);
+            throw Error(SC_INVALID_ARGUMENT, NAMES[int(scope())] + std::string(" has no setting \"") + key + "\".", key);
     }
     // The values where the target has none of its own.
     DynamicPrintConfig inherited(sc_engine &engine) const
     {
         DynamicPrintConfig config = core::current_config(engine, SC_PRESET_PROCESS, 0);
-        if (part != nullptr)
+        if (scope() != Scope::Object)
             override_settings(config, object.config, Scope::Object);
         return config;
+    }
+    // Goes back to the inherited value. The engine needs the layer height of each range.
+    void reset(sc_engine &engine, const std::string &key) const
+    {
+        if (layers != nullptr && key == LAYER_HEIGHT)
+            layers->set_key_value(key, new ConfigOptionFloat(core::inherited_layer_height(engine, object)));
+        else
+            own().erase(key);
     }
 };
 
@@ -96,11 +112,13 @@ static Target find_target(sc_project &project, uint64_t object_id, uint64_t part
 {
     ModelObject &object = core::find_object(project, object_id);
     if (part_id == 0)
-        return {object, nullptr};
+        return {object, nullptr, nullptr};
+    if (auto *range = core::find_layer_range(project, object, part_id))
+        return {object, nullptr, &range->second};
     ModelVolume &part = core::find_part(object, part_id);
     if (!has_settings(part))
         throw Error(SC_INVALID_ARGUMENT, "Only the types \"part\" and \"modifier\" have settings and a filament.");
-    return {object, &part};
+    return {object, &part, nullptr};
 }
 
 // --- Filaments -------------------------------------------------------------------------------------------------------
@@ -221,6 +239,15 @@ void core::forget_filament(sc_engine &engine, const RemovedFilament &filament)
             change_process(engine, key, ConfigOptionInt(renumber(number->value, removed)));
 }
 
+void core::give_settings_to_object(ModelObject &object, ModelVolume &part)
+{
+    DynamicPrintConfig config = part.config.get();
+    if (filament_number(part.config) == 0) // it has that of the object
+        config.erase(EXTRUDER);
+    object.config.apply(config);
+    part.config.reset();
+}
+
 // --- Description -----------------------------------------------------------------------------------------------------
 
 static const char *type_name(const ModelVolume &part)
@@ -235,7 +262,7 @@ static const char *type_name(const ModelVolume &part)
     }
 }
 
-json core::describe_settings(const ModelObject &object)
+json core::describe_settings(const sc_project &project, const ModelObject &object)
 {
     json parts = json::array(), ranges = json::array();
     for (const ModelVolume *part : object.volumes)
@@ -246,7 +273,8 @@ json core::describe_settings(const ModelObject &object)
                          {"filament", to_slot(has_settings(*part) ? filament_number(part->config) : 0)},
                          {"changed", has_settings(*part) ? changed_keys(part->config, Scope::Part) : t_config_option_keys()}});
     for (const auto &[layers, config] : object.layer_config_ranges)
-        ranges.push_back({{"from", layers.first},
+        ranges.push_back({{"id", project.layer_range_ids.at(object.id().id).at(layers)},
+                          {"from", layers.first},
                           {"to", layers.second},
                           {"filament", to_slot(filament_number(config))},
                           {"changed", changed_keys(config, Scope::Layers)}});
@@ -311,6 +339,8 @@ sc_status sc_project_setting_set(sc_project *project, uint64_t object_id, uint64
                 return;
             }
         }
+        if (target.scope() == Scope::Layers && std::string(key) == LAYER_HEIGHT)
+            core::check_layer_height(project->engine, option->getFloat());
         target.own().set_key_value(key, option.release());
     });
 }
@@ -324,7 +354,7 @@ sc_status sc_project_setting_reset(sc_project *project, uint64_t object_id, uint
             target.check(key);
         for (const std::string &changed : changed_keys(target.own(), target.scope()))
             if (key == nullptr || changed == key)
-                target.own().erase(changed);
+                target.reset(project->engine, changed);
     });
 }
 
@@ -336,9 +366,14 @@ sc_status sc_project_filament_set(sc_project *project, uint64_t object_id, uint6
         if (slot < -1 || (slot >= 0 && size_t(slot) >= project->engine.presets.filament_presets.size()))
             throw Error(SC_INVALID_ARGUMENT, "There is no filament slot " + std::to_string(slot) + ".");
         if (slot == -1) {
-            if (target.part == nullptr)
+            if (target.scope() == Scope::Object)
                 throw Error(SC_INVALID_ARGUMENT, "An object always has a filament.");
-            target.part->config.erase(EXTRUDER);
+            if (target.layers != nullptr) // the desktop app does not show a range without a number
+                set_filament_number(*target.layers, 0);
+            else
+                target.part->config.erase(EXTRUDER);
+        } else if (target.layers != nullptr) {
+            set_filament_number(*target.layers, slot + 1);
         } else if (target.part != nullptr && target.object.volumes.size() > 1) {
             set_filament_number(target.part->config, slot + 1);
         } else { // files keep no filament for the only part

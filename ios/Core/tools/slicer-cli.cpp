@@ -107,19 +107,44 @@ static double number(const std::string &json, const std::string &key, int index 
     return std::strtod(json.c_str() + at, nullptr);
 }
 
-// The IDs of the objects. Parts have IDs too, but only objects have a matrix.
+// The objects without their parts and ranges of layers, whose keys have the same names.
+static std::string without_parts(const std::string &json)
+{
+    std::string kept;
+    int         depth   = 0;
+    bool        in_text = false;
+    for (size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        if (in_text && c == '\\') {
+            kept += depth < 2 ? json.substr(i, 2) : "";
+            ++i;
+            continue;
+        }
+        if (c == '"')
+            in_text = !in_text;
+        if (!in_text && c == '{')
+            ++depth;
+        if (depth < 2)
+            kept += c;
+        if (!in_text && c == '}')
+            --depth;
+    }
+    return kept;
+}
+
 static std::vector<uint64_t> ids(const std::string &json)
 {
+    const std::string     objects = without_parts(json);
     std::vector<uint64_t> found;
-    for (size_t at = json.find("\"matrix\":"); at != std::string::npos; at = json.find("\"matrix\":", at + 1))
-        found.push_back(std::strtoull(json.c_str() + json.rfind("\"id\":", at) + 5, nullptr, 10));
+    for (size_t at = objects.find("\"id\":"); at != std::string::npos; at = objects.find("\"id\":", at + 1))
+        found.push_back(std::strtoull(objects.c_str() + at + 5, nullptr, 10));
     return found;
 }
 
 // Changes what the options say and keeps the rest.
 static void place(sc_project *project, const std::string &position, const std::string &rotation, const std::string &scale, sc_error &error)
 {
-    const std::string           json  = objects(project, error);
+    const std::string           json  = without_parts(objects(project, error));
     const std::vector<uint64_t> found = ids(json);
     if (found.size() != 1) {
         std::fputs("--position, --rotation and --scale need a file with one object.\n", stderr);
