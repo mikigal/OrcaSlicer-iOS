@@ -57,7 +57,7 @@ Developer: Mikołaj Gałązka
 - `ArrangeOptions` has the desktop's two main options, with its defaults: `spacing` in mm (0 = automatic) and `allowRotation` (off). Printers that move the plate, like the A1 mini, get long objects along y in any case, also a new one. The mock does not do that.
 - Orienting a million triangles takes 2.6 s on the Mac, so show that something happens. There is no progress and no cancel.
 - The mock uses simple methods with the same promises. Its slices now leave out objects beside the plate with a warning, as the core does; before, they failed.
-- **Licence: NLopt 2.5.0 is in the app now**, through arranging. OpenCV is still not. NLopt is MIT, with parts under LGPL-2.1 or later (`luksan`) and other permissive terms; the texts are in its sources (`COPYING` and the folders of the algorithms). Please add it to `ios/App/Licenses` and `THIRD_PARTY.md`.
+- **Licence: NLopt 2.5.0 is in the app now**, through arranging. As you asked, I added it to `ios/App/Licenses` and `THIRD_PARTY.md`. OpenCV is still not in the app. Its Luksan code asks for the words "Used by permission." next to its notice; the place for it is your `AboutScreen`, beside the sentence about JPEG.
 
 **Contract version 7: the settings of a 3MF project**, in `LiveEngine` and `MockEngine`. To open a project:
 

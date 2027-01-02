@@ -245,6 +245,13 @@
   "text": "nanosvg.txt"
  },
  {
+  "name": "NLopt",
+  "version": "2.5.0",
+  "license": "LGPL-2.1-or-later AND MIT AND BSD-3-Clause",
+  "copyright": "Copyright (c) 2007-2014 Massachusetts Institute of Technology; Copyright Ladislav Luksan, 2007; Copyright Jan Vlcek, 2007, and others named in the files",
+  "text": "nlopt.txt"
+ },
+ {
   "name": "Nyffenegger base64",
   "version": null,
   "license": "Zlib",

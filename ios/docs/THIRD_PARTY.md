@@ -1,13 +1,13 @@
 # Third-party code in the app
 
-The app shows these licences under Settings, About, Third-Party Licenses. They are in `ios/App/Licenses`: 53 entries, of which 30 are libraries, 15 are pieces of code embedded in them with their own terms, and 8 are adapted inside `src/libslic3r`. OrcaSlicer and its parents (Slic3r, PrusaSlicer, Bambu Studio, SuperSlicer) are in the credits instead.
+The app shows these licences under Settings, About, Third-Party Licenses. They are in `ios/App/Licenses`: 54 entries, of which 31 are libraries, 15 are pieces of code embedded in them with their own terms, and 8 are adapted inside `src/libslic3r`. OrcaSlicer and its parents (Slic3r, PrusaSlicer, Bambu Studio, SuperSlicer) are in the credits instead.
 
 Check this file whenever a dependency is added or upstream is upgraded, and again with the first Release build. It is an engineering summary from 2027-01-01, not legal advice.
 
 Basis: symbols of `SlicerCore.xcframework/ios-arm64` compared with every archive on the link line, and the headers recorded by the builds. No Release app with the real core exists yet; dead stripping may remove more there.
 
 ## In the tree, not in the app
-- **OpenCV 4.14.0, NLopt 2.5.0**: on the link line, but 0 of 172 and 0 of 37 object files are pulled in, because nothing calls `TextureToColor`, `Arrange` and similar. They come in as soon as the app uses those.
+- **OpenCV 4.14.0**: on the link line, but nothing is pulled in, because nothing calls `TextureToColor` and similar. It comes in as soon as the app uses those. Checked again with contract version 8, which arranges.
 - libgmpxx, OCCT's TKDE, most Boost libraries: linked, nothing pulled in.
 - Shiny: only its empty macros. Dear ImGui: only `imstb_truetype.h`.
 - earcut, hidapi, hints, imguizmo, md4c, mdns, minilzo, pybind11, stb_dxt, `deps_src/qhull` (7.2): not compiled.
@@ -16,7 +16,7 @@ Basis: symbols of `SlicerCore.xcframework/ios-arm64` compared with every archive
 - zlib, iconv, libc++: Apple's system libraries, not shipped.
 
 ## Compatibility with AGPLv3
-No licence found that forbids the combination. Compatible: GPLv3 parts (CGAL, MCUT, MaxFlow) through section 13; ADMesh as "version 2 or later"; GMP, MPFR, libnest2d (LGPLv3); MPL-2.0 (no "Incompatible With Secondary Licenses" notice in Eigen, libigl, CDT); Apache-2.0.
+No licence found that forbids the combination. Compatible: GPLv3 parts (CGAL, MCUT, MaxFlow) through section 13; ADMesh as "version 2 or later"; GMP, MPFR, libnest2d (LGPLv3); NLopt (its Luksan code is LGPL 2.1 or later); MPL-2.0 (no "Incompatible With Secondary Licenses" notice in Eigen, libigl, CDT); Apache-2.0.
 - **OCCT, SuperFastHash (LGPL-2.1)**: compatible through section 3, which allows GPLv3. OCCT's exception adds permission for header code and asks for a prominent notice.
 - **Not in the app**: SIFT/SURF (OpenCV is built with core, imgproc and imgcodecs only, non-free off), Triangle, TetGen, the "research only" MaxFlow.
 
@@ -27,7 +27,7 @@ Needs a decision or care:
 4. **Qhull**: own terms, not on the FSF's list. They ask for the licence text and a pointer to www.qhull.org; I see no conflict, but found no authority for it.
 5. **visvalingam_simplify** (BSD-2-Clause): upstream dropped the notice the licence asks for.
 
-Required sentences: IJG ("based in part on the work of the Independent JPEG Group"), OCCT notice, Qhull source pointer.
+Required sentences: "Used by permission." for NLopt's Luksan code, IJG ("based in part on the work of the Independent JPEG Group"), OCCT notice, Qhull source pointer.
 
 ## Not verified
 - No licence text in the tree: ADMesh, Clipper2, libigl, libnoise (standard text copied from another library), semver.c, shared_ptr, visvalingam_simplify, irrXML, Math-PlanePath (fetched from upstream on 2027-01-01). See `notes`.
@@ -73,6 +73,7 @@ Required sentences: IJG ("based in part on the work of the Independent JPEG Grou
 - **miniz**: Changed by Prusa Research, see README-Prusa.txt. Text: deps_src/miniz/LICENSE.
 - **MPFR**: LGPLv3 refers to the GPLv3 text, so both are included. Text: ios/build/iphoneos/deps/dep_MPFR-prefix/src/dep_MPFR/COPYING.LESSER; ios/build/iphoneos/deps/dep_MPFR-prefix/src/dep_MPFR/COPYING. Parts are unmodified, joined with "=====" lines.
 - **NanoSVG**: nanosvgrast.h is not compiled. Text: deps_src/nanosvg/nanosvg.h lines 1-27.
+- **NLopt**: In the app since contract version 8, through arranging (`libnest2d`); 35 of 37 object files. The Luksan code asks to keep its copyright, licence and availability note and to say "Used by permission." Its COPYRIGHT file also names the routines PBUN, PNEW, PVAR and PSEN, which may not be redistributed; they are not in NLopt's sources. AGS, StoGO and Subplex are not compiled. Text: COPYING in dep_NLopt, the notices of its parts that are in the app, src/util/mt19937ar.c lines 1-48; ios/build/iphoneos/deps/dep_OCCT-prefix/src/dep_OCCT/LICENSE_LGPL_21.txt. Parts are unmodified, joined with "=====" lines.
 - **Nyffenegger base64**: Zlib-style wording ("source code" instead of "software"). Text: ios/build/iphoneos/prefix/include/boost/beast/core/detail/base64.ipp lines 10-36.
 - **oneTBB**: No NOTICE file. third-party-programs.txt in its source (ITT, hwloc, a Python pool, gperftools, Tachyon, doctest) does not concern the app: all 104 source files behind the linked objects carry only Intel's notice, and there are no ITT or hwloc symbols. Text: ios/build/iphoneos/deps/dep_TBB-prefix/src/dep_TBB/LICENSE.txt.
 - **Open CASCADE Technology**: Built with two patches from deps/OCCT. The exception asks for a prominent notice that the software uses Open CASCADE Technology. Compatible with AGPLv3 through section 3 of LGPL-2.1, see report.md. Embedded code with its own terms is listed separately: Delabella, flex, Bison parser skeleton, David M. Gay strtod, Unicode ConvertUTF. Text: ios/build/iphoneos/deps/dep_OCCT-prefix/src/dep_OCCT/OCCT_LGPL_EXCEPTION.txt; ios/build/iphoneos/deps/dep_OCCT-prefix/src/dep_OCCT/LICENSE_LGPL_21.txt. Parts are unmodified, joined with "=====" lines.
