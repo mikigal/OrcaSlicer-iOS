@@ -19,8 +19,9 @@ final class Graphics {
     }
 }
 
-/// A 3D view. One finger turns it, two move it, pinching zooms and a double tap shows everything again. Draws only when
-/// something changes, which saves the battery.
+/// A 3D view. One finger turns it, two move it, pinching zooms and a double tap shows everything again. With a trackpad,
+/// scrolling turns it; with a mouse, the wheel zooms, and dragging with the second button or Shift moves it. Draws only
+/// when something changes, which saves the battery.
 struct SceneCanvas: UIViewRepresentable {
     let graphics: Graphics
     let content: SceneContent
@@ -29,6 +30,8 @@ struct SceneCanvas: UIViewRepresentable {
     let label: String
     let value: String
     var touches: Touches?
+    /// A new number shows everything again.
+    var framing = 0
 
     /// What a view does with touches on its models. Without it one finger always turns the view.
     struct Touches {
@@ -67,7 +70,7 @@ struct SceneCanvas: UIViewRepresentable {
         view.accessibilityLabel = label
         view.accessibilityValue = value
         context.coordinator.touches = touches
-        context.coordinator.show(content, focus: focus)
+        context.coordinator.show(content, focus: focus, framing: framing)
     }
 
     final class Coordinator: NSObject, MTKViewDelegate, UIGestureRecognizerDelegate {
@@ -75,11 +78,15 @@ struct SceneCanvas: UIViewRepresentable {
         private weak var view: MTKView?
         private var content = SceneContent()
         private var focus: Focus?
-        private var camera: Camera?
+        private var framing = 0
+        private(set) var camera: Camera?
         private var settle: Task<Void, Never>?
         private var isMoving = false
-        private var isDragging = false
+        private var drag = Drag.turn
         var touches: Touches?
+
+        /// What dragging does. Decided where it starts.
+        private enum Drag { case turn, move, model }
 
         init(_ graphics: Graphics) { self.graphics = graphics }
 
@@ -95,7 +102,13 @@ struct SceneCanvas: UIViewRepresentable {
             reset.numberOfTapsRequired = 2
             let tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
             tap.require(toFail: reset)
-            for gesture in [orbit, pan, pinch, reset, tap] {
+            let scroll = UIPanGestureRecognizer(target: self, action: #selector(scroll(_:)))
+            scroll.allowedScrollTypesMask = .continuous
+            let wheel = UIPanGestureRecognizer(target: self, action: #selector(wheel(_:)))
+            wheel.allowedScrollTypesMask = .discrete
+            // No fingers, only scrolling.
+            for gesture in [scroll, wheel] { gesture.allowedTouchTypes = [] }
+            for gesture in [orbit, pan, pinch, reset, tap, scroll, wheel] {
                 gesture.delegate = self
                 view.addGestureRecognizer(gesture)
             }
@@ -105,10 +118,11 @@ struct SceneCanvas: UIViewRepresentable {
             }]
         }
 
-        func show(_ content: SceneContent, focus: Focus) {
+        func show(_ content: SceneContent, focus: Focus, framing: Int = 0) {
             self.content = content
-            if focus != self.focus {
+            if focus != self.focus || framing != self.framing {
                 self.focus = focus
+                self.framing = framing
                 camera = nil
             }
             view?.setNeedsDisplay()
@@ -166,15 +180,34 @@ struct SceneCanvas: UIViewRepresentable {
             if gesture.state == .began, let view, let camera {
                 // The gesture starts a few points after the finger. Look where the finger came down.
                 let p = gesture.location(in: view), t = gesture.translation(in: view)
-                isDragging = touches?.began(camera.ray(at: SIMD2(Float(p.x - t.x), Float(p.y - t.y)), width: Float(view.bounds.width), height: Float(view.bounds.height))) ?? false
+                if gesture.buttonMask.contains(.secondary) || gesture.modifierFlags.contains(.shift) {
+                    drag = .move
+                } else {
+                    let isModel = touches?.began(camera.ray(at: SIMD2(Float(p.x - t.x), Float(p.y - t.y)), width: Float(view.bounds.width), height: Float(view.bounds.height))) ?? false
+                    drag = isModel ? .model : .turn
+                }
             }
-            if isDragging {
-                if let ray = ray(gesture) { touches?.moved(ray) }
-                return
+            switch drag {
+            case .model: if let ray = ray(gesture) { touches?.moved(ray) }
+            case .move: pan(gesture)
+            case .turn: turn(gesture)
             }
+        }
+
+        @objc private func scroll(_ gesture: UIPanGestureRecognizer) { turn(gesture) }
+
+        private func turn(_ gesture: UIPanGestureRecognizer) {
             let t = gesture.translation(in: view)
             gesture.setTranslation(.zero, in: view)
             camera?.orbit(by: SIMD2(Float(t.x), Float(t.y)))
+            moved()
+        }
+
+        /// Away from you zooms in, as in the desktop app.
+        @objc private func wheel(_ gesture: UIPanGestureRecognizer) {
+            let t = gesture.translation(in: view)
+            gesture.setTranslation(.zero, in: view)
+            camera?.zoom(by: exp(Float(t.y) * 0.005))
             moved()
         }
 
