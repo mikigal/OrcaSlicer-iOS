@@ -690,7 +690,8 @@ json describe_reading(const Dialog &dialog, const CalibrationChoice &choice, con
     case CalibrationKind::InputShapingFrequency:
     case CalibrationKind::InputShapingDamping: {
         const bool        frequency = choice.kind == CalibrationKind::InputShapingFrequency;
-        const std::string text = std::string("The ") + (frequency ? "frequency" : "damping") + " grows with the height. Find the height with the fewest rings on the walls, and measure it from the plate.";
+        const std::string text = std::string("The ") + (frequency ? "frequency" : "damping") +
+                                 " grows with the height. Find the height with the fewest rings on the walls, and measure it from the plate.";
         if (dialog.has_one_shaper())
             return {{"text", text}, {"fields", {height("heightX", "Height")}}};
         return {{"text", text + " Do so for both axes."}, {"fields", {height("heightX", "Height for X"), height("heightY", "Height for Y")}}};
@@ -698,7 +699,8 @@ json describe_reading(const Dialog &dialog, const CalibrationChoice &choice, con
     case CalibrationKind::Vfa:
         return {{"text", "The speed grows by " + number_text(wanted.step) + " mm/s with each block, from " + number_text(wanted.start) +
                              " mm/s at the plate. Find the blocks with fine vertical lines. Outer walls can avoid these speeds."},
-                {"fields", {value("from", "First speed with lines", "mm/s", wanted.start, wanted.end, wanted.step), value("to", "Last speed with lines", "mm/s", wanted.start, wanted.end, wanted.step)}}};
+                {"fields", {value("from", "First speed with lines", "mm/s", wanted.start, wanted.end, wanted.step),
+                            value("to", "Last speed with lines", "mm/s", wanted.start, wanted.end, wanted.step)}}};
     }
     throw Error(SC_INTERNAL_ERROR, "Unknown calibration.");
 }
@@ -777,7 +779,9 @@ json find_result(sc_engine &engine, const json &description, const json &given)
     }
 
     const auto   number = [&data](const char *key) { return data.at(key).get<double>(); };
-    const auto   at     = [&](const char *height, const char *start, const char *end, double step) { return at_height(number(start), number(end), step, reading.number(height), number("height")); };
+    const auto   at     = [&](const char *height, const char *start, const char *end, double step) {
+        return at_height(number(start), number(end), step, reading.number(height), number("height"));
+    };
     const auto   round  = [](double value, double digits) { return number_text(std::round(value * digits) / digits); };
     Result       result{engine, description};
     switch (kind) {

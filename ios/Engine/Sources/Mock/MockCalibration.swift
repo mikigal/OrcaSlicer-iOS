@@ -172,7 +172,8 @@ extension MockCalibration {
             refuse(!isReadable || values["end"] > values["start"] - 5, "Please input valid values:\nStart temp: <= 500\nEnd temp: >= 155\nStart temp >= End temp + 5")
             let low = presets.number("nozzle_temperature_range_low", in: \.filament), high = presets.number("nozzle_temperature_range_high", in: \.filament)
             if low < high, values["start"] > high || values["end"] < low {
-                notes.append("The preset of this filament recommends \(Int(low)) to \(Int(high)) °C. Make sure that the filament and the printer can take the other temperatures of this test.")
+                notes.append("The preset of this filament recommends \(Int(low)) to \(Int(high)) °C. "
+                             + "Make sure that the filament and the printer can take the other temperatures of this test.")
             }
         case .maxFlowrate, .retraction:
             refuse(!isReadable || (calibration.kind == .maxFlowrate ? start <= 0 : start < 0) || step <= 0 || end < start + step, Self.wrongRange)

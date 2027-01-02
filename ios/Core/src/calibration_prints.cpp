@@ -233,7 +233,6 @@ void Maker::load(const char *path)
     }
     core::place(loaded, plate_center());
     for (ModelObject *object : loaded.objects) {
-        object->input_file.clear(); // a path that is different after an update of the app
         if (object->name.empty())
             object->name = boost::filesystem::path(path).stem().string();
         model.add_object(*object);

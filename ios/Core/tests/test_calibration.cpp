@@ -509,6 +509,12 @@ TEST_CASE("The flow test gets faster with the height", "[calibration]")
         }
     CHECK(used_setting(slice.gcode(), "spiral_mode") == "1");
 
+    // Layers of 0.32 mm are above the limit of this printer.
+    CHECK(engine.settings(SC_PRESET_PRINTER)["values"]["max_layer_height"] == json{"0.28"});
+    CHECK(info["settings"]["printer"]["max_layer_height"] == json{"0.32"});
+    REQUIRE(engine.set(SC_PRESET_PRINTER, "max_layer_height", json{"0.35"}) == SC_OK);
+    CHECK(Test(engine, "maxFlowrate").info()["settings"]["printer"]["max_layer_height"] == json{"0.35"});
+
     // The preset has 21 mm³/s.
     const json found = result(engine, info, {{"height", "10.5"}});
     CHECK(new_value(found, "filament_max_volumetric_speed")[0] == "9.25");
@@ -546,12 +552,12 @@ TEST_CASE("Pressure advance grows with the height, or from line to line", "[cali
     }
     SECTION("Patterns")
     {
-        Test       one(engine, "pressureAdvancePattern"), four(engine, "pressureAdvancePattern", {{"speeds", {"100", "200"}}, {"accelerations", {"2000", "6000"}}, {"end", "0.06"}});
+        Test       one(engine, "pressureAdvancePattern"), four(engine, "pressureAdvancePattern", {{"speeds", {"90", "210"}}, {"accelerations", {"2000", "6000"}}, {"end", "0.06"}});
         const json objects = four.objects();
         REQUIRE(one.objects().size() == 1);
         REQUIRE(objects.size() == 4);
-        CHECK(objects[1]["name"] == "pa_pattern_200_2000");
-        CHECK(objects[2]["name"] == "pa_pattern_100_6000");
+        CHECK(objects[1]["name"] == "pa_pattern_210_2000");
+        CHECK(objects[2]["name"] == "pa_pattern_90_6000");
         const std::string gcode = four.gcode();
         std::map<std::string, int> values;
         for (const Command &command : commands(gcode, "M900 "))
@@ -561,8 +567,18 @@ TEST_CASE("Pressure advance grows with the height, or from line to line", "[cali
             CHECK(values[value] >= 8);
         CHECK(values["K0.06"] % 4 == 0);
         CHECK(values.count("K0.065") == 0);
-        for (const char *acceleration : {"M204 S2000", "M204 S6000"})
-            CHECK(!commands(gcode, acceleration).empty());
+        // Each is set once for a pattern in a layer, after one that is smaller by 1.
+        const size_t patterns = commands(gcode, "M204 S1999").size();
+        CHECK(patterns >= 4);
+        CHECK(patterns == commands(gcode, "M204 S5999").size());
+        const auto lines_at = [&gcode](const std::string &feedrate) { // mm/min
+            size_t count = 0;
+            for (size_t at = gcode.find(feedrate); at != std::string::npos; at = gcode.find(feedrate, at + 1))
+                ++count;
+            return count;
+        };
+        CHECK(lines_at(" F5400\n") > 100);
+        CHECK(lines_at(" F5400\n") == lines_at(" F12600\n"));
 
         // Every pattern is drawn where its cube stands: a cube that moves takes its pattern along.
         const auto right_edge = [](Project &project) {
@@ -647,6 +663,7 @@ TEST_CASE("Retraction gets longer with the height", "[calibration]")
 {
     Engine engine;
     REQUIRE(engine.set(SC_PRESET_PRINTER, "wipe", {"0", "0"}) == SC_OK); // otherwise a part of it happens on the way
+    REQUIRE(engine.set(SC_PRESET_PRINTER, "use_firmware_retraction", "1") == SC_OK); // would leave the length to the printer
     Test   tower(engine, "retraction", {{"start", "0.2"}, {"end", "1.2"}, {"step", "0.2"}});
     CHECK(tower.box().max[2] == Approx(6.4).margin(1e-3));
     const std::string gcode = tower.gcode();
@@ -695,6 +712,26 @@ TEST_CASE("Jerk grows with the height", "[calibration]")
         REQUIRE(engine.set(SC_PRESET_PROCESS, "default_jerk", {"9", "9", "9"}) == SC_OK);
         CHECK(new_value(result(engine, tower.info(), {{"height", "1"}}), "default_jerk").is_null());
     }
+}
+
+TEST_CASE("Corners are tested without a pressure advance that the filament does not have", "[calibration]")
+{
+    // Otherwise the printer would use the one it remembers.
+    Engine     engine;
+    const auto settings = [&] { return Test(engine, "cornering").info()["settings"]["filament"]; };
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "enable_pressure_advance", {"0", "0"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "pressure_advance", {"0.04", "0.03"}) == SC_OK);
+    json filament = settings();
+    CHECK(filament["enable_pressure_advance"] == json{"1", "1"});
+    CHECK(filament["pressure_advance"] == json{"0", "0"});
+    CHECK(commands(Test(engine, "cornering").gcode(), "M900 K0.0", 0).empty());
+
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "enable_pressure_advance", {"1", "0"}) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_FILAMENT, "adaptive_pressure_advance", {"1", "1"}) == SC_OK);
+    filament = settings();
+    CHECK(filament["enable_pressure_advance"] == json{"1", "1"});
+    CHECK(filament["pressure_advance"] == json{"0.04", "0"});
+    CHECK(filament["adaptive_pressure_advance"] == json{"1", "0"});
 }
 
 TEST_CASE("Input shaping changes with the height", "[calibration]")
@@ -1043,7 +1080,10 @@ TEST_CASE("A saved calibration has its settings but not its steps", "[calibratio
     const fs::path file = engine.folder.path / "test.3mf";
     REQUIRE(engine.set(SC_PRESET_PROCESS, "skirt_loops", "2") == SC_OK);
     const json selected = engine.settings(SC_PRESET_PROCESS);
-    const auto save     = [&](Test &test) { REQUIRE(sc_project_export_3mf(test.handle, file.c_str(), nullptr, engine.error.out()) == SC_OK); };
+    const auto save     = [&](Test &test) {
+        REQUIRE(sc_project_export_3mf(test.handle, file.c_str(), nullptr, engine.error.out()) == SC_OK);
+        CHECK(read_zip_entry(file, "Metadata/model_settings.config").find("calib/") == std::string::npos); // no path of the app
+    };
     const auto open     = [&](Project &project) {
         REQUIRE(project.add(file.string()) == SC_OK);
         for (const json &object : project.objects())
