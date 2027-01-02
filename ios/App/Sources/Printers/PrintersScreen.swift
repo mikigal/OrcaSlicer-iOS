@@ -21,6 +21,7 @@ struct PrintersScreen: View {
                     NavigationStack { if let shown { PrinterScreen(store: store, id: shown).readableRows(isWide) } }.id(shown)
                 }
                 .navigationSplitViewStyle(.balanced)
+                .ignoresSafeArea(.container, edges: isWide ? .top : [])
                 .background(Color(.systemGroupedBackground))
             }
         }
@@ -84,6 +85,7 @@ struct PrintersScreen: View {
             }
         }
         .tint(isWide ? .action : nil)
+        .inSidebar(isWide)
     }
 }
 

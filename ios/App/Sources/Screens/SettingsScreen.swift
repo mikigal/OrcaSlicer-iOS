@@ -82,6 +82,8 @@ struct SettingsScreen: View {
             .id(detail)
         }
         .navigationSplitViewStyle(.balanced)
+        // It keeps clear of the tabs itself. Without this an empty strip stays above the columns.
+        .ignoresSafeArea(.container, edges: isWide ? .top : [])
         .background(Color(.systemGroupedBackground))
         .onChange(of: isWide, initial: true) {
             // Two columns with an empty one look broken.
@@ -149,6 +151,7 @@ struct SettingsScreen: View {
             }
         }
         .tint(isWide ? .action : nil)
+        .inSidebar(isWide)
         .accessibilityIdentifier(AccessibilityID.Settings.list)
         .confirmationDialog("Go back to the values of the preset?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
                             titleVisibility: .visible, presenting: resetting) { section in

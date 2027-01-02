@@ -8,12 +8,13 @@ struct CanvasAndControls<Canvas: View, Controls: View>: View {
     @ViewBuilder let controls: Controls
     /// Larger text needs a wider column.
     @ScaledMetric private var columnWidth = 360.0
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let layout = isWide ? AnyLayout(ColumnLayout(columnWidth: columnWidth)) : AnyLayout(VStackLayout(spacing: 0))
+        let layout = isWide ? AnyLayout(ColumnLayout(columnWidth: columnWidth, share: textSize.isAccessibilitySize ? 0.5 : 0.45)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
-            // Below the bars too: only the controls have to stay clear of them.
-            canvas.ignoresSafeArea(edges: isWide ? .all : [])
+            // Below the bars too: only the controls have to stay clear of them. Not below the keyboard.
+            canvas.ignoresSafeArea(.container, edges: isWide ? .all : [])
             controls
         }
     }
@@ -22,19 +23,25 @@ struct CanvasAndControls<Canvas: View, Controls: View>: View {
 /// Gives the second view a column on the right, and the first one the rest.
 private struct ColumnLayout: Layout {
     let columnWidth: Double
+    /// The most of the window it may take. Very large text needs half of it, or words break in the middle.
+    let share: Double
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
-        // The 3D view keeps more than half of the window.
-        let column = min(columnWidth, bounds.width * 0.45).rounded()
+        let column = min(columnWidth, bounds.width * share).rounded()
         subviews.first?.place(at: bounds.origin, proposal: .init(width: bounds.width - column, height: bounds.height))
         subviews.last?.place(at: CGPoint(x: bounds.maxX - column, y: bounds.minY), proposal: .init(width: column, height: bounds.height))
     }
 }
 
 extension View {
+    /// For the list of a split view. The system's see-through background makes its text hard to read.
+    func inSidebar(_ isWide: Bool) -> some View {
+        scrollContentBackground(isWide ? .hidden : .automatic).background(isWide ? Color(.systemGray5) : .clear)
+    }
+
     /// For the list in the column of `CanvasAndControls`. The system's margins are made for a list that fills the window.
     func inColumn() -> some View {
         contentMargins(.horizontal, 16, for: .scrollContent).listSectionSpacing(.compact)
