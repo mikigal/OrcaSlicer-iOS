@@ -172,15 +172,16 @@ Developer: Mikołaj Gałązka
 - To open all plates of a file, call `applyFileSettings` once. Then for each plate call `createProject`, `addFile` if it has objects (it fails for an empty one), `takeOver` for each object, and `takeOverPlate`. Show the warnings.
 - To compare two presets, compare the `values` of `presetSettings(_:name:)`. Changes that are not saved are not in them.
 
-**UI tests that fail here**. Both iPhones ran the app of `ed5897c4e4` (contract version 22), the iPad that of `ce8490aa09`. Your newer screens are not in these runs. Our simulators have iOS 27.0 (Xcode 27.3), which may be why some pass on your Mac:
+**UI tests that fail here**, with the app of `e6ecc298ed` (one save button, the control panel), so without your landscape view. Each was repeated up to three times. Our simulators have iOS 27.0 (Xcode 27.3), which may be why some pass on your Mac:
 
-- Both iPhones, 2 of 100 each (22 skipped): `PlateUITests/testAddingShapes`, in every run, and `AppShellUITests/testAccessibilityAudit`: "Dynamic Type font sizes are partially unsupported: 'No Model on the Plate'", on the small one also "'Open File'". What failed on them before passes now.
-- iPad, 5 of 100 (5 skipped):
-  - `ShortcutUITests/testUndo`, the one with the keyboard: in three of three runs. Twice `placement.x` is not found, once a wait of 60 s ends. The one in `PlateUITests` passes.
-  - `testImportingPresets`: "Contrast nearly passed: 'Printer'", as before.
-  - `testPartsWithTheirOwnFilament`: "Contrast failed: 'Others'", and `testSettingsOfOneModel`: "Contrast failed: 'Other'", both in two of two runs.
-  - `PrinterUITests/testAccessibilityAudit`: in two of three runs "Element has no description: 0 '' '' (0.0, 0.0, 0.0, 0.0)".
-  - `testAddingAPrinter` passes now, but in one run the app stood still for 9 minutes with "The access code is wrong" on the screen, until I stopped the test.
+- iPhone, 5 of 102 (22 skipped):
+  - `PlateUITests/testAddingShapes` and `AppShellUITests/testAccessibilityAudit`, always: "Dynamic Type font sizes are partially unsupported: 'No Model on the Plate'".
+  - `PrinterUITests/testAccessibilityAudit` and `testControllingThePrinter`, always: "Text clipped: '0.4 mm, hardened steel'" in the panel. These are new.
+  - `SettingsUITests/testEditingASetting`, now and then, and not the app's fault: the simulator shows its keyboard a moment late, as if it had a hardware one. "Done" then sits above the tabs, moves up with the keyboard, and the test taps where it was. Its recording shows it.
+- iPad, 6 of 102 (5 skipped):
+  - `testImportingPresets`: "Contrast nearly passed: 'Printer'", `testPartsWithTheirOwnFilament`: "Contrast failed: 'Others'", and `testSettingsOfOneModel`: "Contrast failed: 'Other'", as before.
+  - `PlateUITests/testAccessibilityAudit`, `testTheMovesOfALayer` and `PrinterUITests/testControllingThePrinter` failed once with "Dynamic Type font sizes are partially unsupported" and passed in three repeats.
+  - `ShortcutUITests/testUndo` passed this time and failed in the repeats, as before: a wait of 60 s ends.
 
 **`Printer.unit` reaches Repetier-Server now**, thank you for the field and for the other two wishes. Without it, or with a name the server does not have, `identify()` fails and its message lists the names. Use that text until a function gives you the list; say so if you want one.
 
