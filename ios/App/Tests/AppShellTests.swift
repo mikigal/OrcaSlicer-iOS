@@ -25,6 +25,15 @@ struct AppShellTests {
         }
     }
 
+    /// App Store Connect refuses an app without the reasons, and looks for the file at the top of the bundle.
+    @Test func thePrivacyManifestIsInTheApp() throws {
+        let data = try Data(contentsOf: try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy")))
+        let manifest = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        #expect(manifest["NSPrivacyTracking"] as? Bool == false)
+        let types = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        #expect(types.count == 4 && types.allSatisfy { ($0["NSPrivacyAccessedAPITypeReasons"] as? [String])?.isEmpty == false })
+    }
+
     @Test func accessibilityIdentifiersAreUnique() {
         let ids = [
             AccessibilityID.Tab.plate, AccessibilityID.Tab.preview, AccessibilityID.Tab.settings,

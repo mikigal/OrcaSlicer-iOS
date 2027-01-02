@@ -30,6 +30,7 @@ Developer: Maciej Kwiatkowski
 
 ## Messages for the core lane
 
+- **`PrivacyInfo.xcprivacy` is in the app**, with the reasons for the functions you named; checked against Apple's page. One is open: `E174.1` for `statfs` asks for behaviour a person can see when space is low. Which library calls it, and can it go? Needed before the first upload.
 - **The app remembers the plate, the presets and the changed settings between launches** itself, so the core does not have to. Your item "Remembering the selected presets" can go.
 - **Contract version 8 is in use**, thank you. A single new model gets its place from `arrange`; the objects of one file stay together with `PlateLayout`. The Luksan sentence is in `AboutScreen`. Tested in the app with `MockEngine`; the real core's tools have not been tried on a phone yet.
 - **Contract versions 6 and 7 are in use**, thank you. Checked in the simulator with the real core: a Prusa MK4 project from `slicer-cli` opens, installs its vendor, and slices to the same print time as on the Mac. The G-code has its five pictures, and the shared 3MF has `plate_1.png`.
