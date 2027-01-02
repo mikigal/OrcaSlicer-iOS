@@ -33,6 +33,7 @@ import zipfile
 # Nothing is left behind in the folder of the sources.
 sys.dont_write_bytecode = True
 import bambu_camera
+import bambu_machine
 
 FAULTS = {
     "silent": "keeps connections open and says nothing more, as after a loss of power",
@@ -54,19 +55,24 @@ FAULTS = {
     "no-storage": "no SD card",
     "no-session-reuse": "its FTP server does not know TLS sessions",
     **bambu_camera.FAULTS,
+    **bambu_machine.FAULTS,
 }
 
 MODELS = {
     # name: product name, modules for get_version, how it reports, has an AMS
     "X1C": ("", [{"name": "ota", "project_name": "", "hw_ver": "OTA"}, {"name": "ap", "project_name": "", "hw_ver": "AP05"}], "full"),
+    "X1E": ("", [{"name": "ota", "project_name": "", "hw_ver": "OTA"}, {"name": "ap", "project_name": "", "hw_ver": "AP02"}], "full"),
     "P1S": ("Bambu Lab P1S", [{"name": "ota", "project_name": "C12", "product_name": "Bambu Lab P1S", "hw_ver": "OTA"},
                               {"name": "esp32", "project_name": "C12", "product_name": "", "hw_ver": "AP04"}], "changes"),
+    "A1": ("Bambu Lab A1", [{"name": "ota", "project_name": "N2S", "product_name": "Bambu Lab A1", "hw_ver": "OTA"},
+                            {"name": "esp32", "project_name": "N2S", "product_name": "", "hw_ver": "AP05"}], "changes"),
+    "P2S": ("Bambu Lab P2S", [{"name": "ota", "product_name": "Bambu Lab P2S", "hw_ver": "N/A"}], "full"),
     "H2D": ("Bambu Lab H2D", [{"name": "ota", "product_name": "Bambu Lab H2D", "hw_ver": "N/A"}], "no-msg"),
 }
 
 
 # What the printers call their models when they announce themselves, as in resources/printers.
-CODES = {"X1C": "BL-P001", "P1S": "C12", "H2D": "O1D"}
+CODES = {"X1C": "BL-P001", "X1E": "C13", "P1S": "C12", "A1": "N2S", "P2S": "N7", "H2D": "O1D"}
 
 
 class Printer:
@@ -80,7 +86,7 @@ class Printer:
         self.storage = os.path.join(self.directory, "storage")
         os.mkdir(self.storage)
         self.problems, self.orders, self.uploads = [], [], []
-        self.counts = {"logins": 0, "refused_logins": 0, "pushall": 0, "handshakes_failed": 0, "resumed": 0, "disconnects": 0, "pings": 0, "ftp_logins": 0,
+        self.counts = {"logins": 0, "refused_logins": 0, "pushall": 0, "handshakes_failed": 0, "resumed": 0, "disconnects": 0, "aborted": 0, "pings": 0, "ftp_logins": 0,
                        "camera_logins": 0, "camera_refused": 0, "camera_pings": 0, "camera_goodbyes": 0}
         self.clients, self.viewers = [], []
         self.job = None
@@ -89,6 +95,10 @@ class Printer:
         # What a print that ends early gives as the reason: that somebody stopped it.
         self.reason = 0x0300400C
         self.style = MODELS[options.model][2]
+        self.machine = bambu_machine.Machine(self, options.model, locked=self.has("developer-mode-off"))
+        # Of each nozzle, by the printer's number, what it has and what it shall get. The lower half of `extruders` says which one is in use.
+        self.nozzles = [[25.5, 0.0], [31.0, 0.0]][:self.machine.model.nozzles]
+        self.extruders = self.machine.model.nozzles
         self.state = self.first_state()
         self.sent = copy.deepcopy(self.state)
         self.new_certificate()
@@ -148,7 +158,7 @@ class Printer:
                     data = file.read()
                 files[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             return {"problems": list(self.problems), "orders": list(self.orders), "uploads": list(self.uploads), "files": files,
-                    "counts": dict(self.counts), "state": self.state["gcode_state"], "clients": len(self.clients), "viewers": len(self.viewers)}
+                    "counts": dict(self.counts), "state": self.state["gcode_state"], "machine": self.machine.record(), "clients": len(self.clients), "viewers": len(self.viewers)}
 
     # --- State
 
@@ -166,22 +176,25 @@ class Printer:
             "task_id": "", "subtask_id": "", "print_type": "", "nozzle_temper": 25.5, "nozzle_target_temper": 0.0, "bed_temper": 24.0, "bed_target_temper": 0.0,
             "chamber_temper": 5.0 if self.options.model == "P1S" else 27.0, "wifi_signal": "-45dBm", "sdcard": not self.has("no-storage"), "hms": [],
             "ipcam": bambu_camera.state(self.options.model, self.faults),
-            "online": {"ahb": False, "rfid": False, "version": 7}, "upgrade_state": {"status": "IDLE", "progress": "0", "err_code": 0},
+            "online": {"ahb": False, "rfid": False, "version": 7}, "upgrade_state": {"status": "IDLE", "progress": "0", "err_code": 0, "dis_state": 0},
             "ams": {
-                "ams": [{"id": "0", "humidity": "4", "temp": "22.7", "tray": [
-                    tray(0, **filament("PLA", "1E90FFFF", "GFL99")),
+                "ams": [{"id": "0", "humidity": "4", "humidity_raw": "31", "temp": "22.7", "tray": [
+                    # A spool of Bambu Lab, with a chip.
+                    tray(0, **{**filament("PLA", "1E90FFFF", "GFA00"), "tray_sub_brands": "PLA Basic", "remain": 62, "tag_uid": "A1B2C3D400000100"}),
                     tray(1, **filament("PETG", "000000FF", "GFG99")),
                     # A spool the printer knows nothing about, and an empty place.
                     tray(2, tray_type="", tray_color="00000000", tray_info_idx=""),
                     tray(3),
                 ]}],
-                "ams_exist_bits": "1", "tray_exist_bits": "7", "tray_is_bbl_bits": "7", "tray_now": "255", "tray_tar": "255", "version": 4,
+                "calibrate_remain_flag": True, "ams_exist_bits": "1", "tray_exist_bits": "7", "tray_is_bbl_bits": "7", "tray_now": "255", "tray_tar": "255", "version": 4,
             },
             "vt_tray": tray(254, **filament("TPU", "FF0000FF", "GFU99")),
         }
-        # Bit 29: orders have to be signed by Bambu Lab's own programs.
-        locked = self.has("developer-mode-off")
-        state["fun"] = "3EC1AFFF9CFF" if locked else "3EC18FFF9CFF"
+        if self.machine.model.info:
+            state["ams"]["ams"][0]["info"] = self.machine.model.info
+        state.update(self.machine.state())
+        if self.machine.is_new:
+            state["device"] = {"bed_temp": 24, "ctc": {"state": 0, "info": {"temp": 27}}, **self.machine.device()}
         if self.options.model == "H2D":
             state["ams"]["ams"].append({"id": "128", "info": "1104", "humidity": "4", "temp": "0.0", "tray": [tray(0, **filament("PA", "FFFFFFFF", "GFN99"))]})
             state["ams"]["ams"][0]["info"] = "1003"
@@ -189,28 +202,43 @@ class Printer:
             state["ams"]["tray_exist_bits"] = "10007"
             state["vir_slot"] = [tray(254, **filament("PLA", "00FF00FF", "GFL99")), tray(255, tray_type="", tray_color="00000000", tray_info_idx="")]
             del state["vt_tray"]
-            # Two nozzles. The one in use is the right one, number 0.
-            state["device"] = {"type": 1, "bed_temp": 24, "ctc": {"state": 0, "info": {"temp": 27}},
-                               "extruder": {"state": 2, "info": [{"id": 0, "temp": 25, "hnow": 0}, {"id": 1, "temp": 31, "hnow": 1}]}}
-            state.update(cfg="1857DA91", stat="1638218070", aux="2000004")
             del state["chamber_temper"]
+        self.put_temperatures(state)
         return state
+
+    def put_temperatures(self, state):
+        """The one of the nozzle in use, and on newer models all of them, packed in numbers."""
+        used = self.extruders >> 4 & 15
+        state["nozzle_temper"], state["nozzle_target_temper"] = self.nozzles[used if used < len(self.nozzles) else 0]
+        if "device" in state:
+            pack = lambda now, target: int(target) << 16 | int(now)
+            device = copy.deepcopy(state["device"])
+            device["bed_temp"] = pack(state["bed_temper"], state["bed_target_temper"])
+            device["ctc"]["info"]["temp"] = pack(state.get("chamber_temper", 27), state.get("ctt", 0))
+            device["extruder"] = {"state": self.extruders, "info": [{"id": n, "temp": pack(*values), "hnow": n} for n, values in enumerate(self.nozzles)]}
+            state["device"] = device
+
+    def heat(self, nozzle, **values):
+        with self.lock:
+            self.nozzles[nozzle] = [values.get("now", self.nozzles[nozzle][0]), float(values.get("target", self.nozzles[nozzle][1]))]
+            self.change()
 
     def change(self, **values):
         """Changes the state and tells everybody, each model in its own way."""
         with self.lock:
-            if self.options.model == "H2D":
-                device = copy.deepcopy(self.state["device"])
-                if "nozzle_temper" in values:
-                    device["extruder"]["info"][0]["temp"] = int(values["nozzle_target_temper"]) << 16 | int(values["nozzle_temper"])
-                if "bed_temper" in values:
-                    device["bed_temp"] = int(values["bed_target_temper"]) << 16 | int(values["bed_temper"])
-                values["device"] = device
+            # A print uses the first one.
+            for name, place in (("nozzle_temper", 0), ("nozzle_target_temper", 1)):
+                if name in values:
+                    self.nozzles[0][place] = values.pop(name)
             self.state.update(copy.deepcopy(values))
+            self.put_temperatures(self.state)
             if self.style == "changes":
                 changes = difference(self.state, self.sent)
                 self.sent = copy.deepcopy(self.state)
-                if changes:
+                if self.has("pieces"):
+                    for name, value in changes.items():
+                        self.publish({"print": {name: value, "command": "push_status", "msg": 1, "sequence_id": "2021"}})
+                elif changes:
                     self.publish({"print": {**changes, "command": "push_status", "msg": 1, "sequence_id": "2021"}})
             else:
                 self.publish(self.full())
@@ -308,7 +336,8 @@ class Printer:
         if (section, command) == ("info", "get_version"):
             modules = [{"sn": self.options.serial if module["name"] == "ota" else "", "sw_ver": "01.08.02.00", **module} for module in MODELS[self.options.model][1]]
             return answer({"info": {"command": "get_version", "sequence_id": order["sequence_id"], "module": modules}})
-        if section != "print" or command not in ("pause", "resume", "stop", "project_file"):
+        by_hand = ("gcode_line", "print_speed", "set_nozzle_temp", "set_bed_temp", "set_ctt", "set_fan", "back_to_center", "xyz_ctrl", "set_extrusion_length")
+        if (section, command) != ("system", "ledctrl") and (section != "print" or command not in ("pause", "resume", "stop", "project_file", *by_hand)):
             return self.problem(f"unknown order {section}.{command}")
 
         with self.lock:
@@ -316,12 +345,14 @@ class Printer:
         if self.has("hang-up"):
             return self.drop()
         if self.has("others"):
-            answer({"print": {**order, "sequence_id": "20017", "result": "fail", "reason": "meant for somebody else"}})
-        reply = lambda result, reason, **more: answer({"print": {**order, "result": result, "reason": reason, **more}})
+            answer({section: {**order, "sequence_id": "20017", "result": "fail", "reason": "meant for somebody else"}})
+        reply = lambda result, reason, **more: answer({section: {**order, "result": result, "reason": reason, **more}})
         if self.has("developer-mode-off"):
             return reply("failed", "mqtt message verify failed", err_code=0x0502400B)
         if self.has("refuse"):
             return reply("fail", "", err_code=0x05004005)
+        if self.machine.take(section, order, reply):
+            return None
         if command == "project_file":
             if not self.check(order):
                 return reply("fail", "wrong parameters")
@@ -405,6 +436,8 @@ class Broker:
         # Python 3.9 breaks a TLS connection that one thread reads while another one writes.
         self.connection_lock = threading.Lock()
         self.is_subscribed = False
+        # The client has cut the connection without closing it. Whoever reads or writes first gets to know.
+        self.was_cut = False
         self.report = f"device/{printer.options.serial}/report"
         self.request = f"device/{printer.options.serial}/request"
 
@@ -443,6 +476,8 @@ class Broker:
         try:
             with self.connection_lock:
                 self.connection.sendall(head + payload)
+        except ConnectionResetError:
+            self.was_cut = True
         except OSError:
             pass
 
@@ -468,11 +503,15 @@ class Broker:
             while self.printer.has("silent") or self.handle(*self.packet()):
                 if self.printer.has("silent"):
                     time.sleep(0.05)
+        except ConnectionResetError:
+            self.was_cut = True
         except (EOFError, OSError):
             pass
         except (ValueError, IndexError, struct.error, UnicodeDecodeError) as error:
             self.printer.problem(f"MQTT: broken packet: {error}")
         finally:
+            if self.was_cut:
+                self.printer.count("aborted")
             self.close()
 
     def close(self):
@@ -541,6 +580,13 @@ class Broker:
             return True
         if kind == 12 and not data:
             self.printer.count("pings")
+            if self.printer.has("silent-at-ping"):
+                self.printer.faults.add("silent")
+                return True
+            if self.printer.has("gone-at-ping"):
+                return False
+            if self.printer.has("starts-at-ping"):
+                self.printer.change(gcode_state="RUNNING", stg_cur=2)
             self.send(13, b"")
             return True
         if kind == 14 and not data:
@@ -789,6 +835,9 @@ def control(printer):
     {"do": "fail", "error": 50348044}                  the print fails
     {"do": "publish", "text": "..."}              any message on the topic for reports
     {"do": "camera"}                              tells again what the faults say about the camera
+    {"do": "change", "values": {"stg_cur": 13}}   the state changes, and the printer tells it
+    {"do": "air", "mode": 1}                      the air of the chamber goes into another mode
+    {"do": "nozzles", "state": 274}               another nozzle is in use, or is being changed
     """
     for line in sys.stdin:
         order = json.loads(line)
@@ -810,6 +859,14 @@ def control(printer):
             printer.stop.set()
         elif kind == "camera":
             printer.change(ipcam=bambu_camera.state(printer.options.model, printer.faults))
+        elif kind == "change":
+            printer.change(**order["values"])
+        elif kind == "air":
+            printer.machine.mode = order["mode"]
+            printer.machine.tell()
+        elif kind == "nozzles":
+            printer.extruders = order["state"]
+            printer.change()
         elif kind == "publish":
             for client in list(printer.clients):
                 topic = client.report.encode()

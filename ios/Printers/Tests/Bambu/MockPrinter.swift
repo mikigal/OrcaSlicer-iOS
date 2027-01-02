@@ -18,6 +18,25 @@ final class MockPrinter: Sendable {
             let size: Int
         }
 
+        /// What people move by hand, as it really is and not as the printer tells it.
+        struct Machine: Decodable {
+            let x: Double
+            let y: Double
+            let z: Double
+            /// Between nozzle and plate.
+            let distance: Double
+            /// Heights in the room.
+            let plate: Double
+            let head: Double
+            let home: Bool
+            /// By the printer's number of the nozzle.
+            let filament: [Double]
+            /// In percent, by number.
+            let fans: [String: Int]
+            let lights: [String: Bool]
+            let speed: Int
+        }
+
         let problems: [String]
         let orders: [JSON]
         let uploads: [Upload]
@@ -27,6 +46,7 @@ final class MockPrinter: Sendable {
         let clients: Int
         /// Who watches the camera.
         let viewers: Int
+        let machine: Machine
     }
 
     private struct Start: Decodable {
@@ -82,6 +102,15 @@ final class MockPrinter: Sendable {
     }
 
     func record() throws -> Record { try JSONDecoder().decode(Record.self, from: ask(["do": "record"])) }
+    /// Waits for a moment until it is as wanted, and returns the last one in any case.
+    func record(until isWanted: (Record) -> Bool) async throws -> Record {
+        for _ in 0..<100 {
+            let record = try record()
+            if isWanted(record) { return record }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try record()
+    }
     /// The printer answers an order before it has carried it out.
     func wait(for state: String) async throws {
         for _ in 0..<100 where try record().state != state { try await Task.sleep(for: .milliseconds(20)) }
@@ -96,6 +125,11 @@ final class MockPrinter: Sendable {
     func fail(error: Int) throws { try ask(["do": "fail", "error": .number(Double(error))]) }
     /// The printer tells what the faults say about its camera.
     func tellCamera() throws { try ask(["do": "camera"]) }
+    func change(_ values: JSON) throws { try ask(["do": "change", "values": values]) }
+    /// 1 is the one for heating the chamber.
+    func setAir(mode: Int) throws { try ask(["do": "air", "mode": .number(Double(mode))]) }
+    /// The state of both nozzles, as in `device.extruder`.
+    func setNozzles(state: Int) throws { try ask(["do": "nozzles", "state": .number(Double(state))]) }
     func publish(_ text: String) throws { try ask(["do": "publish", "text": .text(text)]) }
 
     // MARK: The other side
