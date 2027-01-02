@@ -330,6 +330,27 @@ TEST_CASE("The file for a printer with two extruders", "[sliced 3mf]")
     }
 }
 
+TEST_CASE("The file for a printer knows where the slice put the prime tower", "[sliced 3mf][tower]")
+{
+    Engine            engine("Bambu Lab A1 mini 0.2 nozzle");
+    const std::string filament = engine.selection()["filaments"][0];
+    for (int32_t slot = 1; slot < 4; ++slot)
+        REQUIRE(engine.select(SC_PRESET_FILAMENT, filament.c_str(), slot) == SC_OK);
+    for (const auto &[key, slot] : {std::pair("sparse_infill_filament_id", "2"), std::pair("internal_solid_filament_id", "3"), std::pair("top_surface_filament_id", "4")})
+        REQUIRE(engine.set(SC_PRESET_PROCESS, key, slot) == SC_OK);
+    Project        project(engine, {model("20mm_cube.obj")});
+    Slice          slice(project);
+    const fs::path path = engine.folder.path / "tower.gcode.3mf";
+    finish(slice, path);
+
+    const json        settings = saved_settings(path);
+    const std::string gcode    = slice.gcode();
+    for (const char *key : {"wipe_tower_x", "wipe_tower_y"}) {
+        CAPTURE(key);
+        CHECK(std::stod(settings[key][0].get<std::string>()) == Approx(std::stod(used_setting(gcode, key))).margin(0.001));
+    }
+}
+
 TEST_CASE("The file for a printer of another vendor", "[sliced 3mf]")
 {
     Engine engine;
