@@ -56,11 +56,13 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --arrange         spread the models over the plate, after --orient; with --spacing MM and --allow-rotate
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
                     selected presets, the definitions of all settings, the calibrations, the plate, the objects
-                    as they are placed, object-settings: those the first object and its first part can have, or
-                    emboss: what the texts and drawings in the objects were made of
+                    as they are placed, object-settings: those the first object and its first part can have,
+                    emboss: what the texts and drawings in the objects were made of, or layer-actions: the
+                    pauses, G-code and changes of the filament at layers
   --file-plate N    only the models of this plate of the 3MF projects; --list file-plates shows them
   --take-over       use what the 3MF projects say about their objects: settings, painting and places.
-                    With --file-plate also the name and the settings of the plate.
+                    With --file-plate also the name and the settings of the plate, and its pauses, G-code and
+                    changes of the filament at layers.
   --plate-name NAME the name of the plate
   --plate-set KEY=VALUE
                     change a setting of the plate alone, for example spiral_mode=1, or
@@ -521,7 +523,8 @@ int main(int argc, char **argv)
         }
     }
     const std::vector<std::string> &models = plates.front().models;
-    const bool of_models = list == "objects" || list == "object-settings" || list == "emboss" || list == "file-plates";
+    const bool of_models = list == "objects" || list == "object-settings" || list == "emboss" || list == "layer-actions" ||
+                           list == "file-plates";
     if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && calibration.empty() && (list.empty() || of_models))) {
         std::fputs(USAGE, stderr);
         return 2;
@@ -630,6 +633,9 @@ int main(int argc, char **argv)
             std::puts(placed.c_str());
         } else if (list == "emboss") {
             print_embossed(project, placed, error);
+        } else if (list == "layer-actions") {
+            check(sc_project_layer_actions_json(project, &json, &error), error, "Reading what happens at the layers");
+            std::puts(take(json).c_str());
         } else {
             const uint64_t object = ids(placed).front(), part = uint64_t(number(placed.substr(placed.find("\"parts\":")), "id"));
             check(sc_project_settings_json(project, object, 0, &json, &error), error, "Reading the settings of the object");

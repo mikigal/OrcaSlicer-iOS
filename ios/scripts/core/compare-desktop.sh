@@ -24,6 +24,8 @@
 # G-code differs, and this case avoids them: the point where pictures of a timelapse are taken (that setting is off), and the
 # start of the first wall of a spiral vase (there is a skirt, and the wall starts near its end).
 #
+# "layers" slices a file with pauses, G-code and a change of the filament at layers, and then the desktop app slices what the core saved
+# of it.
 # "texts" saves texts and drawings: raised, cut in, as a modifier and as an object, flat, following a cylinder and one letter at a
 # time. Both programs slice that file. Then the core reads what the texts and drawings were made of, in its own file and in the one
 # that the desktop app writes, which must be the same. The shapes themselves are compared in test_emboss_desktop.cpp.
@@ -33,7 +35,8 @@
 # The "calibration" cases save a test print as a project, and both programs slice that file: what stays of a calibration in a file
 # has to mean the same in both. The command line cannot make calibrations. So the G-code of the calibration itself is compared
 # with the same file, without the lines that only a calibration has; see compare_calibration.py. Two things cannot be compared:
-# our core does not read the lines of a PA pattern from a file, and the lines of a PA line test are in no file.
+# the lines of a PA pattern, which the core reads from the file only with its plate (test_calibration.cpp does that), and the lines
+# of a PA line test, which are in no file.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
 # The cases without changed settings, "objects" and "plates" also compare the sliced 3MF, which printers of Bambu Lab take; see
 # compare_sliced.py.
@@ -175,6 +178,40 @@ compare_plates() {
     done
 }
 
+compare_layers() {
+    local work="$out/layers"
+    rm -rf "$work"
+    mkdir -p "$work/saved"
+    {
+        "${core[@]}" --data "$work/core-data" "${presets[@]}" --filament "$filament" --export-3mf "$work/layers.3mf" "$repo_dir/tests/data/20mm_cube.obj" &&
+        python3 - "$work/layers.3mf" <<'PYTHON' &&
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "a", zipfile.ZIP_DEFLATED) as file:
+    file.writestr("Metadata/custom_gcode_per_layer.xml", """<?xml version="1.0" encoding="utf-8"?>
+<custom_gcodes_per_layer>
+<plate>
+<plate_info id="1"/>
+<layer top_z="3" type="1" extruder="1" color="" extra="Put in the magnet" gcode="M400 U1"/>
+<layer top_z="6.2" type="2" extruder="2" color="#FF0000" extra="" gcode="tool_change"/>
+<layer top_z="6.2" type="1" extruder="2" color="" extra="" gcode="M400 U1"/>
+<layer top_z="9" type="4" extruder="2" color="" extra="M117 &quot;half&quot; &lt;way&gt;&#10;M400" gcode="M117 &quot;half&quot; &lt;way&gt;&#10;M400"/>
+<layer top_z="15" type="2" extruder="1" color="#FFFFFF" extra="" gcode="tool_change"/>
+<mode value="MultiAsSingle"/>
+</plate>
+</custom_gcodes_per_layer>""")
+PYTHON
+        "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" --export-3mf desktop.gcode.3mf "$work/layers.3mf" < /dev/null &&
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/layers.3mf" --file-plate 1 --take-over --export-3mf "$work/saved.3mf" \
+            --output "$work/core.gcode" --export-sliced-3mf "$work/core.gcode.3mf" "$work/layers.3mf" &&
+        grep -q '^M117 "half" <way>$' "$work/core.gcode" &&
+        "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work/saved" "$work/saved.3mf" < /dev/null
+    } > "$work/log.txt" 2>&1 || { echo "layers: FAILED, see $work/log.txt" >&2; return 1; }
+    compare_toolpaths layers || return 1
+    python3 "$scripts/compare_sliced.py" layers "$work/desktop.gcode.3mf" "$work/core.gcode.3mf" || return 1
+    cp "$work/core.gcode" "$work/saved/"
+    compare_toolpaths layers/saved
+}
+
 compare_calibration() { # kind, options
     local kind="$1" work="$out/calibration-$1"
     shift
@@ -293,6 +330,8 @@ pids+=($!)
 compare_objects objects-layers --set process.enable_prime_tower=0 &
 pids+=($!)
 compare_plates &
+pids+=($!)
+compare_layers &
 pids+=($!)
 compare_texts &
 pids+=($!)
