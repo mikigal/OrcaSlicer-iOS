@@ -73,6 +73,16 @@ struct HostConnectionTests {
         #expect(await sending(mock, secret) == .unreachable)
     }
 
+    @Test func aServerWithSeveralPrinters() async throws {
+        let mock = try MockHost("repetier", ["key": "s3cr3t", "printers": ["Delta", "Prusa"]]), file = try file()
+        for unit in [nil, "", "Ender"] {
+            #expect(await kind { () throws(PrinterError) in _ = try await mock.connection(secret, unit: unit).identify() } == .rejected)
+        }
+        try await mock.connection(secret, unit: "Prusa").send(file, as: "cube", options: PrintOptions()) { _ in }
+        #expect(try mock.record().requests.last?.path == "/printer/model/Prusa")
+        #expect(try mock.record().files["cube.gcode"]?.size == 200_000)
+    }
+
     @Test func aCertificateIsConfirmedOnce() async throws {
         let mock = try MockHost("octoprint", ["key": "s3cr3t", "tls": true])
         let fingerprint = try #require(mock.fingerprint)
@@ -205,8 +215,8 @@ private final class MockHost {
         process.waitUntilExit()
     }
 
-    func connection(_ secret: PrinterSecret, certificate: String? = nil) -> any PrinterConnection {
-        let printer = Printer(name: "Test", link: link, address: fingerprint == nil ? address : "https://" + address, certificate: certificate)
+    func connection(_ secret: PrinterSecret, certificate: String? = nil, unit: String? = nil) -> any PrinterConnection {
+        let printer = Printer(name: "Test", link: link, address: fingerprint == nil ? address : "https://" + address, certificate: certificate, unit: unit)
         return HostPrinterService(interval: .milliseconds(20), test: nil).connection(to: printer, secret: secret)
     }
 

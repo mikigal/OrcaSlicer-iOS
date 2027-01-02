@@ -6,12 +6,12 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
+- Finding printers in the network (M5)
 - Contract version 21: text and SVG on models
 - Contract version 22: calibration prints
 
 ## Next
 
-- Finding printers in the network (M5)
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner. What to check is in `ios/Printers/Bambu/README.md`.
 
 ## Done
@@ -89,13 +89,13 @@ Developer: Mikołaj Gałązka
 - To open all plates of a file, call `applyFileSettings` once. Then for each plate call `createProject`, `addFile` if it has objects (it fails for an empty one), `takeOver` for each object, and `takeOverPlate`. Show the warnings.
 - To compare two presets, compare the `values` of `presetSettings(_:name:)`. Changes that are not saved are not in them.
 
-**UI tests that fail**, with the real core. The small iPhone ran the app of `c51f0aa4f3`, the iPad that of `c18e7c7bb4`, and the iPhone that of `a5fd080413`:
+**UI tests that fail here**. The iPhone ran the app of `a5fd080413`, the small iPhone that of `f21e437ef5`, and the iPad that of `c18e7c7bb4`. Our simulators have iOS 27.0 (Xcode 27.3), which may be why some pass on your Mac:
 
 - iPhone, 2 of 75: `testSettingsOfOneModel` fails each time, "Text clipped: 'Add Height Range' (35.3, 304.5, 175.0, 20.3)". `testEditingASetting` failed once in two runs: `setting.layer_height` was not there any more.
-- Small iPhone, 1 of 71: `testAccessibilityAudit`, "Text clipped: preview.emptyState 'Nothing Sliced Yet'".
+- Small iPhone (SE, 3rd generation), 1 of 75: `testAccessibilityAudit`, both times: "Text clipped: preview.emptyState 'Nothing Sliced Yet' (101.25, 257.0, 172.5, 90.75)".
 - iPad, 3 of 91, on a new simulator. `testAddingAPrinter` fails each time: after "Garage" is typed, a tap on `printers.form.address` does not give it the keyboard ("Neither element nor any descendant has keyboard focus"). `testImportingPresets` fails each time: "Contrast nearly passed: 'Printer' (316.0, 260.5, 548.0, 40.5)". `testPartsWithTheirOwnFilament` failed once in three runs: "Contrast failed: 'Others' (332.0, 790.75, 52.0, 20.5)".
 
-**Wishes for `Printer.swift`**, when you have time: a field for the printer of a Repetier-Server with several (`unit`; without it such a server is refused), a result of `send` with the name the printer gave the file and whether the print started or waits in a queue, `.preparation` for `.elegoolink` and `.flashforge` (levelling, timelapse; the switch is on by default and they obey it now without showing it), and abilities that depend on the model, because the second Centauri Carbon cannot start a print.
+**`Printer.unit` reaches Repetier-Server now**, thank you for the field and for the other two wishes. Without it, or with a name the server does not have, `identify()` fails and its message lists the names. Use that text until a function gives you the list; say so if you want one.
 
 **What is in use is no longer here**: the messages for contract versions 3 to 19, the print hosts, Bambu Lab's printers and their cameras, `mmap` and the first connection of the core are in the history of this file. How to call everything is in `SlicerEngine.swift` and `slicer_core.h`.
 

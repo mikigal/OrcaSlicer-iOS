@@ -10,9 +10,9 @@ final class HostHandle: @unchecked Sendable {
     init(_ printer: Printer, _ secret: PrinterSecret, test: String?) throws(PrinterError) {
         var pointer: OpaquePointer?
         try checkHost { error in
-            withCStrings([printer.link.rawValue, printer.address, printer.user, secret.value, printer.serialNumber, printer.model, printer.certificate, test]) { texts in
+            withCStrings([printer.link.rawValue, printer.address, printer.user, secret.value, printer.serialNumber, printer.model, printer.certificate, printer.unit, test]) { texts in
                 var description = ph_printer(kind: texts[0], address: texts[1], user: texts[2], secret: texts[3], serial: texts[4], model: texts[5],
-                                             certificate: texts[6], unit: nil, test: texts[7])
+                                             certificate: texts[6], unit: texts[7], test: texts[8])
                 return ph_connection_create(&description, &pointer, error)
             }
         }
