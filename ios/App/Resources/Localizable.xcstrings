@@ -680,6 +680,16 @@
         }
       }
     },
+    "Angle: %@°" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kąt: %@°"
+          }
+        }
+      }
+    },
     "Another preset of yours has this name." : {
       "localizations" : {
         "pl" : {
@@ -1074,6 +1084,26 @@
         }
       }
     },
+    "Diameter: %@ mm" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Średnica: %@ mm"
+          }
+        }
+      }
+    },
+    "Direct: %@ mm" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W linii prostej: %@ mm"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "pl" : {
@@ -1100,6 +1130,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kąt krawędzi"
+          }
+        }
+      }
+    },
+    "Edge: %@ mm" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krawędź: %@ mm"
           }
         }
       }
@@ -1312,6 +1352,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zakończono"
+          }
+        }
+      }
+    },
+    "Flat surface" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płaska powierzchnia"
           }
         }
       }
@@ -2399,6 +2449,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Narzędzia płyty"
+          }
+        }
+      }
+    },
+    "Point" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Punkt"
           }
         }
       }
@@ -3724,22 +3784,22 @@
         }
       }
     },
-    "Tap the first point" : {
+    "Tap an edge, a corner or a surface" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dotknij pierwszego punktu"
+            "value" : "Dotknij krawędzi, rogu lub powierzchni"
           }
         }
       }
     },
-    "Tap the second point" : {
+    "Tap something else for the distance" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dotknij drugiego punktu"
+            "value" : "Dotknij czegoś jeszcze, aby zobaczyć odległość"
           }
         }
       }

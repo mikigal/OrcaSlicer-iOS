@@ -143,9 +143,9 @@ final class Workspace {
     /// The model that can be moved.
     var selected: ObjectID? { didSet { picksSide = false } }
     /// The next touch on the selected model chooses the side it lies on.
-    var picksSide = false { didSet { if picksSide { measured = nil } } }
-    /// Up to two points on models whose distance is wanted. nil when nobody measures.
-    var measured: [SIMD3<Float>]? { didSet { if measured != nil { picksSide = false } } }
+    var picksSide = false { didSet { if picksSide { stopMeasuring() } } }
+    /// nil when nobody measures.
+    private(set) var measuring: MeasureSession?
     /// What the 3D views show at first. Changes with the models, not while one is moved.
     private(set) var focus = SceneCanvas.Focus(min: .zero, max: .one)
     /// A small picture of the models, for the share sheet.
@@ -205,7 +205,7 @@ final class Workspace {
         didSet {
             saveSoon()
             // The points do not move with the models.
-            if measured?.isEmpty == false { measured = [] }
+            measuring?.clear()
         }
     }
     private var lastChange: Task<Void, Never>?
@@ -935,7 +935,7 @@ final class Workspace {
             let session = PaintSession(kind, on: model, engine: engine, id: try await engine.openPainting(kind, of: id, in: project), device: device, filaments: colors)
             session.failed = { [weak self] in self?.report($0) }
             selected = id
-            measured = nil
+            stopMeasuring()
             painting = session
             await session.show()
         } catch {
@@ -1152,11 +1152,10 @@ final class Workspace {
     func touch(_ ray: Ray) {
         let hits = models.compactMap { model in model.geometry?.surface(ray, model.transform).map { (model: model, surface: $0) } }
         let hit = hits.min { $0.surface.distance < $1.surface.distance }
-        if let points = measured {
-            guard let hit = hit?.surface else { return }
-            // Corners are what one mostly wants, and hard to touch exactly.
-            let point = ray.origin + hit.distance * ray.direction, isNear = simd_distance(point, hit.corner) < 0.03 * hit.distance
-            measured = (points.count < 2 ? points : []) + [isNear ? hit.corner : point]
+        if let measuring {
+            // As near as a finger can touch.
+            guard let hit else { return }
+            measuring.touch(SurfaceHit(triangle: hit.surface.triangle, point: ray.origin + hit.surface.distance * ray.direction), on: hit.model.id, within: Double(hit.surface.distance) * 0.03)
         } else if picksSide {
             guard let hit, hit.model.id == selected else { return }
             picksSide = false
@@ -1188,6 +1187,28 @@ final class Workspace {
             }
             placing = nil
             await updatePicture()
+        }
+    }
+
+    func startMeasuring() async {
+        guard !isBusy, measuring == nil, let device = Graphics.shared?.device else { return }
+        do {
+            let session = MeasureSession(try await engine.openMeasuring(in: project), engine: engine, device: device)
+            session.failed = { [weak self] in self?.report($0) }
+            picksSide = false
+            measuring = session
+        } catch {
+            report(error)
+        }
+    }
+
+    /// The engine remembers the surface of every model that was touched, which takes memory.
+    func stopMeasuring() {
+        guard let session = measuring else { return }
+        measuring = nil
+        Task {
+            await session.finish()
+            await engine.closeMeasuring(session.id)
         }
     }
 

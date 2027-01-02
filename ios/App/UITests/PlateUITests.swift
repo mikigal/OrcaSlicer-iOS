@@ -338,19 +338,24 @@ final class PlateUITests: AppUITestCase {
         capture("plate-with-shapes")
     }
 
+    /// With the real core when it is linked, which also finds circles.
     func testMeasuring() throws {
-        openPlate("cube-20mm.stl")
+        openPlate("cylinder-ascii.stl", realEngine: true)
         element(AccessibilityID.Plate.tools).tap()
         app.buttons["Measure"].tap()
-        assertVisible(AccessibilityID.Plate.measured)
-        let canvas = element(AccessibilityID.Plate.canvas)
-        // Two places on the cube, which is in the middle.
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap()
-        XCTAssertTrue(app.staticTexts["Tap the second point"].waitForExistence(timeout: 5))
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).tap()
         let result = element(AccessibilityID.Plate.measured)
-        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'mm'"), object: result)
-        XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 5), .completed, result.label)
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        let canvas = element(AccessibilityID.Plate.canvas)
+        func wait(for text: String) {
+            let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: result)
+            XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 10), .completed, result.label)
+        }
+        // The top of the cylinder, in the middle of the picture, and its side.
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+        wait(for: "Tap something else")
+        capture("plate-measured-one")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).tap()
+        sleep(2)
         capture("plate-measured")
         try auditAccessibility()
         element(AccessibilityID.Plate.measureDone).tap()

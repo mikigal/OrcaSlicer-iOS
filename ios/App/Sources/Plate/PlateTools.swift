@@ -1,4 +1,3 @@
-import simd
 import SlicerEngine
 import SwiftUI
 
@@ -10,7 +9,7 @@ struct PlateTools: View {
         ZStack {
             menu.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(12)
             if workspace.picksSide { question }
-            if let points = workspace.measured { measuring(points) }
+            if let session = workspace.measuring { measuring(session) }
             if let tool = workspace.runningTool {
                 ProgressView(tool == .orient ? "Orienting" : tool == .arrange ? "Arranging" : "Simplifying").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
@@ -26,27 +25,24 @@ struct PlateTools: View {
         }
     }
 
-    private func measuring(_ points: [SIMD3<Float>]) -> some View {
+    private func measuring(_ session: MeasureSession) -> some View {
         banner {
             VStack(alignment: .leading, spacing: 2) {
-                if points.count == 2 {
-                    let way = simd_abs(points[1] - points[0])
-                    Text(verbatim: "\(Self.number(simd_length(way))) mm").font(.headline)
-                    Text(verbatim: "X \(Self.number(way.x)) · Y \(Self.number(way.y)) · Z \(Self.number(way.z))").font(.footnote).foregroundStyle(Color.subdued)
-                } else {
-                    Text(points.isEmpty ? "Tap the first point" : "Tap the second point").font(.subheadline)
+                let lines = session.lines
+                if let first = lines.first { Text(first).font(.headline) }
+                ForEach(lines.dropFirst(), id: \.self) { Text($0).font(.footnote).foregroundStyle(Color.subdued) }
+                if session.features.count < 2 {
+                    Text(session.features.isEmpty ? "Tap an edge, a corner or a surface" : "Tap something else for the distance").font(session.features.isEmpty ? .subheadline : .footnote)
                 }
             }
             .padding(.vertical, 6)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(AccessibilityID.Plate.measured)
         } button: {
-            Button { workspace.measured = nil } label: { Text("Done").fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect) }
+            Button { workspace.stopMeasuring() } label: { Text("Done").fontWeight(.semibold).frame(minHeight: 44).contentShape(.rect) }
                 .accessibilityIdentifier(AccessibilityID.Plate.measureDone)
         }
     }
-
-    private static func number(_ value: Float) -> String { Double(value).formatted(.number.precision(.fractionLength(0...2))) }
 
     private func banner(_ text: () -> some View, button: () -> some View) -> some View {
         HStack(spacing: 12) {
@@ -93,7 +89,7 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.simplify)
             }
             ShapeMenu(workspace: workspace)
-            Button("Measure", systemImage: "ruler") { workspace.measured = [] }
+            Button("Measure", systemImage: "ruler") { Task { await workspace.startMeasuring() } }
                 .accessibilityIdentifier(AccessibilityID.Plate.measure)
         } label: {
             Image(systemName: "wand.and.sparkles").frame(width: 48, height: 44).contentShape(.rect)

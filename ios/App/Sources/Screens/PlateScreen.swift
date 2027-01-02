@@ -150,7 +150,8 @@ private struct PlateView: View {
     private var content: SceneContent {
         var content = SceneContent()
         content.plate = workspace.plateGeometry
-        content.marks = workspace.measured ?? []
+        content.marks = workspace.measuring?.marks ?? []
+        content.outlines = workspace.measuring?.outlines ?? []
         content.meshes = workspace.models.compactMap { model in
             // The colour of a selected model would hide what is painted.
             model.geometry.map {
@@ -159,7 +160,7 @@ private struct PlateView: View {
                 return mesh
             }
         }
-        content.meshes += workspace.painting?.surfaces ?? []
+        content.meshes += workspace.painting?.surfaces ?? workspace.measuring?.surfaces ?? []
         return content
     }
 

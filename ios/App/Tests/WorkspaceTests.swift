@@ -724,24 +724,28 @@ struct WorkspaceTests {
         #expect(w.failure == nil && w.models.count == 4)
     }
 
-    @Test func distancesAreMeasured() async throws {
+    @Test func theEngineMeasures() async throws {
         let w = try await workspace()
         await w.open([try model("cube-20mm.stl")])
-        w.measured = []
-        w.touch(Ray(origin: [10, 10, 100], direction: [0, 0, -1]))
-        #expect(w.measured == [], "nothing was there")
-        // Near a corner it takes the corner, elsewhere the point itself.
-        w.touch(Ray(origin: [119, 119, 100], direction: [0, 0, -1]))
-        w.touch(Ray(origin: [128, 130, 100], direction: [0, 0, -1]))
-        let points = try #require(w.measured)
-        #expect(points.count == 2 && simd_distance(points[0], [118, 118, 20]) < 1e-3 && simd_distance(points[1], [128, 130, 20]) < 1e-3)
+        await w.startMeasuring()
+        let session = try #require(w.measuring)
+        func down(_ x: Float, _ y: Float) async { w.touch(Ray(origin: [x, y, 100], direction: [0, 0, -1])); await session.finish() }
+        await down(10, 10)
+        #expect(session.features.isEmpty, "nothing was there")
+        await down(128, 137.9)
+        #expect(session.lines == ["Edge: 20 mm"] && session.outlines.count == 1)
+        await down(128, 118.2)
+        #expect(session.lines.first == "20 mm" && session.marks.count == 2, "\(session.lines)")
+        // The flat top and nothing else: a third touch starts again.
+        await down(128, 128)
+        #expect(session.features.count == 1 && session.surfaces.count == 1 && session.result == nil)
         #expect(w.selected == nil)
-        w.touch(Ray(origin: [128, 130, 100], direction: [0, 0, -1]))
-        #expect(w.measured?.count == 1, "a third point starts again")
-        w.center(w.models[0])
         await w.run(.arrange)
+        w.center(w.models[0])
+        await w.add(.cube)
+        #expect(session.features.isEmpty, "the points do not move with the models")
         w.picksSide = true
-        #expect(w.measured == nil)
+        #expect(w.measuring == nil)
     }
 
     @Test func modelsWithoutRoomAreNamed() async throws {
