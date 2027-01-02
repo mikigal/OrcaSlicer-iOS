@@ -12,6 +12,7 @@ extension PrinterError {
     static let wrongCode = PrinterError(.wrongCredentials, "The access code is wrong. It is shown on the printer, in the network settings.")
     static let notAllowed = PrinterError(.notAllowed, "The printer does not take orders from this app. Turn on LAN Only mode and Developer Mode in its settings.")
     static let busy = PrinterError(.busy, "The printer is busy. Wait until its print is done.")
+    static let changingFilament = PrinterError(.busy, "The printer is changing its filament. Wait until this is done, or look at its screen if it needs help.")
     static let unknownModel = PrinterError(.rejected, "The printer does not tell its model. Restart it and try again.")
     static let storageFull = PrinterError(.storageFull, "The printer has no space left for this file.")
 

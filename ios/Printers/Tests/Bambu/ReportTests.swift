@@ -54,10 +54,25 @@ struct ReportTests {
         #expect(activity(#""gcode_state":"PAUSE","stg_cur":17"#) == .paused("The front cover of the toolhead has come off."))
         #expect(activity(#""gcode_state":"FINISH""#) == .finished)
         #expect(activity(#""gcode_state":"FAILED""#) == .failed("The print did not finish."))
-        #expect(activity(#""gcode_state":"FAILED","print_error":50348044"#) == .failed("The print was stopped."))
-        #expect(activity(#""gcode_state":"IDLE","print_error":83902467"#) == .failed("The printer cannot read the file. Send it again."))
+        #expect(activity(#""gcode_state":"FAILED","print_error":50348044"#) == .failed("The print was stopped. [0300-400C]"))
+        #expect(activity(#""gcode_state":"IDLE","print_error":83902467"#) == .failed("The printer cannot read the file. Send it again. [0500-4003]"))
         // Something that a later firmware may bring.
         #expect(activity(#""gcode_state":"DREAMING""#) == .idle)
+    }
+
+    /// The upper half of `ams_status`: 0 nothing, 1 a change of filament, 2 reading a spool, 3 the usual help.
+    @Test func aChangeOfFilamentWithoutAPrint() {
+        for before in [#""gcode_state":"IDLE""#, #""gcode_state":"FINISH""#, #""gcode_state":"FAILED""#, #""gcode_state":"IDLE","print_error":84033549"#] {
+            let state = state(#"{"print":{"command":"push_status","msg":0,\#(before),"ams_status":259,"subtask_name":"cube","mc_percent":100,"total_layer_num":5,"layer_num":5}}"#)
+            #expect(state.activity == .preparing("Changing filament") && !state.isFree)
+            // The last print is over, so nothing of it is shown as if it went on.
+            #expect(state.job == nil && state.progress == nil && state.layer == nil)
+            #expect(state.controls.canMove == false && state.controls.extruding.isEmpty)
+        }
+        for other in [0, 3, 0x0204, 768, 0x0400] { #expect(activity(#""gcode_state":"IDLE","ams_status":\#(other)"#) == .idle) }
+        // A print changes its filament by itself.
+        #expect(activity(#""gcode_state":"RUNNING","ams_status":259,"layer_num":5,"mc_percent":7"#) == .printing)
+        #expect(activity(#""gcode_state":"PAUSE","ams_status":259,"stg_cur":6"#) == .paused("The filament has run out."))
     }
 
     /// Field names and numbers as in a log of a real H2D in an issue of ha-bambulab.
@@ -177,11 +192,13 @@ struct ReportTests {
 
     @Test func errorTexts() throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
-        try Data(#"{"texts":{"03008003":"Spaghetti.","0300400C":"Canceled."},"models":{"094":{"03008003":"Spaghetti on the H2D."}}}"#.utf8).write(to: url)
+        try Data(#"{"texts":{"03008003":"Spaghetti.","0300400C":"Canceled.","0300400D":"Too hot"},"models":{"094":{"03008003":"Spaghetti on the H2D."}}}"#.utf8).write(to: url)
         let texts = BambuErrorTexts(contentsOf: url)
-        #expect(texts.text(for: 0x03008003, serialNumber: "00M1") == "Spaghetti.")
-        #expect(texts.text(for: 0x03008003, serialNumber: "0941") == "Spaghetti on the H2D.")
-        #expect(texts.text(for: 0x0300400C, serialNumber: nil) == "Canceled.")
+        #expect(texts.text(for: 0x03008003, serialNumber: "00M1") == "Spaghetti. [0300-8003]")
+        #expect(texts.text(for: 0x03008003, serialNumber: "0941") == "Spaghetti on the H2D. [0300-8003]")
+        #expect(texts.text(for: 0x0300400C, serialNumber: nil) == "Canceled. [0300-400C]")
+        // The app would not find its translation with the number.
+        #expect(texts.text(for: 0x0300400D, serialNumber: nil) == "Too hot")
         #expect(texts.text(for: 0x0C008001, serialNumber: nil).contains("0C00-8001"))
     }
 
@@ -190,7 +207,8 @@ struct ReportTests {
         let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../build/Generated/Printers/bambu-errors.json").standardized
         try #require(FileManager.default.fileExists(atPath: file.path), "Run ios/scripts/core/printer_errors.py first.")
         let texts = BambuErrorTexts(contentsOf: file)
-        #expect(texts.text(for: 0x0300400C, serialNumber: "00M") == "The task was canceled.")
+        #expect(texts.text(for: 0x0300400C, serialNumber: "00M") == "The task was canceled. [0300-400C]")
+        #expect(texts.text(for: 0x0502400D, serialNumber: "01P") == "Failed to start a new task: filament loading/unloading not completed. [0502-400D]")
         #expect(texts.text(for: 0x03008003, serialNumber: nil).hasPrefix("Spaghetti defects were detected"))
         // A right and a left spool holder exist only on printers with two nozzles.
         #expect(texts.text(for: 0x07FF8011, serialNumber: "094") != texts.text(for: 0x07FF8011, serialNumber: "22E"))

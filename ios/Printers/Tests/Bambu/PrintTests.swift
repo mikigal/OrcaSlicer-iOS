@@ -209,7 +209,7 @@ import Testing
         try await connection.stop()
         let all = await states.value
         #expect(all.contains { $0.activity == .paused(nil) })
-        #expect(all.last?.activity == .failed("The print was stopped."))
+        #expect(all.last?.activity == .failed("The print was stopped. [0300-400C]"))
         #expect(try mock.record().problems == [])
     }
 
@@ -246,6 +246,42 @@ import Testing
         #expect(error?.kind == .rejected && error?.message.contains("cannot read the file") == true)
     }
 
+    /// As the first real printer did: it confirmed the order, and then its state had an error.
+    @Test(arguments: ["IDLE", "FINISH", "FAILED"])
+    func aPrintThatIsRefusedAfterItsConfirmation(state: String) async throws {
+        let mock = try MockPrinter("--model", "P1S", "--fault", "refuse-late")
+        try mock.change(["gcode_state": .text(state)])
+        let file = try SampleFile.make()
+        let connection = mock.connect()
+        let error = await failure { try await connection.send(file.url, as: "cube", options: Self.everything) { _ in } }
+        #expect(error?.kind == .rejected && error?.message.contains("0502-400D") == true)
+        #expect(try mock.record().orders.count == 1)
+    }
+
+    /// The printer would refuse the print. So nothing is sent, and the message says what to do.
+    @Test func noPrintWhileFilamentIsChanged() async throws {
+        let mock = try MockPrinter("--model", "P1S")
+        let connection = mock.connect()
+        let file = try SampleFile.make()
+        // Its last print has the same name, but is over.
+        try mock.change(["gcode_state": "FINISH", "gcode_file": "cube.gcode.3mf", "subtask_name": "cube", "ams_status": 0x0103])
+        let error = await failure { try await connection.send(file.url, as: "cube", options: Self.everything) { _ in } }
+        #expect(error == .changingFilament)
+        #expect(try mock.record().files.isEmpty)
+        try await connection.send(file.url, as: "cube", options: .init()) { _ in }
+        #expect(try mock.record().files.keys.sorted() == ["cube.gcode.3mf"])
+
+        try mock.change(["ams_status": 0x0300])
+        let late = await failure {
+            try await connection.send(file.url, as: "cube", options: Self.everything) { value in
+                if value == 1 { try? mock.change(["ams_status": 0x0103]) }
+            }
+        }
+        #expect(late == .changingFilament)
+        let record = try mock.record()
+        #expect(record.orders.isEmpty && record.problems == [])
+    }
+
     @Test func aPauseOrFailureOfThePrinterSaysWhy() async throws {
         let mock = try MockPrinter("--model", "P1S", "--tick", "0.1")
         let connection = mock.connect()
@@ -257,7 +293,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(300))
         try mock.fail(error: 0x03008003)
         let all = await states.value
-        #expect(all.contains { $0.activity == .paused("The filament in the AMS has run out. Put a new spool into the same place.") })
+        #expect(all.contains { $0.activity == .paused("The filament in the AMS has run out. Put a new spool into the same place. [0700-8011]") })
         #expect(all.last?.activity == .failed("The printer reports error 0300-8003. Its screen and Bambu Lab's wiki explain it."))
     }
 

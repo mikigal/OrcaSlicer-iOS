@@ -24,8 +24,12 @@ public struct BambuErrorTexts: Sendable {
     func text(for code: Int, serialNumber: String?) -> String {
         let number = String(format: "%08X", UInt32(truncatingIfNeeded: code))
         let model = serialNumber.map { String($0.prefix(3)) } ?? ""
-        if let text = file?.models[model]?[number] ?? file?.texts[number] ?? Self.frequent[number] { return text }
-        return "The printer reports error \(number.prefix(4))-\(number.suffix(4)). Its screen and Bambu Lab's wiki explain it."
+        guard let text = file?.models[model]?[number] ?? file?.texts[number] ?? Self.frequent[number] else {
+            return "The printer reports error \(number.prefix(4))-\(number.suffix(4)). Its screen and Bambu Lab's wiki explain it."
+        }
+        // Several numbers have the same text, and the wiki goes by the number. The app finds the translation of a text in front of
+        // something else only when it ends like a sentence; about 1 in 20 does not.
+        return text.hasSuffix(".") ? "\(text) [\(number.prefix(4))-\(number.suffix(4))]" : text
     }
 
     /// The name of a filament. nil for one that is nothing more than its material.
@@ -43,12 +47,14 @@ public struct BambuErrorTexts: Sendable {
 
 /// What a printer is doing, `stg_cur`. The numbers and their meaning are from upstream's `get_stage_string`.
 enum BambuStage {
+    static let changingFilament = "Changing filament"
+
     static func preparing(_ stage: Int?) -> String {
         switch stage {
         case 1, 40, 47, 48: "Levelling the bed"
         case 2, 54, 58: "Heating the bed"
         case 3, 36, 37, 38: "Measuring vibrations"
-        case 4: "Changing filament"
+        case 4: changingFilament
         case 7: "Heating the nozzle"
         case 8, 19: "Calibrating the flow"
         case 9, 57: "Scanning the bed"

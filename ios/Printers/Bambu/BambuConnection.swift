@@ -272,13 +272,13 @@ actor BambuConnection: PrinterConnection {
 
     private func check(_ channel: BambuChannel, _ names: BambuFileName, _ options: PrintOptions) async throws(PrinterError) {
         let report = try await channel.completeReport()
-        let isFree = report.state(texts, serialNumber: nil).isFree
         if options.startsPrinting {
             if report.needsSignedOrders { throw .notAllowed }
-            if !isFree { throw .busy }
+            if report.isPrinting { throw .busy }
+            if report.isChangingFilament { throw .changingFilament }
         }
         // It may still be reading it. Some models give the name of a file inside of ours, so the name of the print counts too.
-        if !isFree, report.file == names.file || report.print["subtask_name"]?.text == names.title {
+        if report.isPrinting, report.file == names.file || report.print["subtask_name"]?.text == names.title {
             throw PrinterError(.busy, "The printer is printing a file with this name. Choose another name or wait until the print is done.")
         }
     }
@@ -286,9 +286,9 @@ actor BambuConnection: PrinterConnection {
     private func start(_ names: BambuFileName, _ options: PrintOptions) async throws(PrinterError) {
         try await use { channel throws(PrinterError) in
             // Somebody else may have started a print in the meantime.
-            guard try await channel.completeReport().state(texts, serialNumber: nil).isFree else {
-                throw PrinterError(.busy, "The printer has the file, but started another print in the meantime.")
-            }
+            let now = try await channel.completeReport()
+            if now.isPrinting { throw PrinterError(.busy, "The printer has the file, but started another print in the meantime.") }
+            if now.isChangingFilament { throw .changingFilament }
             let before = await channel.report
             try await channel.order("project_file", BambuOrder.print(names, options), texts)
             // The printer confirms before it opens the file. If this takes long, the state will tell later.
@@ -297,7 +297,7 @@ actor BambuConnection: PrinterConnection {
                 if state == "RUNNING" || state == "PAUSE" { return true }
                 return state == "FAILED" && state != before.print["gcode_state"] || report.errorCode != 0 && report.errorCode != before.errorCode
             }
-            if let after, case .failed(let reason) = after.state(texts, serialNumber: channel.serialNumber).activity { throw PrinterError(.rejected, reason) }
+            if let after, !after.isPrinting, let reason = after.failure(texts, serialNumber: channel.serialNumber) { throw PrinterError(.rejected, reason) }
         }
     }
 }

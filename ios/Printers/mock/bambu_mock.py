@@ -40,6 +40,7 @@ FAULTS = {
     "mute": "takes the access code, but sends no reports and no answers",
     "developer-mode-off": "shows its state and refuses orders",
     "refuse": "refuses orders for another reason",
+    "refuse-late": "confirms the start of a print and then refuses it with an error in its state, because filament is being changed",
     "ignore": "confirms the start of a print and does not start",
     "unreadable": "starts a print and finds the file damaged",
     "others": "another program gets a refusal just before every answer",
@@ -359,7 +360,9 @@ class Printer:
             if self.is_printing():
                 return reply("fail", "", err_code=0x05004004)
             reply("success", "success")
-            if not self.has("ignore"):
+            if self.has("refuse-late"):
+                self.change(print_error=0x0502400D)
+            elif not self.has("ignore"):
                 self.start(order)
             return None
         if order.get("param") != "":

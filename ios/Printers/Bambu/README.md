@@ -11,6 +11,8 @@ Tests: `ios/scripts/core/test-printers.sh`
 - Messages: MQTT 3.1.1 over TLS, port 8883. One connection per printer, shared by everybody in the app. Orders are never sent twice.
 - Files: FTP with TLS from the first byte, port 990. A file is sent as `name.gcode.3mf.part` and renamed when the printer has confirmed it and its size is right. After a cancelled or broken transfer a new connection deletes what is left. If the network is gone for good, the piece stays there under the temporary name. A server that cannot rename gets the file under its own name, and then a broken piece may keep that name; it has no table of contents, so it cannot be printed.
 - `Tunnel`: the file server may demand that the connection for the file takes up the TLS session of the first one. Network.framework does that only for the same port, so both connections go through one port on this device.
+- A print starts only when no other one is there and no filament is being changed (`ams_status`), as in upstream. Both are looked at before the file is sent and once more right before the order. A printer can confirm the order and refuse the print a moment later with an error in its state, so that is waited for.
+- Errors: upstream's text with the number behind it, like "… not completed. [0502-400D]". Texts without a full stop, about 1 in 20, come without the number, because the app finds the translation of a text with something behind it only when it ends like a sentence.
 - Camera: `BambuPrinterService.camera(of:secret:)`, described below.
 - Certificates: a person confirms the fingerprint once. Every connection checks it before the access code is sent, also when the system takes up an earlier TLS session.
 
@@ -64,6 +66,7 @@ Upstream: `src/slic3r/GUI/DeviceManager.cpp`, `src/slic3r/GUI/DeviceCore`, `src/
 | Names and packing of state, temperatures, stages, AMS and spool holders | upstream |
 | Numbers of trays, `ams_mapping`, `ams_mapping2` | upstream |
 | Error codes and their texts | upstream, `resources/hms` |
+| `ams_status`: the upper half is 1 while filament is changed, and then no print starts | upstream, `_parse_ams_status` and `SelectMachine.cpp` |
 | Developer Mode opens MQTT and FTP to other programs, and needs LAN Only mode | Bambu Lab's blog |
 | Ports, user `bblp`, access code as the password, topics, answers with `result` and `reason` | notes, several agree |
 | The certificate is made out to the serial number | notes |
@@ -96,6 +99,8 @@ Upstream: `src/slic3r/GUI/DeviceManager.cpp`, `src/slic3r/GUI/DeviceCore`, `src/
 
 ## To check on a real printer
 
+Seen so far, on one P1S on 2027-01-02: the connection, the state, the temperatures and the four trays of an AMS are right, and it takes a file and the order to print it. It then refused the print because "filament loading/unloading not completed". Why is not known, nor whether `ams_status` said so at that moment. No print has started yet.
+
 1. `url`: `ftp:///name` is what most notes have. One says that the A1 and P1 want `file:///sdcard/name`.
 2. Whether RNFR and RNTO work, and if not, that the file goes up under its own name.
 3. TLS: that the data connection is accepted, at most TLS 1.2, and that both ports show the same certificate.
@@ -105,6 +110,7 @@ Upstream: `src/slic3r/GUI/DeviceManager.cpp`, `src/slic3r/GUI/DeviceCore`, `src/
 7. How a printer answers with Developer Mode off, and with a wrong code on the file server.
 8. `ams_mapping` with slots that the print does not use, and with a spool holder next to an AMS.
 9. What `gcode_file` says while one of our files is printed.
+   - Whether `ams_status` goes back to 0 or 3 after every change of filament. If it stays at 1, no print can start until it changes, which is so in upstream too.
 10. Printers with two nozzles: the filament has to be on the right side already. Nothing here assigns nozzles.
 11. Camera: one printer with port 6000 and one with port 322. That a picture comes at all, its size, how many a second, and how long the first one takes.
 12. Whether the ports of the camera show the same certificate as the port for messages. If not, the app says that it is another one, and a second fingerprint has to be kept for the camera.

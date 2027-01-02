@@ -103,13 +103,31 @@ struct BambuReport: Sendable, Equatable {
 
     private var stage: Int? { print["stg_cur"]?.int }
     var errorCode: Int { print["print_error"]?.int ?? 0 }
+
+    /// Why the last print did not start or finish.
+    func failure(_ texts: BambuErrorTexts, serialNumber: String?) -> String? {
+        if errorCode != 0 { return texts.text(for: errorCode, serialNumber: serialNumber) }
+        return print["gcode_state"] == "FAILED" ? "The print did not finish." : nil
+    }
+
+    /// Also while it is paused or still reads the file.
+    var isPrinting: Bool { ["RUNNING", "PAUSE", "PREPARE", "SLICING"].contains(print["gcode_state"]?.text) }
+
+    /// What the AMS is doing, as in upstream's `_parse_ams_status`. 0 is nothing, 1 a change of filament, 3 the help with the
+    /// filament that it gives all the time. Without an AMS some printers do not have the field.
+    private var amsStatus: Int { (print["ams_status"]?.int ?? 0) >> 8 & 255 }
+
+    /// Filament is being loaded or unloaded, or a person has to help with it. Upstream starts no print then. A P1S has refused one
+    /// because "filament loading/unloading not completed".
+    var isChangingFilament: Bool { amsStatus == 1 }
+
     /// Without a folder, as it was sent.
     var file: String? { print["gcode_file"]?.text?.split(separator: "/").last.map(String.init) }
 
     func state(_ texts: BambuErrorTexts, serialNumber: String?) -> PrinterState {
-        let error = errorCode == 0 ? nil : texts.text(for: errorCode, serialNumber: serialNumber)
-        var state = PrinterState(activity(error))
-        if state.activity != .idle {
+        var state = PrinterState(activity(texts, serialNumber: serialNumber))
+        // What is left of the last print does not belong to a change of filament.
+        if state.activity != .idle, isPrinting || !isChangingFilament {
             let name = print["subtask_name"]?.text ?? ""
             state.job = name.isEmpty ? file : name
             state.progress = print["mc_percent"]?.number.map { min(max($0 / 100, 0), 1) }
@@ -132,7 +150,9 @@ struct BambuReport: Sendable, Equatable {
         return state
     }
 
-    private func activity(_ error: String?) -> PrinterState.Activity {
+    private func activity(_ texts: BambuErrorTexts, serialNumber: String?) -> PrinterState.Activity {
+        let failure = failure(texts, serialNumber: serialNumber)
+        if !isPrinting, isChangingFilament { return .preparing(BambuStage.changingFilament) }
         switch print["gcode_state"]?.text {
         case "RUNNING":
             // The same stages come before the print and in the middle of it, for example to change the filament.
@@ -141,11 +161,10 @@ struct BambuReport: Sendable, Equatable {
             return hasStarted || isWorking ? .printing : .preparing(BambuStage.preparing(stage))
         case "PREPARE": return .preparing("Reading the file")
         case "SLICING": return .preparing("Slicing")
-        case "PAUSE": return .paused(error ?? BambuStage.paused(stage))
+        case "PAUSE": return .paused(failure ?? BambuStage.paused(stage))
         case "FINISH": return .finished
-        case "FAILED": return .failed(error ?? "The print did not finish.")
         // A print that could not start leaves only its error.
-        default: return error.map { .failed($0) } ?? .idle
+        default: return failure.map { .failed($0) } ?? .idle
         }
     }
 
@@ -230,11 +249,9 @@ struct BambuReport: Sendable, Equatable {
         guard let stage else { return true }
         // 0 is "printing", and what some models have after they were turned on (ha-bambulab, unofficial).
         let isResting = stage == -1 || stage == 255 || stage == 0 || stage == leftStage
-        // 3 is the help with the filament that an AMS gives all the time. Without an AMS some do not have the field.
-        let ams = (print["ams_status"]?.int ?? 0) >> 8 & 255
         // Changes the nozzle, or loads filament.
         let extruders = print["device"]?["extruder"]?["state"]?.int ?? 0
-        return !isResting || ams != 0 && ams != 3 || extruders >> 12 & 7 != 0 || extruders >> 19 & 1 != 0
+        return !isResting || amsStatus != 0 && amsStatus != 3 || extruders >> 12 & 7 != 0 || extruders >> 19 & 1 != 0
     }
 
     /// The printer has dropped an order because it was not signed by Bambu Lab's own programs. Some say it only here and do not
