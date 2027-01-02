@@ -83,6 +83,8 @@ private struct PrinterForm: View {
             Section {
                 field("Name", text: $name, prompt: link.title, AccessibilityID.Printers.name)
                 ForEach(Array(link.fields.enumerated()), id: \.offset) { _, field in input(field) }
+            } footer: {
+                if link != .bambuLAN { Text("The connection is not encrypted unless the address begins with https://.").foregroundStyle(Color.subdued) }
             }
             if let problem {
                 Section {
@@ -189,6 +191,8 @@ private struct PrinterForm: View {
     private func save(_ printer: Printer) {
         do throws(PrinterError) {
             try store.add(printer, currentSecret)
+            // Otherwise iOS asks whether to save it as a password when the field goes away.
+            secret = ""
             done()
         } catch {
             problem = error

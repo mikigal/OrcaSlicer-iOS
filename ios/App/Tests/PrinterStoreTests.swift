@@ -69,6 +69,39 @@ struct PrinterStoreTests {
         #expect(!PrinterStore(service: MockPrinterService(), links: [.bambuLAN], defaults: nil, isSimulated: false).canStartPrints)
     }
 
+    /// Sending to an UltiMaker is starting a print.
+    @Test func printersThatPrintEveryFileGetNone() async throws {
+        let store = PrinterStore(service: MockPrinterService(step: .milliseconds(1)), defaults: nil, keychain: keychain, isSimulated: false)
+        var printer = bambu()
+        printer.link = .ultimaker
+        try store.add(printer, code)
+        defer { store.remove(printer.id) }
+        store.send({ Issue.record("must not make a file"); return URL(filePath: "/") }, as: "cube", to: printer, options: .init()) { Issue.record("must not finish") }
+        await store.finishSending()
+        guard case .failed(let error) = store.sending else { Issue.record("\(String(describing: store.sending))"); return }
+        #expect(error.kind == .notAllowed)
+    }
+
+    @Test func eachKindOfPrinterHasItsClient() async {
+        let services = PrinterServices(bambu: MockPrinterService(step: .milliseconds(1)), hosts: NoPrinters())
+        #expect(services.connection(to: bambu(), secret: code) is NoPrinters.Connection == false)
+        for link in PrinterLink.allCases where link != .bambuLAN {
+            #expect(services.connection(to: Printer(name: "Test", link: link, address: "a"), secret: code) is NoPrinters.Connection)
+        }
+    }
+
+    private struct NoPrinters: PrinterService {
+        actor Connection: PrinterConnection {
+            func identify() async throws(PrinterError) -> PrinterIdentity { throw PrinterError(.unreachable, "") }
+            func states() -> AsyncStream<PrinterState> { AsyncStream { $0.finish() } }
+            func send(_ file: URL, as name: String, options: PrintOptions, progress: @escaping @Sendable (Double) -> Void) async throws(PrinterError) {}
+            func pause() async throws(PrinterError) {}
+            func resume() async throws(PrinterError) {}
+            func stop() async throws(PrinterError) {}
+        }
+        func connection(to printer: Printer, secret: PrinterSecret) -> any PrinterConnection { Connection() }
+    }
+
     @Test func aBrokenTransferIsReportedAndCanBeRepeated() async throws {
         let store = store(), printer = bambu("breaks")
         try store.add(printer, code)

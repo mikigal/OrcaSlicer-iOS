@@ -212,7 +212,7 @@ struct PrintSheet: View {
     private func send(starts: Bool) {
         guard let printer else { return }
         options.startsPrinting = starts
-        let output = output
-        store.send({ try await output.printerFile() }, as: name.trimmingCharacters(in: .whitespaces), to: printer, options: options) { sent = printer }
+        let output = output, link = printer.link
+        store.send({ try await output.printerFile(for: link) }, as: name.trimmingCharacters(in: .whitespaces) + (link != .bambuLAN && output.hostsNeed3MF ? ".gcode" : ""), to: printer, options: options) { sent = printer }
     }
 }

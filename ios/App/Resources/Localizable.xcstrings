@@ -4621,6 +4621,26 @@
           }
         }
       }
+    },
+    "This printer prints every file it gets, and the app does not start prints yet." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta drukarka drukuje każdy otrzymany plik, a aplikacja jeszcze nie uruchamia wydruków."
+          }
+        }
+      }
+    },
+    "The connection is not encrypted unless the address begins with https://." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenie nie jest szyfrowane, chyba że adres zaczyna się od https://."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -40,6 +40,12 @@
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Most print hosts speak plain HTTP. This allows it for IP addresses and local names only. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<!-- One window: there is one engine, and it has one plate. -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>

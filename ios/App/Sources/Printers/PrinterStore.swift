@@ -4,6 +4,20 @@ import SlicerEngine
 import SlicerPrinters
 import UIKit
 
+/// Picks the client by the kind of printer.
+struct PrinterServices: PrinterService {
+    let bambu, hosts: any PrinterService
+
+    func connection(to printer: Printer, secret: PrinterSecret) -> any PrinterConnection {
+        (printer.link == .bambuLAN ? bambu : hosts).connection(to: printer, secret: secret)
+    }
+}
+
+extension PrinterLink {
+    /// It starts to print whatever arrives, so sending is starting.
+    nonisolated var printsEveryFile: Bool { self == .ultimaker }
+}
+
 /// The printers a person has added, what they are doing, and the file on its way to one of them.
 @Observable
 final class PrinterStore {
@@ -20,8 +34,9 @@ final class PrinterStore {
         let texts = Bundle(for: BambuPrinterService.self).url(forResource: "Printers", withExtension: nil)?.appending(path: "bambu-errors.json")
         var ports = BambuPorts()
         if let files = LaunchOptions.current.printerFilesPort { ports.files = files }
-        let service = BambuPrinterService(errorTexts: texts.map(BambuErrorTexts.init(contentsOf:)) ?? BambuErrorTexts(), ports: ports)
-        return PrinterStore(service: service, links: [.bambuLAN], defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: false)
+        let bambu = BambuPrinterService(errorTexts: texts.map(BambuErrorTexts.init(contentsOf:)) ?? BambuErrorTexts(), ports: ports), hosts = Engines.printHosts()
+        let links = PrinterLink.allCases.filter { $0 == .bambuLAN || hosts != nil && !$0.printsEveryFile }
+        return PrinterStore(service: PrinterServices(bambu: bambu, hosts: hosts ?? bambu), links: links, defaults: LaunchOptions.current.usesMockEngine ? nil : .standard, isSimulated: false)
     }()
 
     enum Sending {
@@ -37,7 +52,8 @@ final class PrinterStore {
     /// The kinds of connection there are.
     let links: [PrinterLink]
     /// Starting a print moves and heats the printer. No real one has met this app yet; the list in ios/Printers/Bambu/README.md
-    /// comes first, with the owner at the printer.
+    /// comes first, with the owner at the printer. Before this is true for real ones, `shared` leaves out printers that print
+    /// every file.
     var canStartPrints: Bool { isSimulated }
 
     private let service: any PrinterService
@@ -119,6 +135,10 @@ final class PrinterStore {
     /// - Parameter file: makes the file, or says where it is.
     func send(_ file: @escaping @Sendable () async throws -> URL, as name: String, to printer: Printer, options: PrintOptions, finished: @escaping () -> Void) {
         guard !isSending else { return }
+        guard canStartPrints || !printer.link.printsEveryFile else {
+            sending = .failed(PrinterError(.notAllowed, String(localized: "This printer prints every file it gets, and the app does not start prints yet.")))
+            return
+        }
         var options = options
         // Also when a screen forgets to ask.
         if !canStartPrints { options.startsPrinting = false }

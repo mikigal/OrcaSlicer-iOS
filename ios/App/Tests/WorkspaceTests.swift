@@ -1021,6 +1021,8 @@ struct WorkspaceTests {
         var output = try #require(w.output)
         #expect(output.needs3MF)
         let file = try await output.printerFile()
+        #expect(try await output.printerFile(for: .bambuLAN) == file)
+        #expect(try await output.printerFile(for: .octoprint) == file)
         #expect(file.lastPathComponent == output.summary.filename + ".3mf" && output.printerFileName == file.lastPathComponent)
         let data = try Data(contentsOf: file)
         for name in ["Metadata/plate_1.gcode", "Metadata/plate_1.png", "Metadata/plate_no_light_1.png", "Metadata/top_1.png", "Metadata/pick_1.png"] {
@@ -1041,6 +1043,8 @@ struct WorkspaceTests {
         output = try #require(w.output)
         #expect(!output.needs3MF)
         #expect(try await output.printerFile() == output.file)
+        #expect(try await output.printerFile(for: .octoprint) == output.file)
+        #expect(try await output.printerFile(for: .bambuLAN) != output.file)
     }
 
     // MARK: Settings of a project

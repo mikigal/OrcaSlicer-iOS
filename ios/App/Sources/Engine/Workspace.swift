@@ -27,14 +27,21 @@ final class Workspace {
         let revision: Int
         /// Whether the printer wants `printerFile` and not the G-code.
         let needs3MF: Bool
+        /// Whether its preset says that print hosts get a 3MF too.
+        let hostsNeed3MF: Bool
         var summary: SliceSummary { result.summary }
 
         /// The name of `printerFile`.
         nonisolated var printerFileName: String { file.lastPathComponent + ".3mf" }
 
         /// What the printer takes. A 3MF is written when it is needed for the first time, because it takes a moment.
-        nonisolated func printerFile() async throws -> URL {
-            guard needs3MF else { return file }
+        nonisolated func printerFile() async throws -> URL { try await printerFile(needs3MF) }
+
+        /// For a printer that is reached in this way. What print hosts get is a setting of the printer's preset, as in the desktop app.
+        nonisolated func printerFile(for link: PrinterLink) async throws -> URL { try await printerFile(link == .bambuLAN || hostsNeed3MF) }
+
+        private nonisolated func printerFile(_ is3MF: Bool) async throws -> URL {
+            guard is3MF else { return file }
             let result = result, url = file.appendingPathExtension("3mf")
             return try await Task.detached {
                 if !FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try result.export3MF(to: url) }
@@ -1477,8 +1484,10 @@ final class Workspace {
     private var needs3MF: Bool {
         let presets = presets[.printer] ?? [], own = presets.first { $0.name == selection.printer }
         let vendor = own?.vendor ?? presets.first { $0.name == own?.parent }?.vendor
-        return vendor == "BBL" || settings.presets[.printer]?.values["use_3mf"]?.texts.first == "1"
+        return vendor == "BBL" || hostsNeed3MF
     }
+
+    private var hostsNeed3MF: Bool { settings.presets[.printer]?.values["use_3mf"]?.texts.first == "1" }
 
     /// Waits until the engine has all placements.
     func finishPlacing() async { await placing?.value }
@@ -1535,10 +1544,10 @@ final class Workspace {
                 try Task.checkCancellation()
                 // The engine copies the plate when the call reaches it. A change that gets in between makes the result
                 // outdated, which is the safe side.
-                let sliced = revision, needs3MF = needs3MF
+                let sliced = revision, needs3MF = needs3MF, hostsNeed3MF = hostsNeed3MF
                 let result = try await engine.slice(project, pictures: pictureSource) { step in Task { @MainActor in self.show(step) } }
                 let folder = Self.exportFolder.appending(path: UUID().uuidString)
-                output = try await Self.prepare(result, revision: sliced, needs3MF: needs3MF, in: folder, device: Graphics.shared?.device)
+                output = try await Self.prepare(result, revision: sliced, needs3MF: needs3MF, hostsNeed3MF: hostsNeed3MF, in: folder, device: Graphics.shared?.device)
                 keepExport(folder)
                 slicing = .idle
                 finished()
@@ -1572,13 +1581,13 @@ final class Workspace {
     func finishSlicing() async { await job?.value }
 
     /// Writes the G-code and prepares the picture, away from the main thread.
-    private nonisolated static func prepare(_ result: any SliceResult, revision: Int, needs3MF: Bool, in folder: URL, device: (any MTLDevice)?) async throws -> Output {
+    private nonisolated static func prepare(_ result: any SliceResult, revision: Int, needs3MF: Bool, hostsNeed3MF: Bool, in folder: URL, device: (any MTLDevice)?) async throws -> Output {
         try await Task.detached {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appending(path: fileName(result.summary.filename))
             try result.exportGCode(to: file)
             let preview = try result.preview()
-            return Output(result: result, preview: preview, scene: device.flatMap { ToolpathScene(preview: preview, device: $0) }, file: file, revision: revision, needs3MF: needs3MF)
+            return Output(result: result, preview: preview, scene: device.flatMap { ToolpathScene(preview: preview, device: $0) }, file: file, revision: revision, needs3MF: needs3MF, hostsNeed3MF: hostsNeed3MF)
         }.value
     }
 
