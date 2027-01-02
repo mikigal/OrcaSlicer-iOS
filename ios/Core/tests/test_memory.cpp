@@ -1,6 +1,8 @@
 // What keeps the memory of a slice small. iOS ends an app that takes too much.
 #include "support.hpp"
 
+#include <libslic3r/Format/STL.hpp>
+#include <libslic3r/GCode.hpp>
 #include <libslic3r/GCode/GCodeProcessor.hpp>
 #include <libslic3r/Layer.hpp>
 #include <libslic3r/Model.hpp>
@@ -11,11 +13,14 @@
 
 #include <algorithm>
 
+#include <malloc/malloc.h>
+
 using namespace Slic3r;
 
 namespace Slic3r {
 void reserve_moves(std::vector<GCodeProcessorResult::MoveVertex> &moves, const Print *print);
 void release_layers_of(const Print *print);
+void release_layers(const Print &print, const std::vector<GCode::LayerToPrint> &layers, SeamPlacer &seams);
 }
 
 // A print of the engine, without the contract in between.
@@ -51,6 +56,14 @@ static TriangleMesh mushroom() // needs supports
     return mesh;
 }
 
+// Memory that the program has asked for and not freed. It does not depend on what the system does with the rest.
+static size_t in_use()
+{
+    malloc_statistics_t statistics = {};
+    ::malloc_zone_statistics(nullptr, &statistics);
+    return statistics.size_in_use;
+}
+
 TEST_CASE("The moves of a print fit into the memory that is reserved for them", "[slicing][memory]")
 {
     const auto check = [](Sliced &sliced) {
@@ -62,8 +75,8 @@ TEST_CASE("The moves of a print fit into the memory that is reserved for them", 
     };
     SECTION("With long lines")
     {
-        Sliced cube(TriangleMesh(make_cube(40., 40., 10.)));
-        check(cube);
+        Sliced plate(TriangleMesh(make_cube(90., 90., 1.)));
+        check(plate);
     }
     SECTION("With short lines")
     {
@@ -96,7 +109,7 @@ TEST_CASE("Layers are released when they are in the G-code", "[slicing][memory]"
                 const auto &regions = layer->regions();
                 layers += std::any_of(regions.begin(), regions.end(), [](const LayerRegion *region) {
                     return region->has_extrusions() || !region->slices.empty() || !region->fill_surfaces.empty() ||
-                           !region->fill_expolygons.empty() || !region->fill_no_overlap_expolygons.empty();
+                           !region->fill_expolygons.empty() || !region->fill_no_overlap_expolygons.empty() || !region->raw_slices.empty();
                 });
             }
             for (const SupportLayer *layer : object->support_layers())
@@ -131,4 +144,76 @@ TEST_CASE("Layers are released when they are in the G-code", "[slicing][memory]"
         CHECK(layers > 40);
         CHECK(count_layers(sliced.print) == layers);
     }
+}
+
+TEST_CASE("Released layers take no memory", "[slicing][memory]")
+{
+    Sliced sliced(mushroom(), [](DynamicPrintConfig &config) {
+        config.set("enable_support", true);
+        config.set("raft_layers", 3); // the seams are not counted from there
+    });
+    const PrintObject *object = sliced.print.objects().front();
+    REQUIRE(object->layers().front()->id() == 3);
+    SeamPlacer  seams;
+    seams.init(sliced.print, [] {});
+    const auto &places = seams.m_seam_per_object.at(object).layers;
+    const auto  has_places = [](const PrintObjectSeamData::LayerSeams &layer) { return !layer.points.empty() && layer.points_tree; };
+    REQUIRE(places.size() == object->layers().size());
+    REQUIRE(std::all_of(places.begin(), places.end(), has_places));
+
+    release_layers_of(&sliced.print);
+    std::vector<GCode::LayerToPrint> layers(1);
+    layers.front().object_layer = object->layers()[20];
+    release_layers(sliced.print, layers, seams);
+    for (size_t i = 0; i < places.size(); ++i)
+        CHECK(has_places(places[i]) == (i != 20));
+
+    // The paths are really gone, and not only out of the lists.
+    size_t paths = 0;
+    layers.clear();
+    for (const Layer *layer : object->layers()) {
+        for (LayerRegion *region : layer->regions()) {
+            region->slices = region->fill_surfaces = {};
+            region->raw_slices = region->fill_expolygons = region->fill_no_overlap_expolygons = {};
+            for (const ExtrusionEntityCollection *collection : {&region->perimeters, &region->fills})
+                for_each_extrusion_path(*collection, [&](const ExtrusionPath &) { ++paths; });
+        }
+        layers.emplace_back().object_layer = layer;
+    }
+    seams = {};
+    const size_t before = in_use();
+    release_layers(sliced.print, layers, seams);
+    CHECK(paths > 400);
+    CHECK(in_use() + paths * sizeof(ExtrusionPath) < before);
+}
+
+TEST_CASE("A slice gives back its layers while it writes the G-code", "[slicing][memory]")
+{
+    Engine            engine;
+    TriangleMesh      cone(make_cone(40., 30.));
+    const std::string file = (engine.folder.path / "cone.stl").string();
+    REQUIRE(store_stl(file.c_str(), &cone, true));
+    Project           project(engine, {file});
+
+    // The core says when each layer begins. The memory for the moves is reserved before the first one.
+    std::vector<double> megabytes;
+    Slice               slice(project);
+    {
+        std::scoped_lock lock(slice.mutex);
+        slice.on_progress = [&](int32_t percent) {
+            if (percent == 80)
+                megabytes.push_back(in_use() / 1e6);
+        };
+    }
+    REQUIRE(slice.wait() == SC_OK);
+    REQUIRE(megabytes.size() > 140);
+    CHECK(megabytes[2] - megabytes.back() > 5.); // 9 MB less; it was 2 MB more when the layers stayed
+}
+
+TEST_CASE("Points are in the system's memory, except for many at once", "[memory]")
+{
+    const Points few(1000), many(100000);
+    CHECK(::malloc_size(few.data()) >= few.size() * sizeof(Point));
+    CHECK(::malloc_size(many.data()) == 0);
+    CHECK(Points(few).data() != few.data());
 }
