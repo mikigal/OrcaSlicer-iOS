@@ -1,5 +1,6 @@
 import Foundation
 import SlicerEngine
+import SlicerPrinters
 import Testing
 @testable import SlicerApp
 
@@ -20,6 +21,23 @@ struct PrinterStoreTests {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).gcode")
         try "G28\n".write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+
+    /// iOS refuses to search for a service that is not in Info.plist, and the search would only find less.
+    @Test func theAppMaySearchForAllServices() throws {
+        let allowed = try #require(Bundle.main.object(forInfoDictionaryKey: "NSBonjourServices") as? [String])
+        #expect(Set(allowed) == Set(PrinterSearch.bonjourServices))
+    }
+
+    @Test func aFoundPrinterIsKnownByItsNumberOrAddress() throws {
+        let store = PrinterStore(service: MockPrinterService(), defaults: nil, isSimulated: true)
+        let bambu = FoundPrinter(id: "1", name: "P1S", link: .bambuLAN, address: "192.168.0.9", serialNumber: "00M1"), voron = FoundPrinter(id: "2", name: "voron", link: .moonraker, address: "Voron.local")
+        #expect(!store.knows(bambu) && !store.knows(voron))
+        // It has got another address since.
+        try store.add(Printer(name: "Mine", link: .bambuLAN, address: "192.168.0.7", serialNumber: "00M1"), PrinterSecret("1"))
+        try store.add(Printer(name: "Klipper", link: .moonraker, address: "voron.local"), PrinterSecret(""))
+        #expect(store.knows(bambu) && store.knows(voron))
+        #expect(!store.knows(FoundPrinter(id: "3", name: "voron", link: .octoprint, address: "voron.local")))
     }
 
     @Test func printersAreRememberedWithoutTheirSecrets() throws {

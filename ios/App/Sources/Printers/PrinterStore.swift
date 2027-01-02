@@ -21,6 +21,27 @@ private extension Printer {
     }
 }
 
+extension Printer {
+    /// As it has announced itself. Anybody can announce anything, so a person still confirms it and enters the access data.
+    init(_ found: FoundPrinter) {
+        self.init(name: found.name, link: found.link, address: found.address, serialNumber: found.serialNumber)
+    }
+}
+
+#if DEBUG
+nonisolated private extension AsyncStream<PrinterSearchResults> {
+    /// Two printers that nobody has added, and then the one of the demo.
+    static var demo: Self {
+        Self { continuation in
+            continuation.yield(.init(printers: [
+                FoundPrinter(id: "1", name: "Garage", link: .bambuLAN, address: "192.168.0.21", serialNumber: "00M123", model: "Bambu Lab P1S"),
+                FoundPrinter(id: "2", name: "voron", link: .moonraker, address: "voron.local:7125"),
+            ], problems: [.init(.failed, "Printers of Bambu Lab may be missing here, because the app cannot listen for them at the moment.")]))
+        }
+    }
+}
+#endif
+
 extension PrinterLink {
     /// It starts to print whatever arrives, so sending is starting.
     nonisolated var printsEveryFile: Bool { self == .ultimaker }
@@ -37,11 +58,15 @@ final class PrinterStore {
             let store = PrinterStore(service: MockPrinterService(step: .milliseconds(LaunchOptions.current.usesFastPrinters ? 10 : 100)), defaults: nil, isSimulated: true)
             let camera = MockCamera()
             store.cameras = { _, _ in camera }
-            if LaunchOptions.current.hasDemoPrinter { store.addDemo() }
+            if LaunchOptions.current.hasDemoPrinter {
+                store.addDemo()
+                store.search = { .demo }
+            }
             return store
         }
         #endif
-        let texts = Bundle(for: BambuPrinterService.self).url(forResource: "Printers", withExtension: nil)?.appending(path: "bambu-errors.json")
+        let folder = Bundle(for: BambuPrinterService.self).url(forResource: "Printers", withExtension: nil)
+        let texts = folder?.appending(path: "bambu-errors.json")
         var ports = BambuPorts()
         if let files = LaunchOptions.current.printerFilesPort { ports.files = files }
         if let video = LaunchOptions.current.printerVideoPort { ports.video = video }
@@ -49,6 +74,7 @@ final class PrinterStore {
         let links = PrinterLink.allCases.filter { $0 == .bambuLAN || hosts != nil && !$0.printsEveryFile }
         let store = PrinterStore(service: PrinterServices(bambu: bambu, hosts: hosts ?? bambu), links: links, defaults: LaunchOptions.current.usesMockEngine ? nil : .standard,
                                  cloud: LaunchOptions.current.usesMockEngine ? nil : KeychainCloud(), isSimulated: false)
+        store.search = results(of: PrinterSearch(models: BambuModelNames(contentsOf: folder?.appending(path: "bambu-models.json"))))
         store.cameras = { printer, secret in printer.link == .bambuLAN ? bambu.camera(of: printer, secret: secret) : nil }
         return store
     }()
@@ -77,6 +103,12 @@ final class PrinterStore {
     var allowsPrints = false { didSet { defaults?.set(allowsPrints, forKey: Self.allowsKey) } }
     /// The printer that another screen wants to see.
     var wanted: UUID?
+
+    /// Looks for printers in the network as long as somebody reads the results. nil when this build cannot.
+    private(set) var search: (@Sendable () async -> AsyncStream<PrinterSearchResults>)?
+    private nonisolated static func results(of search: PrinterSearch) -> @Sendable () async -> AsyncStream<PrinterSearchResults> { { await search.results() } }
+    /// Whether a person has added it already.
+    func knows(_ found: FoundPrinter) -> Bool { printers.contains(where: { $0.isSamePrinter(as: Printer(found)) }) }
 
     /// The camera of a printer, when the app can show it.
     private var cameras: (Printer, PrinterSecret) -> (any PrinterCamera)? = { _, _ in nil }

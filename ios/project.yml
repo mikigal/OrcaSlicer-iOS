@@ -64,7 +64,7 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROVISIONING_PROFILE)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: App/Config/Info.plist
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "To send prints to printers in your network and to show what they are doing."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "To find printers in your network, to send prints to them and to show what they are doing."
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_DISPLAY_NAME)
         # All encryption is the system's (TLS, hashes), which is exempt. Change this before adding any other.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -120,6 +120,7 @@ targets:
     sources:
       - path: Printers/Bambu
         excludes: ["README.md"]
+      - path: Printers/Search
       # bambu-errors.json, written by ios/scripts/core/printer_errors.py before XcodeGen runs.
       - path: build/Generated/Printers
         type: folder

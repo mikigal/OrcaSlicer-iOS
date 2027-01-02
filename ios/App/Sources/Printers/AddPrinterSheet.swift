@@ -1,4 +1,5 @@
 import SlicerEngine
+import SlicerPrinters
 import SwiftUI
 
 /// Asks how a printer is reached and for its access data, tries the connection, and saves it.
@@ -6,6 +7,9 @@ struct AddPrinterSheet: View {
     let store: PrinterStore
     var editing: Printer?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var results = PrinterSearchResults()
 
     var body: some View {
         NavigationStack {
@@ -16,12 +20,20 @@ struct AddPrinterSheet: View {
                     PrinterForm(store: store, link: store.links[0], editing: nil) { dismiss() }
                 } else {
                     List {
-                        Section { row(.bambuLAN) }
+                        if store.search != nil { inTheNetwork }
+                        Section { row(.bambuLAN) } header: {
+                            if store.search != nil { Text("By Address").foregroundStyle(Color.subdued) }
+                        }
                         Section {
                             ForEach(store.links.filter { $0 != .bambuLAN }, id: \.self, content: row)
                         } header: {
                             Text("Other Printers").foregroundStyle(Color.subdued)
                         }
+                    }
+                    // Only while somebody looks at the list.
+                    .task(id: phase) {
+                        guard phase == .active, let search = store.search else { return }
+                        for await now in await search() { results = now }
                     }
                     .navigationTitle("Add Printer")
                     .navigationBarTitleDisplayMode(.inline)
@@ -32,6 +44,39 @@ struct AddPrinterSheet: View {
             }
         }
         .blocksMenuBar()
+    }
+
+    private var inTheNetwork: some View {
+        Section {
+            // Only those that the app can use.
+            ForEach(results.printers.filter { store.links.contains($0.link) }) { found in
+                let isKnown = store.knows(found)
+                NavigationLink { PrinterForm(store: store, link: found.link, editing: nil, found: found) { dismiss() } } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(found.name)
+                        Text([found.model ?? found.link.title, found.address].joined(separator: ", ")).font(.footnote).foregroundStyle(Color.subdued)
+                        if isKnown { Text("Already added").font(.footnote).foregroundStyle(Color.subdued) }
+                    }
+                }
+                .disabled(isKnown)
+                .accessibilityIdentifier(AccessibilityID.Printers.found(found.name))
+            }
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Looking for printers").foregroundStyle(Color.subdued)
+            }
+            .accessibilityElement(children: .combine)
+        } header: {
+            Text("In Your Network").foregroundStyle(Color.subdued)
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(results.problems, id: \.message) { Text($0.message.fromPrinter) }
+                if results.problems.contains(where: { $0.kind == .localNetworkDenied }) {
+                    Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }.font(.footnote).tint(.actionText)
+                }
+            }
+            .foregroundStyle(Color.subdued)
+        }
     }
 
     private func row(_ link: PrinterLink) -> some View {
@@ -60,15 +105,15 @@ private struct PrinterForm: View {
     @State private var problem: PrinterError?
     @State private var fingerprint: String?
 
-    init(store: PrinterStore, link: PrinterLink, editing: Printer?, done: @escaping () -> Void) {
+    init(store: PrinterStore, link: PrinterLink, editing: Printer?, found: FoundPrinter? = nil, done: @escaping () -> Void) {
         self.store = store
         self.link = link
         self.editing = editing
         self.done = done
         _id = State(initialValue: editing?.id ?? UUID())
-        _name = State(initialValue: editing?.name ?? "")
-        _address = State(initialValue: editing?.address ?? "")
-        _serial = State(initialValue: editing?.serialNumber ?? "")
+        _name = State(initialValue: editing?.name ?? found?.name ?? "")
+        _address = State(initialValue: editing?.address ?? found?.address ?? "")
+        _serial = State(initialValue: editing?.serialNumber ?? found?.serialNumber ?? "")
         _user = State(initialValue: editing?.user ?? "")
         _certificate = State(initialValue: editing?.certificate)
     }

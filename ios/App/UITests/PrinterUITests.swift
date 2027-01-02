@@ -51,6 +51,29 @@ final class PrinterUITests: AppUITestCase {
         assertVisible(AccessibilityID.Printers.emptyState)
     }
 
+    /// What a printer says about itself is in the form already. The rest is as for any other.
+    func testAddingAPrinterFromTheNetwork() throws {
+        launch(screen: "printers", "-printers", "demo")
+        element(AccessibilityID.Printers.add).tap()
+        let found = element(AccessibilityID.Printers.found("Garage"))
+        XCTAssertTrue(found.waitForExistence(timeout: 10) && element(AccessibilityID.Printers.found("voron")).exists)
+        capture("printers-found")
+        try auditAccessibility()
+        found.tap()
+        assertValue(element(AccessibilityID.Printers.address), "192.168.0.21")
+        capture("printers-found-form")
+        type("12345678\n", into: AccessibilityID.Printers.secret)
+        for _ in 0..<4 where !element(AccessibilityID.Printers.connect).isHittable { app.swipeUp() }
+        element(AccessibilityID.Printers.connect).tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        app.alerts.buttons["Trust This Printer"].tap()
+        XCTAssertTrue(element(AccessibilityID.Printers.printer("Garage")).waitForExistence(timeout: 10))
+        element(AccessibilityID.Printers.add).tap()
+        XCTAssertTrue(found.waitForExistence(timeout: 10))
+        XCTAssertFalse(found.isEnabled)
+        capture("printers-found-known")
+    }
+
     func testAnOfflinePrinterCanBeSaved() {
         launch(screen: "printers")
         element(AccessibilityID.Printers.addFirst).tap()

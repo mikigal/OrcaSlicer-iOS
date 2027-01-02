@@ -937,6 +937,16 @@
         }
       }
     },
+    "Already added" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Już dodana"
+          }
+        }
+      }
+    },
     "Also adds the presets of %@." : {
       "localizations" : {
         "pl" : {
@@ -1133,6 +1143,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Na podstawie projektów"
+          }
+        }
+      }
+    },
+    "By Address" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po adresie"
           }
         }
       }
@@ -2179,6 +2199,16 @@
         }
       }
     },
+    "In Your Network" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W Twojej sieci"
+          }
+        }
+      }
+    },
     "Inner Wall" : {
       "localizations" : {
         "pl" : {
@@ -2575,6 +2605,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wczytywanie profili"
+          }
+        }
+      }
+    },
+    "Looking for printers" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukam drukarek"
           }
         }
       }
@@ -3130,6 +3170,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otwórz jej stronę internetową"
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz Ustawienia"
           }
         }
       }

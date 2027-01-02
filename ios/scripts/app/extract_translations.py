@@ -171,7 +171,7 @@ def printer_errors(language):
 def printer_sentences():
     """What the clients can say: whole sentences from Swift, and pieces of them from C++."""
     whole, pieces = {}, {}
-    for path in sorted(PRINTERS.glob("Bambu/*.swift")) + sorted(PRINTERS.glob("Hosts/Swift/*.swift")):
+    for path in sorted(PRINTERS.glob("Bambu/*.swift")) + sorted(PRINTERS.glob("Search/*.swift")) + sorted(PRINTERS.glob("Hosts/Swift/*.swift")):
         for text in re.findall(r'"((?:[^"\\\n]|\\[^(]|\\\((?:[^()]|\([^()]*\))*\))*)"', path.read_text(encoding="utf-8")):
             whole[re.sub(r"\\\((?:[^()]|\([^()]*\))*\)", "%@", text).replace('\\"', '"')] = None
     for path in sorted(PRINTERS.glob("Hosts/src/*.cpp")) + sorted(PRINTERS.glob("Hosts/src/*.mm")):

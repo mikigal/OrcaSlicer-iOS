@@ -233,6 +233,7 @@ nonisolated enum AccessibilityID {
         static let problem = "printers.form.problem"
         static let saveAnyway = "printers.form.saveAnyway"
         static func printer(_ name: String) -> String { "printers.printer.\(name)" }
+        static func found(_ name: String) -> String { "printers.found.\(name)" }
         /// A raw value of PrinterLink.
         static func link(_ link: String) -> String { "printers.link.\(link)" }
     }

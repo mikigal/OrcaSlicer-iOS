@@ -56,6 +56,20 @@ final class RealConnectionUITests: AppUITestCase {
         capture("real-sent")
     }
 
+    /// Both announce themselves on this Mac, as real ones do in a network.
+    func testFindingPrinters() throws {
+        let printer = try printer()
+        launch(screen: "printers", "-printers", "real", "-printer-files-port", printer.filesPort)
+        element(AccessibilityID.Printers.addFirst).tap()
+        let bambu = element(AccessibilityID.Printers.found("Mock Garage"))
+        XCTAssertTrue(bambu.waitForExistence(timeout: 30))
+        XCTAssertTrue(element(AccessibilityID.Printers.found("Mock Workshop")).waitForExistence(timeout: 30))
+        capture("real-found")
+        bambu.tap()
+        XCTAssertEqual(element(AccessibilityID.Printers.serial).value as? String, printer.serial)
+        capture("real-found-form")
+    }
+
     /// Chooses the kind of printer, fills in the form and connects.
     private func add(_ link: String, _ fields: [(String, String)]) {
         element(AccessibilityID.Printers.addFirst).tap()

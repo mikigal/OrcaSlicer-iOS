@@ -38,6 +38,15 @@
 			</array>
 		</dict>
 	</array>
+	<!-- PrinterSearch.bonjourServices; a test compares them. iOS refuses to search for anything else. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_prusalink._tcp</string>
+		<string>_octoprint._tcp</string>
+		<string>_moonraker._tcp</string>
+		<string>_ultimaker._tcp</string>
+		<string>_http._tcp</string>
+	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<!-- Most print hosts speak plain HTTP. This allows it for IP addresses and local names only. -->

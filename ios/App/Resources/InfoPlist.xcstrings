@@ -44,13 +44,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To send prints to printers in your network and to show what they are doing."
+            "value" : "To find printers in your network, to send prints to them and to show what they are doing."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aby wysyłać wydruki do drukarek w Twojej sieci i pokazywać, co robią."
+            "value" : "Aby znajdować drukarki w Twojej sieci, wysyłać do nich wydruki i pokazywać, co robią."
           }
         }
       }

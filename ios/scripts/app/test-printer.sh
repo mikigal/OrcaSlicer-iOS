@@ -11,9 +11,9 @@ port=18883 files=10990 video=10322 serial=00M09A123456789 code=12345678
 log="$BUILD_DIR/mock-printer.log"
 mkdir -p "$BUILD_DIR"
 folder="$(mktemp -d)"
-"$IOS_DIR/Printers/mock/bambu_mock.py" --mqtt-port $port --ftps-port $files --video-port $video --serial $serial --code $code "$@" >"$log" 2>&1 &
+"$IOS_DIR/Printers/mock/bambu_mock.py" --mqtt-port $port --ftps-port $files --video-port $video --serial $serial --code $code --announce --name "Mock Garage" "$@" >"$log" 2>&1 &
 mock=$!
-trap 'kill $mock 2>/dev/null || true; exec 3>&- 4>&-; rm -rf "$folder"' EXIT
+trap 'kill $mock ${announcement:-} 2>/dev/null || true; exec 3>&- 4>&-; rm -rf "$folder"' EXIT
 for _ in $(seq 50); do
     nc -z 127.0.0.1 $port 2>/dev/null && break
     kill -0 $mock 2>/dev/null || die "the pretended printer did not start, see $log"
@@ -35,6 +35,9 @@ host() { # name, options, descriptor
 hosts=""
 host octoprint '{"key": "abc"}' 3
 host moonraker '{}' 4
+# As OctoPrint does it, on this Mac only. The address leads nowhere; the app only has to find it.
+dns-sd -i lo0 -R 'OctoPrint instance "Mock Workshop"' _octoprint._tcp local. 5000 >/dev/null 2>&1 3>&- 4>&- &
+announcement=$!
 
 status=0
 TEST_RUNNER_SLICER_MOCK_PRINTER="$port,$files,$serial,$code,$video" TEST_RUNNER_SLICER_MOCK_HOSTS="$hosts" \
