@@ -2,10 +2,12 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <boost/filesystem/operations.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -16,6 +18,7 @@
 
 using Catch::Approx;
 using nlohmann::json;
+namespace fs = boost::filesystem;
 
 // The G-code without the line that holds the time of slicing.
 static std::string without_timestamp(const std::string &gcode)
@@ -253,6 +256,78 @@ TEST_CASE("Choosing a printer puts the prime tower on its plate", "[slicing][tow
         CHECK(y > plate - 80);
         CHECK(y < plate - 30);
     }
+}
+
+static std::array<double, 2> tower_place(const json &settings)
+{
+    return {std::stod(settings["wipe_tower_x"][0].get<std::string>()), std::stod(settings["wipe_tower_y"][0].get<std::string>())};
+}
+
+TEST_CASE("The prime tower moves when it does not fit any more", "[slicing][tower]")
+{
+    // The vendor, the printer, and the number of filaments, which come after the printer.
+    const auto [vendor, printer, filaments] = GENERATE(
+        std::tuple("BBL", "Bambu Lab A1 mini 0.2 nozzle", 4),       // a small plate
+        std::tuple("Creality", "Creality Hi 0.4 nozzle", 2),        // a tower that is turned by 90 degrees
+        std::tuple("Snapmaker", "Snapmaker A250 QSKit (0.4 nozzle)", 4), // a strip at the back that cannot be used
+        std::tuple("Anycubic", "Anycubic Kobra 3 0.4 nozzle", 4),   // a frame that cannot be used
+        std::tuple("Artillery", "Artillery M1 Pro 0.2 nozzle", 4)); // a plate that is not a rectangle
+    CAPTURE(printer);
+    Engine engine(nullptr);
+    REQUIRE(sc_vendor_install(engine.handle, vendor, engine.error.out()) == SC_OK);
+    REQUIRE(engine.select(SC_PRESET_PRINTER, printer) == SC_OK);
+    const std::string filament = engine.selection()["filaments"][0];
+    for (int32_t slot = int32_t(engine.selection()["filaments"].size()); slot < filaments; ++slot)
+        REQUIRE(engine.select(SC_PRESET_FILAMENT, filament.c_str(), slot) == SC_OK);
+    REQUIRE(engine.set(SC_PRESET_PROCESS, "sparse_infill_filament_id", "2") == SC_OK);
+    if (filaments > 2) {
+        REQUIRE(engine.set(SC_PRESET_PROCESS, "internal_solid_filament_id", "3") == SC_OK);
+        REQUIRE(engine.set(SC_PRESET_PROCESS, "top_surface_filament_id", "4") == SC_OK);
+    }
+    CHECK(slice_cube(engine).find("Prime tower") != std::string::npos);
+}
+
+TEST_CASE("The prime tower moves to a free place, for slicing, saving and arranging alike", "[slicing][tower]")
+{
+    Engine            engine("Bambu Lab A1 mini 0.2 nozzle");
+    const std::string filament = engine.selection()["filaments"][0];
+    for (int32_t slot = 1; slot < 4; ++slot)
+        REQUIRE(engine.select(SC_PRESET_FILAMENT, filament.c_str(), slot) == SC_OK);
+    const auto save = [&engine](Project &project, const std::string &name) {
+        const fs::path path = engine.folder.path / name;
+        REQUIRE(sc_project_export_3mf(project.handle, path.c_str(), nullptr, engine.error.out()) == SC_OK);
+        return tower_place(saved_settings(path));
+    };
+    Project    project(engine, {model("20mm_cube.obj")});
+    const auto first = save(project, "one-filament.3mf"); // no tower is printed
+    for (const auto &[key, slot] : {std::pair("sparse_infill_filament_id", "2"), std::pair("internal_solid_filament_id", "3"), std::pair("top_surface_filament_id", "4")})
+        REQUIRE(engine.set(SC_PRESET_PROCESS, key, slot) == SC_OK);
+    const auto free = save(project, "moved.3mf");
+    CHECK(free != first);
+
+    // An object where it would go now.
+    REQUIRE(project.place({{free[0] + 15, free[1] + 15, 0}, {0, 0, 0}, {1, 1, 1}}) == SC_OK);
+    const auto other = save(project, "object-in-the-way.3mf");
+    CHECK(other != free);
+    Slice           slice(project);
+    const sc_status status = slice.wait();
+    INFO(engine.error.message());
+    REQUIRE(status == SC_OK);
+    CHECK(slice.summary()["warnings"].empty());
+    const std::string gcode = slice.gcode();
+    CHECK(std::stod(used_setting(gcode, "wipe_tower_x")) == Approx(other[0]).margin(0.001));
+    CHECK(std::stod(used_setting(gcode, "wipe_tower_y")) == Approx(other[1]).margin(0.001));
+
+    // A new object keeps clear of it.
+    REQUIRE(project.add(model("20mm_cube.obj")) == SC_OK);
+    char          *report = nullptr;
+    const uint64_t added  = project.objects()[1]["id"];
+    REQUIRE(sc_project_arrange(project.handle, &added, 1, nullptr, &report, engine.error.out()) == SC_OK);
+    sc_string_free(report);
+    CHECK(save(project, "arranged.3mf") == other);
+    Slice again(project);
+    REQUIRE(again.wait() == SC_OK);
+    CHECK(again.summary()["warnings"].empty());
 }
 
 TEST_CASE("Canceling", "[slicing]")

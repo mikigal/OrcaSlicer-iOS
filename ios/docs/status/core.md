@@ -10,7 +10,6 @@ Developer: Mikołaj Gałązka
 
 ## Next
 
-- The prime tower when filaments are added after the printer, see Known problems
 - What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
 - The app lane's wishes, in its order: saving user presets, which settings are enabled (`ConfigManipulation`), more preview colours, load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
@@ -36,12 +35,13 @@ Developer: Mikołaj Gałązka
 - C0.4 on a real iPhone: measured by the app lane on an iPhone 15 Pro, see its status file.
 - **Contract version 8**: orienting objects for printing and arranging them on the plate. The engine does the work; what goes in follows the buttons of the desktop app. 12 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlateToolRules.swift`). `compare-desktop.sh` arranges four plates with both programs: the places are the same to 0.01 mm. Orienting has no such comparison, because the desktop's command line uses other parameters than its window, which we follow. On the Mac a million triangles take 2.6 s to orient, with 270 MB more at the peak, and 0.12 s to arrange; 40 models are arranged in 0.06 s. Not measured on a phone.
 - Choosing a printer puts the prime tower on its plate, as in the desktop app. Before, it stayed at 15, 220, and prints with two filaments failed on an A1 mini and many others. Checked with a cube in two filaments on 834 printers, one for each kind of plate and nozzle: 306 that failed for this reason print now, and none got worse. A project keeps the place of its own tower. The desktop release slices such projects for an X1 Carbon and an A1 mini to our toolpaths, but for 0.001 mm in one line that levels the plate.
+- **The prime tower keeps its place on the plate when filaments are added later**, and for turned towers (Creality Hi), plates that are not rectangles and areas a printer cannot use. It also moves away from objects. The core does this for slicing, arranging and saving, and the place in the settings stays as it is. The desktop app corrects the place too, but not for the last three cases. Checked with a cube in two and in four filaments on 831 printers: 126 slices that failed work now, and none got worse. Not compared with the desktop release, which is not on this Mac.
 
 ## Known problems
 
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
-- **A prime tower for three or more filaments can still stick out of the plate**, when they are added after the printer was chosen: "Prime tower is partially outside the printable area". Its place has room for the filaments that are selected when the printer changes, and for two at least. The desktop app also corrects it whenever filaments or models change. With four filaments 158 of 834 printers fail, among them five of Bambu Lab with a 0.2 mm nozzle. 13 of them, none of Bambu Lab, had room at the old place and fail only since the tower moves. Choosing the printer again with all filaments selected helps for 147 of them, and for all five of Bambu Lab.
-- The Creality Hi fails with two filaments already: its profile turns the tower by 90 degrees, which the desktop app does not consider either when it places the tower. Setting `wipe_tower_rotation_angle` to 0 helps.
+- With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
+- Slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, and cannot be canceled. The loop is in the engine, in `WipeTower2::finish_layer()`. The cause is not examined.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - Boost.Log uses `__ulock_wait2` and `__ulock_wake`, which are private system calls. App Store review can reject them; build Boost without them before the first upload.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.

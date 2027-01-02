@@ -1,6 +1,7 @@
 // Saving the plate as a project, like Plater::save_project() and Plater::export_3mf() in the desktop app.
 #include "engine.hpp"
 #include "picture.hpp"
+#include "prime_tower.hpp"
 #include "project.hpp"
 #include "settings.hpp"
 
@@ -36,6 +37,17 @@ static void list_changed_filament_settings(const sc_engine &engine, DynamicPrint
     }
 }
 
+// The place where a slice puts the tower now.
+static void place_prime_tower(sc_project &project, DynamicPrintConfig &config)
+{
+    DynamicPrintConfig settings = core::slicing_config(project.engine);
+    Print              print;
+    print.is_BBL_printer() = project.engine.presets.is_bbl_vendor();
+    print.apply(project.model, settings);
+    if (core::fit_prime_tower(print, settings, core::all_instances(project.model)))
+        config.apply_only(settings, {"wipe_tower_x", "wipe_tower_y"});
+}
+
 static constexpr int PICTURE_SIZE = 512; // the desktop app's THUMBNAIL_SIZE_3MF
 
 static void write_project(sc_project &project, const std::string &path, const sc_picture_source *pictures)
@@ -48,6 +60,7 @@ static void write_project(sc_project &project, const std::string &path, const sc
         config = presets.full_config_secure(); // without addresses and passwords of printers
     }
     list_changed_filament_settings(project.engine, config);
+    place_prime_tower(project, config);
 
     PlateData plate;
     plate.plate_index      = 0;

@@ -1,11 +1,11 @@
 // Orienting and arranging. The engine does the work; what goes in and how the result is used follows OrientJob.cpp and
 // ArrangeJob.cpp of the desktop app, for a single plate.
 #include "engine.hpp"
+#include "prime_tower.hpp"
 #include "project.hpp"
 
 #include <libslic3r/ClipperUtils.hpp>
 #include <libslic3r/ExclusionVolumeGeometry.hpp>
-#include <libslic3r/FilamentMixer.hpp>
 #include <libslic3r/GCode/WipeTower.hpp>
 #include <libslic3r/GCode/WipeTowerEstimate.hpp>
 #include <libslic3r/ModelArrange.hpp>
@@ -147,18 +147,15 @@ static double own_gap(ArrangeParams params, ArrangePolygons placed, const Dynami
 // The prime tower as the engine expects it before slicing. Nothing when the plate prints none.
 static ArrangePolygons prime_tower(const Print &print, const DynamicPrintConfig &full_config, ArrangeParams &params, const ArrangePolygons &placed)
 {
-    const PrintConfig   &config    = print.config();
-    const int            filaments = int(print.extruders(true).size());
-    const int            instances = int(print.num_object_instances());
-    const WipeTowerData &tower     = print.wipe_tower_data(filaments);
-    if (!print.has_wipe_tower() || filaments == 0 || tower.depth <= 0. ||
-        !prime_tower_is_printed(config, config.print_sequence.value, filaments, instances, has_any_mixed_filament(config.filament_is_mixed.values)))
+    const PrintConfig   &config = print.config();
+    const WipeTowerData *tower  = core::printed_prime_tower(print);
+    if (tower == nullptr)
         return {};
     double height = 0.;
     for (const ArrangePolygon &item : placed)
         height = std::max(height, item.height);
-    const Polygon outline = estimate_wipe_tower_first_layer_outline(config, resolve_wipe_tower_type(config), tower.width, tower.depth, height);
-    Polygons      grown   = offset(outline, scaled<float>(tower.brim_width));
+    const Polygon outline = estimate_wipe_tower_first_layer_outline(config, resolve_wipe_tower_type(config), tower->width, tower->depth, height);
+    Polygons      grown   = offset(outline, scaled<float>(tower->brim_width));
     if (params.compacted_tower && !grown.empty()) {
         // It stays low, so the toolhead comes down next to it and needs room.
         const Polygons           base = offset(grown.front(), float(scale_(compacted_tower_footprint_padding(config, 0.))));
@@ -207,11 +204,17 @@ static ArrangeParams arrange_params(const Print &print, const sc_arrange_options
 // The IDs of the objects for which there is no room.
 static std::set<uint64_t> arrange(sc_project &project, const std::vector<ModelObject *> &objects, const sc_arrange_options &options)
 {
-    const DynamicPrintConfig config = core::slicing_config(project.engine);
-    const bool               is_bbl = project.engine.presets.is_bbl_vendor();
-    Print                    print;
+    DynamicPrintConfig config = core::slicing_config(project.engine);
+    const bool         is_bbl = project.engine.presets.is_bbl_vendor();
+    Print              print;
     print.is_BBL_printer() = is_bbl;
     print.apply(project.model, config);
+    std::vector<const ModelInstance *> staying;
+    for (const ModelInstance *instance : core::all_instances(project.model))
+        if (std::find(objects.begin(), objects.end(), instance->get_object()) == objects.end())
+            staying.push_back(instance);
+    if (core::fit_prime_tower(print, config, staying))
+        print.apply(project.model, config);
     ArrangeParams params = arrange_params(print, options);
 
     struct Item

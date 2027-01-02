@@ -2,6 +2,7 @@
 // BackgroundSlicingProcess::process_fff().
 #include "engine.hpp"
 #include "picture.hpp"
+#include "prime_tower.hpp"
 #include "project.hpp"
 #include "result.hpp"
 
@@ -156,6 +157,8 @@ void sc_job::process_and_export()
 
     const size_t filament_count = config.option<ConfigOptionStrings>("filament_type")->values.size();
     print->apply(model, config);
+    if (core::fit_prime_tower(*print, config, core::all_instances(model)))
+        print->apply(model, config);
     Model::setExtruderParams(config, int(filament_count));
     Model::setPrintSpeedTable(config, print->config());
 
