@@ -28,8 +28,11 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
                     process.layer_height=0.28 or, for a list, 'filament.nozzle_temperature=["210","210"]'
   --position X,Y,Z  centre and height of the model on the plate; with --rotation X,Y,Z in degrees and
                     --scale X,Y,Z, where 1 is the original size. Only for a single object.
+  --orient          turn the models to the side on which they print best, after the options above
+  --arrange         spread the models over the plate, after --orient; with --spacing MM and --allow-rotate
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
-                    selected presets, the definitions of all settings, or the plate
+                    selected presets, the definitions of all settings, the plate, or the objects as
+                    they are placed
   --quiet           do not print progress
 )";
 
@@ -151,10 +154,16 @@ int main(int argc, char **argv)
     std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, settings_from;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
+    bool                     orient = false, arrange = false;
+    sc_arrange_options       arranging = {};
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--quiet") {
             progress.quiet = true;
+            continue;
+        }
+        if (option == "--orient" || option == "--arrange" || option == "--allow-rotate") {
+            (option == "--orient" ? orient : option == "--arrange" ? arrange : arranging.allow_rotate) = true;
             continue;
         }
         if (option.rfind("--", 0) != 0) {
@@ -181,12 +190,13 @@ int main(int argc, char **argv)
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
+        else if (option == "--spacing") arranging.spacing = std::strtod(value.c_str(), nullptr);
         else {
             std::fprintf(stderr, "Unknown option %s\n%s", option.c_str(), USAGE);
             return 2;
         }
     }
-    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && list.empty())) {
+    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && (list.empty() || list == "objects"))) {
         std::fputs(USAGE, stderr);
         return 2;
     }
@@ -227,7 +237,7 @@ int main(int argc, char **argv)
         change(engine, setting, error);
     if (!plate.empty())
         check(sc_plate_type_select(engine, plate.c_str(), &error), error, "Choosing the plate type");
-    if (!list.empty()) {
+    if (!list.empty() && list != "objects") {
         if (list == "definitions") {
             check(sc_setting_definitions_json(engine, &json, &error), error, "Reading the definitions");
             std::puts(take(json).c_str());
@@ -260,8 +270,24 @@ int main(int argc, char **argv)
     const auto   placing   = Clock::now();
     if (!position.empty() || !rotation.empty() || !scale.empty())
         place(project, position, rotation, scale, error);
-    std::fprintf(stderr, "Objects: %s\n", objects(project, error).c_str());
     const double place_time = seconds(placing);
+    if (orient) {
+        const auto turning = Clock::now();
+        check(sc_project_orient(project, nullptr, 0, &error), error, "Orienting");
+        std::fprintf(stderr, "Oriented in %.2f s; peak memory %.0f MB\n", seconds(turning), megabytes(peak_memory()));
+    }
+    if (arrange) {
+        const auto spreading = Clock::now();
+        check(sc_project_arrange(project, nullptr, 0, &arranging, &json, &error), error, "Arranging");
+        std::fprintf(stderr, "Arranged in %.2f s: %s; peak memory %.0f MB\n", seconds(spreading), take(json).c_str(), megabytes(peak_memory()));
+    }
+    if (list == "objects") {
+        std::puts(objects(project, error).c_str());
+        sc_project_destroy(project);
+        sc_engine_destroy(engine);
+        return 0;
+    }
+    std::fprintf(stderr, "Objects: %s\n", objects(project, error).c_str());
     if (!export_3mf.empty())
         check(sc_project_export_3mf(project, export_3mf.c_str(), nullptr, &error), error, "Saving the project");
 

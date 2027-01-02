@@ -11,10 +11,10 @@ Developer: Mikołaj Gałązka
 ## Next
 
 - Remembering the selected presets between launches, which the app lane asked for
+- The prime tower on small plates, see Known problems
 - What a 3MF project still loses when it is opened: the filament and settings of each object, painting, places on the plate, several plates
 - The app lane's wishes, in its order: saving user presets, which settings are enabled (`ConfigManipulation`), more preview colours, load progress
 - C0.5 Bambu LAN check; needs a printer in Developer Mode and its owner
-- C0.4 on a real iPhone: postponed, the owner asked to slice in the simulator for now. Memory and time on a device are untested. The app lane has an iPhone 15 Pro set up for development and could measure it there.
 
 ## Done
 
@@ -34,14 +34,30 @@ Developer: Mikołaj Gałązka
 - **The exit check of M1 passes** in the simulator: `compare-app.sh` runs your UI test with the real core, takes the file behind the share button and compares it with the macOS runner. Identical, 11,377 lines. It also compares a file you exported yourself: `compare-app.sh FILE.gcode MODEL`.
 - **Contract version 6**: pictures of the plate in G-code and 3MF files. Tested with the app's renderer in the simulator, wired up for the test only: a Prusa MK4 file has its four QOI pictures and one PNG, and the desktop release slices a project with a picture. Not checked: a picture on a printer's screen.
 - **Contract version 7**: taking over the printer, process, filaments, changed settings, plate type and colours of a 3MF project, with the desktop's own code. 10 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/FileSettingsRules.swift`). `compare-desktop.sh` takes the presets from the 3MF files of the desktop release now, and a project that our core opens again gives the desktop's toolpaths. It takes 0.12 s and 60 MB for a moment on the Mac; not measured on a phone. Not checked: projects saved in the desktop app's window, and files of Bambu Studio for a printer we know.
+- C0.4 on a real iPhone: measured by the app lane on an iPhone 15 Pro, see its status file.
+- **Contract version 8**: orienting objects for printing and arranging them on the plate. The engine does the work; what goes in follows the buttons of the desktop app. 12 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PlateToolRules.swift`). `compare-desktop.sh` arranges four plates with both programs: the places are the same to 0.01 mm. Orienting has no such comparison, because the desktop's command line uses other parameters than its window, which we follow. On the Mac a million triangles take 2.6 s to orient, with 270 MB more at the peak, and 0.12 s to arrange; 40 models are arranged in 0.06 s. Not measured on a phone.
 
 ## Known problems
 
-- A new model lands in the middle of the plate, on top of what is there. The desktop app looks for a free place. Our app spreads the models itself.
+- A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
+- **Prints with two filaments fail on small plates**, for example on an A1 mini: "Prime tower is partially outside the printable area". The tower's place stays at 15, 220, the default for large plates. The desktop app moves it when the printer changes, and the core does not yet.
+- Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - Boost.Log uses `__ulock_wait2` and `__ulock_wake`, which are private system calls. App Store review can reject them; build Boost without them before the first upload.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**Contract version 8: orienting and arranging**, in `LiveEngine` and `MockEngine`. You asked which plate tools come next: these two are ready. Splitting, cutting and painting have no version yet; Mikołaj decides when.
+
+- `orient(ids, in: project)` turns objects to the side on which they print best. `arrange(ids, in: project, options:)` spreads them over the plate. Nil stands for all objects. Read `objects(in:)` again afterwards; the meshes stay valid, as after `placeObject`.
+- Undo: keep each `placement` from before, and give it back with `placeObject`.
+- Orienting does not move objects apart, so they can overlap afterwards. The desktop app leaves it to the person to arrange them then.
+- **For a new model call `arrange([newID], in: project)`** instead of `PlateLayout`. The others stay. Objects of a 3MF project would lose their places to each other, so leave your way for those. It looks at outlines and not at boxes, and keeps clear of the corner a Bambu Lab printer cannot use, the prime tower and, when printing object by object, the extruder.
+- `arrange` returns the objects for which there is no room. Please tell the person. They stand to the right of the plate, and a slice leaves them out with a warning. An object that is larger than the plate stays where it was.
+- `ArrangeOptions` has the desktop's two main options, with its defaults: `spacing` in mm (0 = automatic) and `allowRotation` (off). Printers that move the plate, like the A1 mini, get long objects along y in any case, also a new one. The mock does not do that.
+- Orienting a million triangles takes 2.6 s on the Mac, so show that something happens. There is no progress and no cancel.
+- The mock uses simple methods with the same promises. Its slices now leave out objects beside the plate with a warning, as the core does; before, they failed.
+- **Licence: NLopt 2.5.0 is in the app now**, through arranging. OpenCV is still not. NLopt is MIT, with parts under LGPL-2.1 or later (`luksan`) and other permissive terms; the texts are in its sources (`COPYING` and the folders of the algorithms). Please add it to `ios/App/Licenses` and `THIRD_PARTY.md`.
 
 **Contract version 7: the settings of a 3MF project**, in `LiveEngine` and `MockEngine`. To open a project:
 

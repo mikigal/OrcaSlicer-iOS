@@ -123,6 +123,14 @@ struct MockEngineTests {
         try await checkPlacementRules(MockEngine(behavior: .instant))
     }
 
+    @Test func orientingFollowsTheContract() async throws {
+        try await checkOrientRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func arrangingFollowsTheContract() async throws {
+        try await checkArrangeRules(MockEngine(behavior: .instant))
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(MockEngine(behavior: .instant))
     }

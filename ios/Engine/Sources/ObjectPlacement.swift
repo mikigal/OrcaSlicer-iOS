@@ -1,6 +1,24 @@
 import Foundation
 import simd
 
+/// `sc_arrange_options`
+public struct ArrangeOptions: Sendable, Equatable {
+    /// Millimetres between objects. 0 leaves it to the engine, which makes room for brim and supports.
+    public var spacing: Double
+    /// Whether objects can be turned around z to fit better.
+    public var allowRotation: Bool
+
+    public init(spacing: Double = 0, allowRotation: Bool = false) {
+        self.spacing = spacing
+        self.allowRotation = allowRotation
+    }
+}
+
+/// `sc_project_arrange`
+struct ArrangeResult: Decodable {
+    let outside: [ObjectID]
+}
+
 /// `sc_placement`: how an object stands on the plate. It is scaled first, then rotated around its own centre, then moved.
 public struct ObjectPlacement: Sendable, Equatable {
     /// x and y of the centre it rotates around, and the height of its lowest point above the plate. The height is 0, or

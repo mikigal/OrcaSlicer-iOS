@@ -178,6 +178,21 @@ public actor LiveEngine: SlicerEngine {
         try check { sc_project_remove_object(project.pointer, object, $0) }
     }
 
+    public func orient(_ objects: [ObjectID]?, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        if let objects, objects.isEmpty { return } // the core takes no IDs for all objects
+        try check { sc_project_orient(project.pointer, objects, objects?.count ?? 0, $0) }
+    }
+
+    public func arrange(_ objects: [ObjectID]?, in project: ProjectID, options: ArrangeOptions) throws(EngineError) -> [ObjectID] {
+        let project = try handle(project)
+        if let objects, objects.isEmpty { return [] }
+        var options = sc_arrange_options(spacing: options.spacing, allow_rotate: options.allowRotation)
+        return try decode(ArrangeResult.self, "sc_project_arrange") {
+            sc_project_arrange(project.pointer, objects, objects?.count ?? 0, &options, $0, $1)
+        }.outside
+    }
+
     public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let project = try handle(project)
         var mesh = sc_mesh()

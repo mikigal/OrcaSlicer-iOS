@@ -17,6 +17,7 @@
 using namespace Slic3r;
 namespace fs = boost::filesystem;
 using core::Error;
+using core::find_object;
 using core::guard;
 using core::require;
 using nlohmann::json;
@@ -112,32 +113,21 @@ static bool same(const double (&a)[3], const double (&b)[3])
     return std::equal(a, a + 3, b, [](double x, double y) { return std::abs(x - y) < 1e-9; });
 }
 
-// Like GLCanvas3D::do_move(), do_rotate() and do_scale() in the desktop app. Only touches what changes, so that moving
-// an object does not disturb its rotation with rounding errors.
-static void place_object(ModelObject &object, const sc_placement &wanted)
+// Gives the first instance this shape, centre and height, and takes the others along. Only touches what changes, so that
+// moving an object does not disturb its rotation with rounding errors.
+static void pose_object(ModelObject &object, const Transform3d &matrix, const double (&position)[3])
 {
     const sc_placement current    = placement_of(object);
     const Transform3d  old_matrix = object.instances.front()->get_matrix();
-    Transform3d        matrix     = old_matrix;
-    if (!same(wanted.rotation, current.rotation)) {
-        Geometry::Transformation turned(matrix); // keeps scale and mirror
-        turned.set_rotation(Vec3d(Geometry::deg2rad(wanted.rotation[0]), Geometry::deg2rad(wanted.rotation[1]),
-                                  Geometry::deg2rad(wanted.rotation[2])));
-        matrix = turned.get_matrix();
-    }
-    if (!same(wanted.scale, current.scale))
-        for (int axis = 0; axis < 3; ++axis)
-            matrix.linear().col(axis) *= wanted.scale[axis] / current.scale[axis];
-
-    const Matrix3d change  = old_matrix.linear().inverse() * matrix.linear();
-    const bool     reshape = matrix.linear() != old_matrix.linear();
-    const double   height  = std::min(wanted.position[2], 0.);
-    const Vec3d    centre  = object.raw_mesh_bounding_box().center(); // in the object's own coordinates
-    const Vec2d    shift(wanted.position[0] - current.position[0], wanted.position[1] - current.position[1]);
+    const Matrix3d     change     = old_matrix.linear().inverse() * matrix.linear();
+    const bool         reshape    = matrix.linear() != old_matrix.linear();
+    const double       height     = std::min(position[2], 0.);
+    const Vec3d        centre     = object.raw_mesh_bounding_box().center(); // in the object's own coordinates
+    const Vec2d        shift(position[0] - current.position[0], position[1] - current.position[1]);
     for (size_t i = 0; i < object.instances.size(); ++i) {
         ModelInstance &instance = *object.instances[i];
         // Computed from the wanted place and not by adding steps, so that no rounding errors pile up.
-        const Vec2d place  = i == 0 ? Vec2d(wanted.position[0], wanted.position[1]) : Vec2d(to_2d(pivot(object, instance)) + shift);
+        const Vec2d place  = i == 0 ? Vec2d(position[0], position[1]) : Vec2d(to_2d(pivot(object, instance)) + shift);
         Vec3d       offset = instance.get_offset();
         if (reshape) {
             Transform3d changed = instance.get_matrix();
@@ -155,7 +145,35 @@ static void place_object(ModelObject &object, const sc_placement &wanted)
     object.invalidate_bounding_box();
 }
 
-static ModelObject &find_object(sc_project &project, uint64_t id)
+// Like GLCanvas3D::do_move(), do_rotate() and do_scale() in the desktop app.
+static void place_object(ModelObject &object, const sc_placement &wanted)
+{
+    const sc_placement current    = placement_of(object);
+    const Transform3d  old_matrix = object.instances.front()->get_matrix();
+    Transform3d        matrix     = old_matrix;
+    if (!same(wanted.rotation, current.rotation)) {
+        Geometry::Transformation turned(matrix); // keeps scale and mirror
+        turned.set_rotation(Vec3d(Geometry::deg2rad(wanted.rotation[0]), Geometry::deg2rad(wanted.rotation[1]),
+                                  Geometry::deg2rad(wanted.rotation[2])));
+        matrix = turned.get_matrix();
+    }
+    if (!same(wanted.scale, current.scale))
+        for (int axis = 0; axis < 3; ++axis)
+            matrix.linear().col(axis) *= wanted.scale[axis] / current.scale[axis];
+    pose_object(object, matrix, wanted.position);
+}
+
+void core::turn_object(ModelObject &object, const Matrix3d &rotation)
+{
+    sc_placement             placement = placement_of(object);
+    Geometry::Transformation turned(object.instances.front()->get_matrix());
+    if (!rotation.isIdentity(1e-6)) // rounding errors only
+        turned.set_rotation(Geometry::Transformation(Transform3d(rotation * turned.get_rotation_matrix())).get_rotation());
+    placement.position[2] = 0.;
+    pose_object(object, turned.get_matrix(), placement.position);
+}
+
+ModelObject &core::find_object(sc_project &project, uint64_t id)
 {
     for (ModelObject *object : project.model.objects)
         if (object->id().id == id)

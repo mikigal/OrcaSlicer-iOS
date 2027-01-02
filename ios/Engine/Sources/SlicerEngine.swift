@@ -69,6 +69,24 @@ public protocol SlicerEngine: Actor {
     /// that is not finite and a scale that is not above 0 fail with `.invalidArgument`, and the object stays as it is.
     func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError)
+    /// Turns each object to the side on which it prints best: with little support and a good hold on the plate. It stays
+    /// around the same point, so objects can overlap afterwards. Takes a few seconds for a million triangles.
+    ///
+    /// `objects` are those to turn, or nil for all. Read `objects(in:)` again. To undo, place them as they stood before.
+    func orient(_ objects: [ObjectID]?, in project: ProjectID) throws(EngineError)
+    /// Spreads the objects over the plate, clear of the areas the printer cannot use and of the prime tower. When printing
+    /// object by object, it leaves room for the extruder.
+    ///
+    /// `objects` are those to move, or nil for all. The others stay, and the named ones find room between them: name only a
+    /// new object to give it a free place. Read `objects(in:)` again. To undo, place them as they stood before.
+    ///
+    /// Returns the objects for which there is no room, so tell the user. They stand to the right of the plate, and a slice
+    /// leaves them out with a warning. An object that is larger than the plate stays where it was.
+    ///
+    /// A printer that moves the plate back and forth, like an A1 mini, gets long objects along y even when `options` do not
+    /// allow turning. The desktop app does the same.
+    @discardableResult
+    func arrange(_ objects: [ObjectID]?, in project: ProjectID, options: ArrangeOptions) throws(EngineError) -> [ObjectID]
     func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
     /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
@@ -96,6 +114,14 @@ public protocol SlicerEngine: Actor {
 /// Called on the engine's thread, which waits for it. Take the models along: do not call the engine from it. Return nil when
 /// there is no picture; the file is then written without it.
 public typealias PictureSource = @Sendable (_ width: Int, _ height: Int) -> [UInt8]?
+
+extension SlicerEngine {
+    /// As the desktop app does it.
+    @discardableResult
+    public func arrange(_ objects: [ObjectID]? = nil, in project: ProjectID) throws(EngineError) -> [ObjectID] {
+        try arrange(objects, in: project, options: ArrangeOptions())
+    }
+}
 
 /// Files without pictures.
 extension SlicerEngine {

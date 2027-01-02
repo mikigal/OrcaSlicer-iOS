@@ -268,6 +268,29 @@ public actor MockEngine: SlicerEngine {
         projects[project]?.remove(at: index)
     }
 
+    public func orient(_ objects: [ObjectID]?, in project: ProjectID) throws(EngineError) {
+        for index in try indices(of: objects, in: project) { MockPlateTools.orient(&projects[project]![index]) }
+    }
+
+    public func arrange(_ objects: [ObjectID]?, in project: ProjectID, options: ArrangeOptions) throws(EngineError) -> [ObjectID] {
+        var all = try objectsOf(project)
+        guard options.spacing.isFinite, options.spacing >= 0 else {
+            throw EngineError(.invalidArgument, "The spacing must be a number that is not below 0.")
+        }
+        let moving = Set(try indices(of: objects, in: project).map { all[$0].id })
+        let outside = MockPlateTools.arrange(&all, moving: moving, on: try plate(), options: options)
+        projects[project] = all
+        return try ContractJSON.decode(ArrangeResult.self, from: ContractJSON.encode(["outside": outside]), function: "sc_project_arrange").outside
+    }
+
+    /// Nil stands for all objects.
+    private func indices(of objects: [ObjectID]?, in project: ProjectID) throws(EngineError) -> [Int] {
+        guard let objects else { return Array(try objectsOf(project).indices) }
+        var indices: [Int] = []
+        for object in Set(objects) { indices.append(try index(of: object, in: project)) }
+        return indices
+    }
+
     public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let target = try objectsOf(project)[index(of: object, in: project)]
         var positions: [Float] = []
@@ -319,8 +342,10 @@ public actor MockEngine: SlicerEngine {
         isSlicing = true
         defer { isSlicing = false }
 
-        // What is below the plate is not printed.
-        let boxes = objects.filter { $0.box.max.z > 0 }.map { object in
+        // What is below the plate or beside it is not printed.
+        let (least, most) = plate.bounds
+        let beside = objects.filter { $0.box.min.x > most.x || $0.box.max.x < least.x || $0.box.min.y > most.y || $0.box.max.y < least.y }
+        let boxes = objects.filter { object in object.box.max.z > 0 && !beside.contains { $0.id == object.id } }.map { object in
             let (lo, hi) = object.box
             return MockToolpaths.Box(minX: Float(lo.x), minY: Float(lo.y), sizeX: Float(hi.x - lo.x), sizeY: Float(hi.y - lo.y),
                                      height: Float(hi.z))
@@ -342,7 +367,9 @@ public actor MockEngine: SlicerEngine {
             "time": paths.totalTime,
             "layers": paths.layers.count,
             "filaments": [["slot": 0, "length": paths.filamentLength, "weight": paths.extrudedVolume * 1.24 / 1000]],
-            "warnings": [] as [Any],
+            "warnings": beside.map {
+                ["text": "\"\($0.name)\" is outside the plate and will not be printed.", "setting": NSNull(), "blocking": false] as [String: Any]
+            },
             "filename": "\((objects[0].name as NSString).deletingPathExtension)_\(Self.filamentType(filament))_\(Self.printTime(paths.totalTime)).gcode",
         ]
         let result = MockSliceResult(
@@ -544,7 +571,7 @@ private struct MockPicture {
 }
 
 /// An object as read from its file, around its own centre, and its place on the plate.
-private struct MockObject: Sendable {
+struct MockObject: Sendable {
     let id: ObjectID
     let name: String
     let positions: [SIMD3<Double>]

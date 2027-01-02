@@ -6,6 +6,7 @@ add_library(slicer_core STATIC
     src/file_settings.cpp
     src/job.cpp
     src/picture.cpp src/picture.hpp
+    src/plate_tools.cpp
     src/project.cpp src/project.hpp
     src/result.cpp src/result.hpp
     src/settings.cpp src/settings.hpp

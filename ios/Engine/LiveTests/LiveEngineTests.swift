@@ -68,6 +68,14 @@ import Testing
         try await checkPlacementRules(engine())
     }
 
+    @Test func orientingFollowsTheContract() async throws {
+        try await checkOrientRules(engine())
+    }
+
+    @Test func arrangingFollowsTheContract() async throws {
+        try await checkArrangeRules(engine())
+    }
+
     @Test func exportingAProjectFollowsTheContract() async throws {
         try await checkProjectExportRules(engine())
     }

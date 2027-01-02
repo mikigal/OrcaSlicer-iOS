@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Slices the reference models on the Mac and in the project's simulator and compares the G-code.
+# Slices the reference models on the Mac and in the project's simulator and compares the G-code. Also orients and arranges
+# them together, and compares the places.
 # Needs build.sh for macosx and iphonesimulator. Output is in ios/build/compare/.
 set -euo pipefail
 
@@ -13,15 +14,21 @@ udid="$("$ios_dir/scripts/app/sim.sh" udid)"
 mkdir -p "$out"
 
 slice_all() { # name, command...
-    local name="$1" model
+    local name="$1" model files=()
     shift
     for model in "${models[@]}"; do
+        files+=("$repo_dir/tests/data/$model.obj")
         rm -f "$out/$name-$model.gcode"
         "$@" --resources "$repo_dir/resources" --data "$out/$name-data" --vendor BBL --quiet \
             --printer "Bambu Lab X1 Carbon 0.4 nozzle" --output "$out/$name-$model.gcode" \
             "$repo_dir/tests/data/$model.obj" > "$out/$name-$model.log" 2>&1 \
             || { echo "$name: $model failed" >&2; tail -3 "$out/$name-$model.log" >&2; return 1; }
     done
+    # The engine prints to the standard output while it orients; the objects are the last line.
+    "$@" --resources "$repo_dir/resources" --data "$out/$name-data" --vendor BBL --quiet --printer "Bambu Lab X1 Carbon 0.4 nozzle" \
+        --orient --arrange --list objects "${files[@]}" > "$out/$name-places.log" 2> "$out/$name-places.txt" \
+        || { echo "$name: orienting and arranging failed" >&2; tail -3 "$out/$name-places.txt" >&2; return 1; }
+    tail -1 "$out/$name-places.log" > "$out/$name-places.json"
 }
 
 slice_all mac "$ios_dir/build/macosx/core/Core/slicer-cli" &
@@ -43,4 +50,10 @@ for model in "${models[@]}"; do
         status=1
     fi
 done
+if [ -s "$out/mac-places.json" ] && cmp "$out/mac-places.json" "$out/simulator-places.json"; then
+    echo "orienting and arranging: identical"
+else
+    echo "orienting and arranging: DIFFERENT, see ios/build/compare/*-places.json" >&2
+    status=1
+fi
 exit $status

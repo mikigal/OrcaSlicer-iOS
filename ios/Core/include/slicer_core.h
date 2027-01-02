@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 7
+#define SC_CONTRACT_VERSION 8
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -229,6 +229,33 @@ typedef struct sc_placement {
 sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const sc_placement *placement, sc_error *error);
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
+
+// The next two change only how objects stand on the plate, and work like the buttons of the desktop app. Read the objects
+// again afterwards. To undo, place the objects as they stood before.
+// They take `count` IDs of objects, or all objects when `count` is 0. SC_INVALID_ARGUMENT for an ID the project does not
+// have; nothing is changed then.
+
+// Turns each object to the side on which it prints best: with little support and a good hold on the plate. It stays around
+// the same point, so objects can overlap afterwards. The "support_threshold_angle" of the process counts.
+sc_status sc_project_orient(sc_project *project, const uint64_t *object_ids, size_t count, sc_error *error);
+
+typedef struct sc_arrange_options {
+    double spacing;      // millimetres between objects. 0 leaves it to the engine, which makes room for brim and supports.
+    bool   allow_rotate; // whether objects can be turned around z to fit better
+} sc_arrange_options;
+
+// Spreads the objects over the plate. Objects that are not in `object_ids` stay, and the others find room between them. So a
+// new object alone gets a free place. Keeps clear of the areas the printer cannot use and of the prime tower, and leaves
+// room for the extruder when printing object by object.
+// NULL `options` are a spacing of 0 and no turning, as in the desktop app. SC_INVALID_ARGUMENT for a spacing that is not
+// finite or below 0. A printer that moves the plate back and forth (i3) gets long objects along y in any case, as in the
+// desktop app.
+//
+// {"outside": [12]}
+// "outside" are the objects for which there is no room. They stand to the right of the plate, and slicing leaves them out
+// with a warning. An object that is larger than the plate stays where it was.
+sc_status sc_project_arrange(sc_project *project, const uint64_t *object_ids, size_t count, const sc_arrange_options *options,
+                             char **json, sc_error *error);
 
 // Draws the plate for files that show a picture of it. The core has no GPU, so the app does it. Where a function takes this,
 // NULL means a file without pictures.

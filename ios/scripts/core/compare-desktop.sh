@@ -14,6 +14,9 @@
 # the same changes, and the desktop app slices that file as it is. The core opens it again with all its settings, in a new
 # data folder, and slices that and not the model it had in memory: a 3MF has nine digits for each number, which moves some
 # lines by 0.001 mm.
+# The "arrange" cases save a project with many models, arrange it with both programs, and compare the places. The desktop
+# command line does not know of the strip where the printer measures itself, so that is off; the desktop's window does. With a
+# prime tower it keeps room for one on 36 plates, which gives other places on the first one, so there is no case for that.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
 set -euo pipefail
 
@@ -83,6 +86,33 @@ compare_project() {
     compare_toolpaths project
 }
 
+compare_arranging() { # case, options for the project, "--", models
+    local work="$out/$1" options=("${presets[@]}" --set printer.scan_first_layer=0) models=() turn_desktop=() turn_core=()
+    shift
+    while [ "$1" != -- ]; do
+        if [ "$1" = --allow-rotate ]; then
+            turn_desktop=(--allow-rotations)
+            turn_core=(--allow-rotate)
+        else
+            options+=("$1")
+        fi
+        shift
+    done
+    shift
+    for model in "$@"; do models+=("$repo_dir/tests/data/$model.obj"); done
+    rm -rf "$work"
+    mkdir -p "$work"
+    # The first command also slices the models where they stand, in one heap, which may fail.
+    "${core[@]}" --data "$work/core-data" "${options[@]}" --export-3mf "$work/heap.3mf" "${models[@]}" > "$work/save.txt" 2>&1 || true
+    {
+        "$app" --datadir "$work/desktop-data" --debug 1 --arrange 1 ${turn_desktop[@]+"${turn_desktop[@]}"} --outputdir "$work" \
+            --export-3mf desktop.3mf "$work/heap.3mf" < /dev/null &&
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/heap.3mf" --arrange ${turn_core[@]+"${turn_core[@]}"} \
+            --list objects "$work/heap.3mf" > "$work/core.json"
+    } > "$work/log.txt" 2>&1 || { echo "${work##*/}: FAILED, see $work/log.txt" >&2; return 1; }
+    python3 "$scripts/compare_places.py" "${work##*/}" "$work/desktop.3mf" "$work/core.json"
+}
+
 compare_toolpaths() { # case
     local work="$out/$1"
     toolpaths "$work/plate_1.gcode" > "$work/desktop.txt"
@@ -101,6 +131,15 @@ for name in "${cases[@]}"; do
     pids+=($!)
 done
 compare_project &
+pids+=($!)
+many=(20mm_cube A extruder_idler frog_legs V bridge pyramid)
+compare_arranging arrange -- "${many[@]}" "${many[@]}" "${many[@]}" "${many[@]}" &
+pids+=($!)
+compare_arranging arrange-turning --allow-rotate -- "${many[@]}" "${many[@]}" &
+pids+=($!)
+compare_arranging arrange-by-object --set "process.print_sequence=by object" -- "${many[@]}" &
+pids+=($!)
+compare_arranging arrange-supports --set process.enable_support=1 -- "${many[@]}" &
 pids+=($!)
 status=0
 for pid in "${pids[@]}"; do wait "$pid" || status=1; done
