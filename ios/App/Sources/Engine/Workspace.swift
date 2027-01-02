@@ -67,7 +67,7 @@ final class Workspace {
     }
 
     /// Where a model came from: our copy of its file, and its place among the objects of that file.
-    private struct Source: Equatable {
+    fileprivate struct Source: Equatable {
         let file: URL
         let index: Int
         /// What to take from the file besides the shape: it is our own 3MF of a model that was painted or changed.
@@ -75,7 +75,7 @@ final class Workspace {
     }
 
     /// A model in an earlier or later state of the plate.
-    private struct Item: Equatable {
+    fileprivate struct Item: Equatable {
         let key: Int
         /// Changes when the model itself does, for example when it is painted.
         let source: Source
@@ -154,6 +154,8 @@ final class Workspace {
     var isBusy: Bool { changes > 0 || painting != nil }
     /// Somebody paints on a model. Everything else waits.
     private(set) var painting: PaintSession?
+    /// Somebody changes the settings of one model.
+    private(set) var objectSettings: ObjectSettingsSession?
     /// Nobody has chosen a printer yet.
     private(set) var isFirstRun: Bool
 
@@ -734,6 +736,56 @@ final class Workspace {
         }
     }
 
+    // MARK: Settings of one model
+
+    /// While a person changes the settings of a model. All of it is one step for undo.
+    final class ObjectSettingsSession: Identifiable {
+        let id: ObjectID
+        let settings: SettingsModel
+        fileprivate let before: [Item]
+        fileprivate var hasChanged = false
+
+        fileprivate init(id: ObjectID, settings: SettingsModel, before: [Item]) {
+            self.id = id
+            self.settings = settings
+            self.before = before
+        }
+    }
+
+    func openSettings(of id: ObjectID) async {
+        guard !isBusy, objectSettings == nil, models.contains(where: { $0.id == id }) else { return }
+        let session = ObjectSettingsSession(id: id, settings: SettingsModel(engine: engine, object: id, in: project), before: items)
+        do { try await session.settings.load() } catch { return report(error) }
+        session.settings.changed = { [weak self, weak session] _ in
+            self?.revision += 1
+            session?.hasChanged = true
+        }
+        objectSettings = session
+    }
+
+    func selectFilament(_ slot: Int, in session: ObjectSettingsSession) async {
+        await perform { [self] in
+            try await engine.selectFilament(slot, for: session.id, part: nil, in: project)
+            revision += 1
+            session.hasChanged = true
+            try await reloadModels()
+        }
+    }
+
+    /// Call it when the person is done.
+    func closeObjectSettings() async {
+        guard let session = objectSettings else { return }
+        objectSettings = nil
+        await session.settings.finishChanges()
+        guard session.hasChanged else { return }
+        await perform { [self] in
+            try await reloadModels()
+            guard models.contains(where: { $0.id == session.id }) else { return }
+            try await keep(session.id)
+            history.record(session.before)
+        }
+    }
+
     // MARK: Painting
 
     /// Starts painting on a model, with what is painted there already.
@@ -773,6 +825,12 @@ final class Workspace {
             await engine.closePainting(session.id)
             if let failed { throw failed }
         }
+    }
+
+    /// The colour of its filament, when there are several to tell apart.
+    func color(of model: Model) -> SIMD4<UInt8>? {
+        let colors = filamentColors
+        return colors.count > 1 && colors.indices.contains(model.object.filament) ? colors[model.object.filament] : nil
     }
 
     /// Painted supports are only printed with this setting.

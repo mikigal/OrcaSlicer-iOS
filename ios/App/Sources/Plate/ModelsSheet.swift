@@ -32,12 +32,20 @@ struct ModelRows: View {
     var isInColumn = false
     var selected: () -> Void = {}
 
+    private func details(_ model: Workspace.Model) -> String {
+        var parts = [ModelsSheet.size(model.object)]
+        if workspace.selection.filaments.count > 1 { parts.append(String(localized: "Filament \(model.object.filament + 1)")) }
+        if !model.object.changed.isEmpty { parts.append(String(localized: "\(model.object.changed.count) changes")) }
+        if !model.object.painted.isEmpty { parts.append(String(localized: "painted")) }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         ForEach(workspace.models) { model in
             let isSelected = isInColumn && model.id == workspace.selected
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.object.name)
-                Text(ModelsSheet.size(model.object)).font(.footnote).foregroundStyle(Color.subdued)
+                Text(details(model)).font(.footnote).foregroundStyle(Color.subdued)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)

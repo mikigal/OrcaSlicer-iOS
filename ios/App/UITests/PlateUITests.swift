@@ -375,8 +375,7 @@ final class PlateUITests: AppUITestCase {
         element(AccessibilityID.Placement.layOnSide).tap()
         assertVisible(AccessibilityID.Placement.layOnSideCancel)
         capture("placement-side")
-        // On the iPad it finds too little contrast in a black letter on white.
-        if !isWide { try auditAccessibility() }
+        try auditAccessibility()
         element(AccessibilityID.Plate.canvas).tap()
         XCTAssertTrue(element(AccessibilityID.Placement.layOnSideCancel).waitForNonExistence(timeout: 5))
         capture("placement-side-down")
@@ -434,6 +433,34 @@ final class PlateUITests: AppUITestCase {
             XCTAssertEqual(XCTWaiter().wait(for: [reached], timeout: 20), .completed, scale.exists ? scale.label : "no scale")
             capture("preview-colors-\(title)")
         }
+    }
+
+    /// A model with its own number of walls, with the real core when it is linked.
+    func testSettingsOfOneModel() throws {
+        openPlate("cube-20mm.stl", realEngine: true)
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Settings of the Model"].firstMatch.tap()
+        let page = element(AccessibilityID.Settings.link("process.strength"))
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        capture("object-settings")
+        try auditAccessibility()
+        page.tap()
+        let loops = element(AccessibilityID.Settings.control("wall_loops"))
+        XCTAssertTrue(loops.waitForExistence(timeout: 10))
+        loops.tap()
+        loops.typeText("6")
+        tapKeyboardDone()
+        assertValue(loops, "6")
+        capture("object-settings-page")
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        assertVisible(AccessibilityID.ObjectSettings.reset)
+        element(AccessibilityID.ObjectSettings.done).tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
+        slice(timeout: 120)
+        // Four more walls and less infill.
+        openLegend()
+        assertVisible(AccessibilityID.Preview.role("innerWall"))
+        capture("object-settings-sliced")
     }
 
     /// Painting with a finger, with the real core when it is linked.

@@ -121,6 +121,53 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Settings of one model
+
+    @Test func aModelCanHaveSettingsAndAFilamentOfItsOwn() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        await w.addFilament()
+        w.slice()
+        await w.finishSlicing()
+
+        // Only a look changes nothing.
+        await w.openSettings(of: w.models[0].id)
+        #expect(w.objectSettings != nil)
+        await w.closeObjectSettings()
+        #expect(!w.isOutdated && w.objectSettings == nil)
+
+        await w.openSettings(of: w.models[0].id)
+        var session = try #require(w.objectSettings)
+        #expect(session.settings.missing.contains("enable_prime_tower") && !session.settings.missing.contains("wall_loops"))
+        await session.settings.change(session.settings.field("wall_loops", in: .process), to: "9")
+        #expect(session.settings.presets[.process]?.values["wall_loops"] == .text("9"))
+        await w.selectFilament(1, in: session)
+        #expect(w.isOutdated)
+        await w.closeObjectSettings()
+        #expect(w.models[0].object.changed == ["wall_loops"] && w.models[0].object.filament == 1)
+        #expect(w.models[1].object.changed.isEmpty && w.models[1].object.filament == 0)
+        #expect(w.settings.changeCount == 0, "the process stays as it is")
+        #expect(w.color(of: w.models[0]) != w.color(of: w.models[1]))
+
+        await w.undo()
+        #expect(w.models[0].object.changed.isEmpty && w.models[0].object.filament == 0)
+        await w.redo()
+        #expect(w.models[0].object.changed == ["wall_loops"] && w.models[0].object.filament == 1)
+        await w.openSettings(of: w.models[0].id)
+        session = try #require(w.objectSettings)
+        #expect(session.settings.presets[.process]?.values["wall_loops"] == .text("9"))
+        await session.settings.reset(nil, in: .process)
+        await w.closeObjectSettings()
+        #expect(w.models[0].object.changed.isEmpty && w.models[0].object.filament == 1)
+        await w.undo()
+
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.failure == nil && next.models[0].object.changed == ["wall_loops"])
+    }
+
     // MARK: Painting
 
     private func paint(_ w: Workspace, _ kind: PaintKind, at ray: Ray, keeps: Bool = true) async throws {

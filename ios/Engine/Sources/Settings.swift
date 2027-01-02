@@ -143,6 +143,16 @@ public struct PresetSettings: Decodable, Sendable, Equatable {
     public let variants: [Variant]
 }
 
+extension PresetSettings {
+    /// Settings of an object look like those of the process it follows.
+    public init(_ settings: ObjectSettings, preset: String) {
+        self.preset = preset
+        values = settings.values
+        changed = settings.changed
+        variants = settings.variants
+    }
+}
+
 /// `sc_project_settings_json`: the settings an object or part can have for itself.
 public struct ObjectSettings: Decodable, Sendable, Equatable {
     /// Each with the value the object or part is printed with.

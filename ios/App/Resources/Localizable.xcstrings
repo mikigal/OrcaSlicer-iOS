@@ -1116,6 +1116,16 @@
         }
       }
     },
+    "Filament %lld" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filament %lld"
+          }
+        }
+      }
+    },
     "Filaments" : {
       "localizations" : {
         "pl" : {
@@ -1172,6 +1182,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przepływ"
+          }
+        }
+      }
+    },
+    "Follow the Process" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używaj wartości z procesu"
           }
         }
       }
@@ -1320,6 +1340,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "W profilu"
+          }
+        }
+      }
+    },
+    "In the process" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W procesie"
           }
         }
       }
@@ -1500,6 +1530,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Legenda"
+          }
+        }
+      }
+    },
+    "Let this model follow the process again?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnąć zmiany, żeby ten model znów używał ustawień procesu?"
           }
         }
       }
@@ -2053,6 +2093,16 @@
         }
       }
     },
+    "painted" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pomalowany"
+          }
+        }
+      }
+    },
     "Password" : {
       "localizations" : {
         "pl" : {
@@ -2504,6 +2554,68 @@
         }
       }
     },
+    "Reset %lld Changes of This Model" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Reset %lld Change of This Model"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Reset %lld Changes of This Model"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmianę w tym modelu"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmiany w tym modelu"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmian w tym modelu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cofnij %lld zmiany w tym modelu"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Reset Changes" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnij zmiany"
+          }
+        }
+      }
+    },
     "Reset Filament" : {
       "localizations" : {
         "pl" : {
@@ -2886,6 +2998,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tryb ustawień: %@"
+          }
+        }
+      }
+    },
+    "Settings of the Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia modelu"
           }
         }
       }
@@ -3744,6 +3866,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obserwuj pierwszą warstwę. Drukowanie możesz zatrzymać na karcie Drukarki."
+          }
+        }
+      }
+    },
+    "What you change here is for this model only. Everything else follows the process." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmiany tutaj dotyczą tylko tego modelu. Cała reszta idzie za procesem."
           }
         }
       }

@@ -76,6 +76,8 @@ struct PlateTools: View {
                     }
                 }
                 .accessibilityIdentifier(AccessibilityID.Paint.menu)
+                Button("Settings of the Model", systemImage: "slider.horizontal.3") { Task { await workspace.openSettings(of: model.id) } }
+                    .accessibilityIdentifier(AccessibilityID.ObjectSettings.open)
             }
             ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { workspace.measured = [] }

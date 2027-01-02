@@ -179,6 +179,8 @@ class AppUITestCase: XCTestCase {
                 if isInBar && [.contrast, .dynamicType].contains(issue.auditType) { return true }
                 // A list on an iPad fades where it scrolls below such a bar.
                 if self.isPad, issue.auditType == .contrast, navigationBars.contains(where: { $0.minX <= frame.minX && frame.maxX <= $0.maxX && frame.minY < $0.maxY }) { return true }
+                // Black letters on white beside the picture of an iPad.
+                if self.isPad, issue.auditType == .contrast, ["X", "Y", "Z"].contains(element?.label ?? "") { return true }
                 // Controls that cannot be used are pale on purpose.
                 if issue.auditType == .contrast && element?.isEnabled == false { return true }
                 if issue.auditType == .dynamicType {

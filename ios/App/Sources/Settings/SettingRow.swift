@@ -271,7 +271,7 @@ private struct SettingHelp: View {
                 if let reason { Label(reason, systemImage: "info.circle").accessibilityIdentifier(AccessibilityID.Settings.reason) }
                 // First, so that it is visible without scrolling on a small iPhone.
                 if model.isChanged(definition, in: kind) {
-                    Button("Reset to Preset") {
+                    Button(model.isOfObject ? "Follow the Process" : "Reset to Preset") {
                         Task { await model.reset(definition, in: kind) }
                         dismiss()
                     }
@@ -283,7 +283,7 @@ private struct SettingHelp: View {
                 Section {
                     let original = model.original(definition, in: kind)
                     if !definition.isMultiline, !original.isEmpty, original != [""] {
-                        LabeledContent("In the preset", value: original.map(definition.display).joined(separator: ", "))
+                        LabeledContent(model.isOfObject ? "In the process" : "In the preset", value: original.map(definition.display).joined(separator: ", "))
                     }
                     if let min = definition.min { LabeledContent("Smallest", value: min.formatted()) }
                     if let max = definition.max { LabeledContent("Largest", value: max.formatted()) }

@@ -111,6 +111,9 @@ private struct PlateView: View {
         }
         .sheet(isPresented: $showsModels) { ModelsSheet(workspace: workspace) }
         .sheet(isPresented: $showsPresets) { PresetsSheet(workspace: workspace) }
+        .sheet(item: Binding(get: { workspace.objectSettings }, set: { if $0 == nil { Task { await workspace.closeObjectSettings() } } })) { session in
+            ObjectSettingsSheet(workspace: workspace, session: session)
+        }
         // Their content is in the column now.
         .onChange(of: isWide) { (showsModels, showsPresets) = (false, false) }
         .failureAlert(workspace)
@@ -150,7 +153,11 @@ private struct PlateView: View {
         content.marks = workspace.measured ?? []
         content.meshes = workspace.models.compactMap { model in
             // The colour of a selected model would hide what is painted.
-            model.geometry.map { PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected && workspace.painting == nil) }
+            model.geometry.map {
+                var mesh = PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected && workspace.painting == nil)
+                mesh.color = mesh.isSelected ? nil : workspace.color(of: model)
+                return mesh
+            }
         }
         content.meshes += workspace.painting?.surfaces ?? []
         return content

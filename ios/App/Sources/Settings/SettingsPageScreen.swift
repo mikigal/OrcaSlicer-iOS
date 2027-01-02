@@ -13,14 +13,15 @@ struct SettingsPageScreen: View {
     /// What the page shows now, and how many settings of this mode it leaves out.
     static func content(_ page: SettingsPage, _ kind: PresetKind, _ model: SettingsModel, _ mode: SettingDefinition.Mode) -> (groups: [SettingsGroup], hidden: Int) {
         func count(_ groups: [SettingsGroup]) -> Int { groups.flatMap(\.lines).map(\.options.count).reduce(0, +) }
-        let all = page.groups.compactMap { $0.filtered(mode, model.definitions) }, hidden = model.hidden(in: kind)
-        let groups = page.groups.compactMap { $0.filtered(mode, model.definitions, without: hidden) }
+        let missing = model.missing
+        let all = page.groups.compactMap { $0.filtered(mode, model.definitions, without: missing) }
+        let groups = page.groups.compactMap { $0.filtered(mode, model.definitions, without: model.hidden(in: kind).union(missing)) }
         return (groups, count(all) - count(groups))
     }
 
     var body: some View {
         let content = Self.content(page, kind, model, mode)
-        let groups = showsAll ? page.groups.compactMap { $0.filtered(mode, model.definitions) } : content.groups
+        let groups = showsAll ? page.groups.compactMap { $0.filtered(mode, model.definitions, without: model.missing) } : content.groups
         List {
             if groups.isEmpty, content.hidden == 0 {
                 Text("All settings on this page need a higher mode. Change it in the corner.")
