@@ -17,11 +17,11 @@ if [ $# -gt 0 ]; then
 fi
 TARGET=printer_hosts_tests "$ios_dir/scripts/core/build.sh" macosx
 
-# Most of the time is waiting for connections, so several parts run at once.
+# Most of the time is waiting for connections, so several parts run at once. Without the order, parts overlap and miss tests.
 parts=6
 pids=()
 for ((i = 0; i < parts; i++)); do
-    "$folder/printer-tests" --shard-count $parts --shard-index $i > "$logs/part-$i.log" 2>&1 &
+    "$folder/printer-tests" --order decl --shard-count $parts --shard-index $i > "$logs/part-$i.log" 2>&1 &
     pids+=($!)
 done
 PRINTER_HOSTS_LIBRARIES="$folder" swift test --package-path "$ios_dir/Printers/Hosts" --scratch-path "$logs/swift" > "$logs/swift.log" 2>&1 &
