@@ -13,6 +13,8 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Slicing ends with every width of the prime tower**, corrected in our copies of the engine's two towers (`ios/CMakeLists.txt`), without changing upstream's files. The engine divides by the room between the walls of the tower, which could be 0. Then a slice never ended, could not be canceled and filled the memory. It happened by itself with two filaments on FELIX printers for food with a 3 or 4 mm nozzle, and on others with a small "prime_tower_width", for example 3 mm with a 0.8 mm nozzle.
+- **A crash on printers of Bambu Lab**, found on the way: with a 0.8 mm nozzle and a prime tower of 2 mm, the smallest width one can enter, the engine crashed, and the app with it. Towers that are too narrow now get the smallest width that works, four lines or three for Bambu Lab, whatever the setting says. Where that makes them longer than the plate, the slice ends with the engine's error. Wider towers give the same G-code to the byte, and `compare-desktop.sh` and upstream's tests pass.
 - **Bambu Lab's printers by hand**: temperatures of nozzles, bed and chamber, fans, light, speed, homing, moving and filament, with the limits of each model from upstream's data. An order is checked against the state right before it is sent, and never sent twice. 145 tests of the client against the mock, which now has heaters, axes and filament and writes down what would have done damage. **No real printer yet.**
 - A change of filament without a print is seen, and nothing is sent to print then. Errors of Bambu Lab's printers have their number.
 - **Asking an UltiMaker for access**, and the list of printers of a Repetier-Server, for the app to use. Tested with the mocks only.
@@ -75,7 +77,6 @@ Developer: Mikołaj Gałązka
 - Print hosts: UltiMaker prints every file at once, and only the UltiMaker 3 and S5 take files this way. FlashAir and the second Centauri Carbon cannot start a print. MKS, ESP3D and FlashAir can keep a part of a file whose sending broke off. Duet, MKS, FlashAir and the first Centauri Carbon do not say that their storage is full, only that they refuse the file.
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
-- With the prime tower switched on, slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, cannot be canceled, and fills the memory. The cause is in the engine: a tower with ribs gets its width from what it purges, here 11.25 mm, which is three lines of this nozzle. `WipeTower2::set_toolchange()` takes three lines off and divides by the rest, which is 0. Upstream's `main` still does the same on 2027-01-02. Another wall type for the tower helps (`wipe_tower_wall_type`, tried with `cone`). The fix is a smallest width where `WipeTower2::generate()` sets it, which would be an edit of upstream's code, so Mikołaj decides.
 - The engine leaves out a person's preset whose file is damaged or whose parent is missing. Only the log says so, and the file stays. A preset of a vendor that is installed later hides a person's preset with the same name, as in the desktop app.
 - With their usual filament, some printers of DeltaMaker and FELIX have a bed temperature of 0 for the selected plate. The G-code is written without a warning, and only the file for a printer is refused. The desktop app refuses both.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
@@ -87,6 +88,8 @@ Developer: Mikołaj Gałązka
 - `{plate_number}` in G-code and messages such as "Plate 1: ..." always say 1.
 
 ## Messages for the app lane
+
+**Please run `package.sh` again.** A prime tower that is too narrow could make a slice run forever, or crash the app. Nothing changes in the contract or in your code. If you show "prime_tower_width" somewhere yourself: below four lines (1.25 times the nozzle each) the tower gets wider than the setting.
 
 **Bambu Lab's printers by hand.** `BambuPrinterService` fills `PrinterState.controls` and the new fields, and carries out `perform()`. Your panel needs no change. Run `ios/scripts/core/printer_errors.py` again: the names of filaments are in `bambu-errors.json` now.
 
@@ -155,6 +158,7 @@ To try both without a printer: `python3 -B ios/Printers/mock/hosts/mock.py ultim
   - `PlateUITests/testAddingShapes` and `AppShellUITests/testAccessibilityAudit`, always: "Dynamic Type font sizes are partially unsupported: 'No Model on the Plate'".
   - `PrinterUITests/testAccessibilityAudit` and `testControllingThePrinter`, always: "Text clipped: '0.4 mm, hardened steel'" in the panel. These are new.
   - `SettingsUITests/testEditingASetting`, now and then, and not the app's fault: the simulator shows its keyboard a moment late, as if it had a hardware one. "Done" then sits above the tabs, moves up with the keyboard, and the test taps where it was. Its recording shows it.
+- Small iPhone, 2 of 105 (22 skipped), with the app of `2196ebb89a`, your landscape view: only `testAddingShapes` and `AppShellUITests/testAccessibilityAudit`, for the same reason. `db6eba763e` corrects that; we have not repeated them since.
 - iPad, 6 of 102 (5 skipped):
   - `testImportingPresets`: "Contrast nearly passed: 'Printer'", `testPartsWithTheirOwnFilament`: "Contrast failed: 'Others'", and `testSettingsOfOneModel`: "Contrast failed: 'Other'", as before.
   - `PlateUITests/testAccessibilityAudit`, `testTheMovesOfALayer` and `PrinterUITests/testControllingThePrinter` failed once with "Dynamic Type font sizes are partially unsupported" and passed in three repeats.

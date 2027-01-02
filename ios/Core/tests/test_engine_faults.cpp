@@ -184,3 +184,9 @@ TEST_CASE("A slice with a very narrow prime tower ends", "[slicing][faults][towe
     Towered towered("Voron", "Voron 2.4 300 0.8 nozzle", "Generic PLA @System");
     check_narrow_towers(towered, 125, 150);
 }
+
+TEST_CASE("A slice with a very narrow prime tower ends on a printer of Bambu Lab", "[slicing][faults][tower]")
+{
+    Towered towered("BBL", "Bambu Lab X1 Carbon 0.8 nozzle", "Bambu PLA Basic @BBL X1C 0.8 nozzle");
+    check_narrow_towers(towered, 100, 100);
+}

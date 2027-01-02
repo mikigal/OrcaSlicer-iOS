@@ -152,6 +152,17 @@ correct_engine_source(GCode/WipeTower2.cpp
     float width = m_wipe_tower_width - 3*m_perimeter_width;
 ")
 
+# The tower for printers of Bambu Lab, where they take two lines, leaves out all changes of filament when there is no room,
+# and the engine crashes when it looks for them.
+correct_engine_source(GCode/WipeTower.cpp
+    "    float depth = 0.f;
+    float width = m_wipe_tower_width - 2 * m_perimeter_width;
+"
+    "    float depth = 0.f;
+    m_wipe_tower_width = std::max(m_wipe_tower_width, 3.f * m_perimeter_width);
+    float width = m_wipe_tower_width - 2 * m_perimeter_width;
+")
+
 # See compat/reserve_moves.cpp. This is the last thing the engine prepares before it writes the first G-code.
 correct_engine_source(GCode/GCodeProcessor.cpp
     "void GCodeProcessor::configure_exclusion_volume_path_check(const PrintConfig &config)
