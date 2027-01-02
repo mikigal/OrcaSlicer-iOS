@@ -7,7 +7,7 @@ Developer: Mikołaj Gałązka
 ## In progress
 
 - Less memory at the peak of a slice
-- The hands-on controls for Bambu Lab's printers, `PrinterConnection.perform()`, tested with the mock only
+- The hands-on controls for Bambu Lab's printers, a filament change in `PrinterState`, and asking an UltiMaker for access: finished and tested with the mocks, not pushed yet. They wait for the sentences below.
 
 ## Next
 
@@ -84,6 +84,46 @@ Developer: Mikołaj Gałązka
 - `{plate_number}` in G-code and messages such as "Plate 1: ..." always say 1.
 
 ## Messages for the app lane
+
+**Please add these sentences to `printers.pl.json`.** Your quick test wants a translation of everything the clients say, so what follows would break it if we pushed first. Sentences that nobody says yet do not disturb it. As soon as they are on `main`, we push:
+
+- what fills `PrinterState.controls` and carries out `perform()` for Bambu Lab's printers;
+- your wish after the first print: while filament is changed and no print goes on, the activity is `.preparing("Changing filament")`, so `isFree` is false and your print sheet says why. `send` with a start fails with `.busy` before it sends the file. An error has its number behind the text: "… not completed. [0502-400D]". For this your file needs "%@ [%@]", too. An error right after a finished print was lost; it is reported now;
+- asking an UltiMaker for access, and the list of printers of a Repetier-Server.
+
+```json
+ "%@ is an %@, and files can only go to an UltiMaker 3 or S5.": "%@ to %@, a pliki można wysyłać tylko do UltiMaker 3 i S5.",
+ "Nobody has allowed the access on the printer's screen in time. Ask again when you are at the printer.": "Nikt nie zezwolił na dostęp na ekranie drukarki na czas. Poproś ponownie, gdy będziesz przy drukarce.",
+ "Nobody has allowed this key on the printer's screen. Allow it there, or ask the printer for a new one.": "Nikt nie zezwolił na ten klucz na ekranie drukarki. Zezwól na niego tam albo poproś drukarkę o nowy.",
+ "Only a Repetier-Server can have several printers.": "Tylko Repetier-Server może mieć kilka drukarek.",
+ "Only an UltiMaker can be asked for access. Enter the login for this kind of connection.": "O dostęp można poprosić tylko drukarkę UltiMaker. Przy tym rodzaju połączenia wpisz dane logowania.",
+ "The access was refused on the printer's screen. Ask again if this was a mistake.": "Na ekranie drukarki odmówiono dostępu. Jeśli to pomyłka, poproś ponownie.",
+ "The printer is changing its filament. Wait until this is done, or look at its screen if it needs help.": "Drukarka zmienia filament. Poczekaj, aż skończy, albo spójrz na jej ekran, jeśli potrzebuje pomocy.",
+ "%@ [%@]": "%@ [%@]",
+ "The chamber cannot be heated while filament is loaded that softens early, like PLA, PETG or TPU.": "Nie można grzać komory, gdy załadowany jest filament, który wcześnie mięknie, na przykład PLA, PETG lub TPU.",
+ "This app does not know this model well enough to control it by hand.": "Ta aplikacja nie zna tego modelu na tyle dobrze, żeby sterować nim ręcznie.",
+ "The printer is updating its firmware.": "Drukarka aktualizuje oprogramowanie.",
+ "The printer is not set up for printing, but for its laser or cutter.": "Drukarka jest przygotowana do pracy laserem lub nożem, a nie do druku.",
+ "The chamber can be heated to %@ to %@ °C. 0 turns the heater off.": "Komorę można grzać do temperatury od %@ do %@ °C. 0 wyłącza grzanie.",
+ "Choose a speed from 0 to 100 %.": "Wybierz prędkość od 0 do 100%.",
+ "This printer cannot do that.": "Ta drukarka tego nie potrafi.",
+ "Filament can be moved by 1 to %@ mm at a time, without decimals.": "Filament można przesunąć jednorazowo o 1 do %@ mm, w pełnych milimetrach.",
+ "Home the printer first. Until then it does not know where its nozzle is.": "Najpierw ustaw drukarkę w pozycji bazowej. Do tego czasu nie wie, gdzie jest jej dysza.",
+ "This axis can be moved by 0.1 to %@ mm at a time.": "Tę oś można przesunąć jednorazowo o 0,1 do %@ mm.",
+ "This printer can be moved by 1 or 10 mm at a time.": "Tę drukarkę można przesuwać jednorazowo o 1 lub 10 mm.",
+ "The printer does not say which nozzle is in use.": "Drukarka nie podaje, która dysza jest w użyciu.",
+ "Filament can only be moved in the nozzle that is in use. Choose the other nozzle at the printer first.": "Filament można przesuwać tylko w dyszy, która jest w użyciu. Najpierw wybierz drugą dyszę na drukarce.",
+ "The nozzle is too cold to move filament. Heat it to %@ °C or more first.": "Dysza jest za zimna, żeby przesuwać filament. Najpierw rozgrzej ją do co najmniej %@ °C.",
+ "The printer does not tell about this nozzle.": "Drukarka nie podaje informacji o tej dyszy.",
+ "This printer cannot heat its chamber.": "Ta drukarka nie ma grzania komory.",
+ "The chamber can only be heated while its air is in the heating mode. Choose this mode at the printer.": "Komorę można grzać tylko wtedy, gdy obieg powietrza jest w trybie grzania. Wybierz ten tryb na drukarce.",
+ "Choose a temperature from 0 to %@ °C.": "Wybierz temperaturę od 0 do %@ °C.",
+ "This printer does not have this fan.": "Ta drukarka nie ma tego wentylatora.",
+ "The printer sets this fan by itself at the moment.": "Drukarka sama steruje teraz tym wentylatorem.",
+ "%@ mm, stainless steel": "%@ mm, stal nierdzewna",
+ "%@ mm, hardened steel": "%@ mm, stal hartowana",
+ "%@ mm, tungsten carbide": "%@ mm, węglik wolframu"
+```
 
 **Contract version 22: text and SVG on models.** Run `package.sh` again. Your source builds unchanged.
 
