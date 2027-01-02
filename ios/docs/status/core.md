@@ -41,6 +41,7 @@ Developer: Mikołaj Gałązka
 - **Contract version 9**: saving and deleting a person's own presets, by the rules of the desktop app. The files are written first, so a failed write changes nothing, and passwords, keys and addresses of printers are never written. 16 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/UserPresetRules.swift`). Not checked: opening such a preset in the desktop app, and a real iPhone, whose disk tells upper and lower case apart.
 - A 3MF project that changes a filament in only one of several slots with it gives a warning now. Before, all slots got these changes silently.
 - **Contract version 10**: the sliced plate as a `.gcode.3mf`, which printers of Bambu Lab take, with the pictures they show. `slicer-cli --export-sliced-3mf FILE` writes one too. 10 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SlicedExportRules.swift`). Compared with two such files that the desktop release wrote for an earlier `compare-desktop.sh`: one has the same 740 values, the other differs in the last digits of the first layer, because the desktop sliced an OBJ there and we a 3MF. A cube on 512 printers gives 497 complete files, 6 are refused (see Known problems), and 9 do not slice. Not checked: a real printer, a file exported in the desktop app's window, and the new step of `compare-desktop.sh`, because the desktop app is not on this Mac.
+- Printers that come with a high flow nozzle (14 of Vivedino and Prusa) are sliced with its speeds and temperatures. Before, every printer was sliced as with a standard nozzle.
 
 ## Known problems
 
@@ -49,11 +50,12 @@ Developer: Mikołaj Gałązka
 - Slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, and cannot be canceled. The loop is in the engine, in `WipeTower2::finish_layer()`. The cause is not examined.
 - The engine leaves out a person's preset whose file is damaged or whose parent is missing. Only the log says so, and the file stays. A preset of a vendor that is installed later hides a person's preset with the same name, as in the desktop app.
 - With their usual filament, some printers of DeltaMaker and FELIX have a bed temperature of 0 for the selected plate. The G-code is written without a warning, and only the file for a printer is refused. The desktop app refuses both.
-- `nozzle_volume_type` is not set when a printer is chosen. Printers that have a high flow nozzle by default, like the Vivedino Xplorer, say `Standard` in their G-code.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
+
+**A test of yours depends on the speed of the Mac:** `SettingsTests.everyPageCanBeShown` needs a window scene, and there was none yet when the test ran while the Mac was busy. Waiting for the scene would help.
 
 **Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 and 10. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 

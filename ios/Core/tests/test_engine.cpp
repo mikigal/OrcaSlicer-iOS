@@ -145,6 +145,20 @@ TEST_CASE("Filament slots", "[presets]")
     CHECK(engine.selection()["filaments"] == json({X1C_PETG, X1C_PETG}));
 }
 
+TEST_CASE("Each printer is sliced with its usual kind of nozzle", "[presets]")
+{
+    Engine     engine;
+    const auto nozzles = [&engine] { return used_setting(slice_cube(engine), "nozzle_volume_type"); };
+    CHECK(nozzles() == "Standard");
+    REQUIRE(engine.select(SC_PRESET_PRINTER, "Bambu Lab H2D 0.4 nozzle") == SC_OK);
+    CHECK(nozzles() == "Standard,Standard");
+    REQUIRE(sc_vendor_install(engine.handle, "Vivedino", engine.error.out()) == SC_OK);
+    REQUIRE(engine.select(SC_PRESET_PRINTER, "Xplorer Dual Gantry 0.4 nozzle") == SC_OK);
+    CHECK(nozzles() == "High Flow,High Flow");
+    REQUIRE(engine.select(SC_PRESET_PRINTER, X1C) == SC_OK);
+    CHECK(nozzles() == "Standard");
+}
+
 // The plate type in the printer's plate and in the G-code must be the same.
 static std::string used_plate_type(Engine &engine)
 {

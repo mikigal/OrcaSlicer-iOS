@@ -230,6 +230,7 @@ static void select_printer(sc_engine &engine, const std::string &name)
 
     const bool first_printer = presets.printers.get_edited_preset().is_default;
     presets.printers.select_preset_by_name(name, true);
+    presets.reset_default_nozzle_volume_type(); // as in TabPrinter; it decides which speeds and temperatures are used
 
     const Preset &selected = presets.printers.get_edited_preset();
 
@@ -294,6 +295,10 @@ void core::select(sc_engine &engine, Selection &&selection)
     engine.changes = std::move(selection.changes);
     apply_changes(engine);
     presets.project_config.apply(selection.project);
+    std::vector<int>       &nozzles = presets.project_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type")->values;
+    const std::vector<int> &usual   = presets.printers.get_edited_preset().config.option<ConfigOptionEnumsGeneric>("default_nozzle_volume_type")->values;
+    if (nozzles.size() < usual.size())
+        nozzles = usual; // not every project has them
     presets.update_multi_material_filament_presets(); // a changed printer can need more filaments
     presets.update_compatible(PresetSelectCompatibleType::Never);
     sync_filament_lists(presets);

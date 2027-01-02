@@ -48,12 +48,7 @@ core::Sliced3mf::Sliced3mf(sc_engine &engine, const PlatePictures &pictures)
     , m_front_flat(pictures.draw(SC_PICTURE_FRONT_FLAT, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))
     , m_top(pictures.draw(SC_PICTURE_TOP, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))
     , m_top_flat(pictures.draw(SC_PICTURE_TOP_FLAT, PICTURE_SIZE_3MF, PICTURE_SIZE_3MF))
-{
-    // One for each extruder. The desktop app sets them when a person chooses a printer.
-    std::vector<int> &nozzles = m_config.option<ConfigOptionEnumsGeneric>("nozzle_volume_type", true)->values;
-    if (nozzles.size() != m_config.option<ConfigOptionFloats>("nozzle_diameter")->size())
-        nozzles = m_config.option<ConfigOptionEnumsGeneric>("default_nozzle_volume_type", true)->values;
-}
+{}
 
 // As BBLPrinterAgent::from_orca_filament_id(). Printers of Bambu Lab only know the numbers of its own catalog.
 static std::string find_printer_filament_id(const json &catalog, const std::string &id)
