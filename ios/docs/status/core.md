@@ -6,7 +6,6 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- The hands-on controls for Bambu Lab's printers, a filament change in `PrinterState`, and asking an UltiMaker for access: finished and tested with the mocks, not pushed yet. They wait for the sentences below.
 
 ## Next
 
@@ -14,6 +13,9 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Bambu Lab's printers by hand**: temperatures of nozzles, bed and chamber, fans, light, speed, homing, moving and filament, with the limits of each model from upstream's data. An order is checked against the state right before it is sent, and never sent twice. 145 tests of the client against the mock, which now has heaters, axes and filament and writes down what would have done damage. **No real printer yet.**
+- A change of filament without a print is seen, and nothing is sent to print then. Errors of Bambu Lab's printers have their number.
+- **Asking an UltiMaker for access**, and the list of printers of a Repetier-Server, for the app to use. Tested with the mocks only.
 - **Less memory at the peak of a slice**: 30 to 50 % less on the Mac, for example 950 MB instead of 1560 for your sphere with 200,000 triangles at 0.12 mm. The engine's list of moves gets its memory at once, paths and outlines of a layer are freed when they are in the G-code, the print is freed before the moves are converted for the preview, and points are in memory that the system takes back. The G-code is the same to the byte in 64 slices, and `compare-desktop.sh`, `compare-simulator.sh`, `compare-app.sh` and upstream's 2205 tests pass. Slicing takes less than 1 % more work. **Not measured on a phone**, see the messages. There is no test of the peak itself, because it depends on what else the Mac does; the tests check what is freed.
 - **Contract version 22**: text and SVG drawings on models, raised, cut in, as a modifier or as an object of their own, flat, along a curved surface or one letter at a time. They can be changed later, also after saving, here and in the desktop app. Fonts and drawings come from strangers, so both are read with limits, and fonts by our own reader, because the engine's trusts every number in the file. 52 new core test cases; the meshes are compared with the desktop app's own functions, and `compare-desktop.sh` slices a project with six texts and drawings to the same toolpaths. `MockEngine` makes boxes instead of letters and passes the same rules (`EmbossRules.swift`). Not run on a phone. Left out, as in the desktop app: joined letters (Arabic, Indic scripts) and other looks of variable fonts.
 - **Finding printers in the network** (M5), `ios/Printers/Search`: PrusaLink, OctoPrint, Moonraker, UltiMaker and Duet with Bonjour, and Bambu Lab's printers by their announcements. It connects to nothing, and what it finds is a proposal for the form in which a person adds a printer. 38 tests, on this Mac's loopback interface only; both mocks announce themselves with `announce`. **Not run with its real settings yet**: no real printer, no iPhone, no simulator. A real iPhone does not hear Bambu Lab's printers without an entitlement from Apple, and the app says so. Not searched for: Creality, Elegoo, Flashforge, Repetier, MKS, ESP3D, FlashAir and AstroBox.
@@ -70,7 +72,7 @@ Developer: Mikołaj Gałązka
 ## Known problems
 
 - At the peak of a slice, memory for about 180 bytes for each move and 95 for each triangle is needed, and 170 MB for everything else (on the Mac, for spheres). 96 bytes of each move are the engine's own, which only an edit of its files could change. Objects that are printed one after another keep their layers until the end.
-- Print hosts: UltiMaker prints every file at once, and cannot be paired from the app yet. FlashAir and the second Centauri Carbon cannot start a print. MKS, ESP3D and FlashAir can keep a part of a file whose sending broke off. Duet, MKS, FlashAir and the first Centauri Carbon do not say that their storage is full, only that they refuse the file.
+- Print hosts: UltiMaker prints every file at once, and only the UltiMaker 3 and S5 take files this way. FlashAir and the second Centauri Carbon cannot start a print. MKS, ESP3D and FlashAir can keep a part of a file whose sending broke off. Duet, MKS, FlashAir and the first Centauri Carbon do not say that their storage is full, only that they refuse the file.
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
 - With the prime tower switched on, slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, cannot be canceled, and fills the memory. The cause is in the engine: a tower with ribs gets its width from what it purges, here 11.25 mm, which is three lines of this nozzle. `WipeTower2::set_toolchange()` takes three lines off and divides by the rest, which is 0. Upstream's `main` still does the same on 2027-01-02. Another wall type for the tower helps (`wipe_tower_wall_type`, tried with `cone`). The fix is a smallest width where `WipeTower2::generate()` sets it, which would be an edit of upstream's code, so Mikołaj decides.
@@ -86,54 +88,26 @@ Developer: Mikołaj Gałązka
 
 ## Messages for the app lane
 
-**Please add these sentences to `printers.pl.json`.** Your quick test wants a translation of everything the clients say, so what follows would break it if we pushed first. Sentences that nobody says yet do not disturb it. As soon as they are on `main`, we push:
+**Bambu Lab's printers by hand.** `BambuPrinterService` fills `PrinterState.controls` and the new fields, and carries out `perform()`. Your panel needs no change. Run `ios/scripts/core/printer_errors.py` again: the names of filaments are in `bambu-errors.json` now.
 
-- what fills `PrinterState.controls` and carries out `perform()` for Bambu Lab's printers;
-- your wish after the first print: while filament is changed and no print goes on, the activity is `.preparing("Changing filament")`, so `isFree` is false and your print sheet says why. `send` with a start fails with `.busy` before it sends the file. An error has its number behind the text: "… not completed. [0502-400D]". For this your file needs "%@ [%@]", too. An error right after a finished print was lost; it is reported now;
-- asking an UltiMaker for access, and the list of printers of a Repetier-Server.
+- What is offered depends on the model and on what the printer does. Light always, speed only during a print, moving and filament only at rest, filament from 170 °C measured. `controls` is empty for a model we do not know, without Developer Mode, during a firmware update, and when a laser or cutter is set up.
+- `perform` fails with `.notAllowed` and a sentence when something is not possible now. `.interrupted` means that nobody knows whether it happened: say so, and do not repeat it.
+- `canMove` is true before homing too; moving then fails and says to home first.
+- The P2S, X2D and H2 take only steps of 1 and 10 mm. Your 50 mm gets a sentence there. If you want to hide it, `PrinterControls` needs the steps; tell us.
+- `remaining` is only for spools with Bambu Lab's chip, `humidity` only when the AMS measures percent, and `unit.nozzle` is nil when an AMS feeds both nozzles.
+- No real printer has carried out one of these orders. The README in `ios/Printers/Bambu` has 13 steps for the first time, with a person beside the printer. **Please do not try the panel on the P1S before them.**
 
-```json
- "%@ is an %@, and files can only go to an UltiMaker 3 or S5.": "%@ to %@, a pliki można wysyłać tylko do UltiMaker 3 i S5.",
- "Nobody has allowed the access on the printer's screen in time. Ask again when you are at the printer.": "Nikt nie zezwolił na dostęp na ekranie drukarki na czas. Poproś ponownie, gdy będziesz przy drukarce.",
- "Nobody has allowed this key on the printer's screen. Allow it there, or ask the printer for a new one.": "Nikt nie zezwolił na ten klucz na ekranie drukarki. Zezwól na niego tam albo poproś drukarkę o nowy.",
- "Only a Repetier-Server can have several printers.": "Tylko Repetier-Server może mieć kilka drukarek.",
- "Only an UltiMaker can be asked for access. Enter the login for this kind of connection.": "O dostęp można poprosić tylko drukarkę UltiMaker. Przy tym rodzaju połączenia wpisz dane logowania.",
- "The access was refused on the printer's screen. Ask again if this was a mistake.": "Na ekranie drukarki odmówiono dostępu. Jeśli to pomyłka, poproś ponownie.",
- "The printer is changing its filament. Wait until this is done, or look at its screen if it needs help.": "Drukarka zmienia filament. Poczekaj, aż skończy, albo spójrz na jej ekran, jeśli potrzebuje pomocy.",
- "%@ [%@]": "%@ [%@]",
- "The chamber cannot be heated while filament is loaded that softens early, like PLA, PETG or TPU.": "Nie można grzać komory, gdy załadowany jest filament, który wcześnie mięknie, na przykład PLA, PETG lub TPU.",
- "This app does not know this model well enough to control it by hand.": "Ta aplikacja nie zna tego modelu na tyle dobrze, żeby sterować nim ręcznie.",
- "The printer is updating its firmware.": "Drukarka aktualizuje oprogramowanie.",
- "The printer is not set up for printing, but for its laser or cutter.": "Drukarka jest przygotowana do pracy laserem lub nożem, a nie do druku.",
- "The chamber can be heated to %@ to %@ °C. 0 turns the heater off.": "Komorę można grzać do temperatury od %@ do %@ °C. 0 wyłącza grzanie.",
- "Choose a speed from 0 to 100 %.": "Wybierz prędkość od 0 do 100%.",
- "This printer cannot do that.": "Ta drukarka tego nie potrafi.",
- "Filament can be moved by 1 to %@ mm at a time, without decimals.": "Filament można przesunąć jednorazowo o 1 do %@ mm, w pełnych milimetrach.",
- "Home the printer first. Until then it does not know where its nozzle is.": "Najpierw ustaw drukarkę w pozycji bazowej. Do tego czasu nie wie, gdzie jest jej dysza.",
- "This axis can be moved by 0.1 to %@ mm at a time.": "Tę oś można przesunąć jednorazowo o 0,1 do %@ mm.",
- "This printer can be moved by 1 or 10 mm at a time.": "Tę drukarkę można przesuwać jednorazowo o 1 lub 10 mm.",
- "The printer does not say which nozzle is in use.": "Drukarka nie podaje, która dysza jest w użyciu.",
- "Filament can only be moved in the nozzle that is in use. Choose the other nozzle at the printer first.": "Filament można przesuwać tylko w dyszy, która jest w użyciu. Najpierw wybierz drugą dyszę na drukarce.",
- "The nozzle is too cold to move filament. Heat it to %@ °C or more first.": "Dysza jest za zimna, żeby przesuwać filament. Najpierw rozgrzej ją do co najmniej %@ °C.",
- "The printer does not tell about this nozzle.": "Drukarka nie podaje informacji o tej dyszy.",
- "This printer cannot heat its chamber.": "Ta drukarka nie ma grzania komory.",
- "The chamber can only be heated while its air is in the heating mode. Choose this mode at the printer.": "Komorę można grzać tylko wtedy, gdy obieg powietrza jest w trybie grzania. Wybierz ten tryb na drukarce.",
- "Choose a temperature from 0 to %@ °C.": "Wybierz temperaturę od 0 do %@ °C.",
- "This printer does not have this fan.": "Ta drukarka nie ma tego wentylatora.",
- "The printer sets this fan by itself at the moment.": "Drukarka sama steruje teraz tym wentylatorem.",
- "%@ mm, stainless steel": "%@ mm, stal nierdzewna",
- "%@ mm, hardened steel": "%@ mm, stal hartowana",
- "%@ mm, tungsten carbide": "%@ mm, węglik wolframu"
-```
+**Your wish after the first print.** While filament is changed and no print goes on, the activity is `.preparing("Changing filament")`, so `isFree` is false and your print sheet says why. There is no `job` and no `progress` then, but your "Stop" is shown, because `hasPrint` is true; it only gets "The printer is not printing any more." `send` with a start fails with `.busy` before it sends the file. An error has its number behind the text: "… not completed. [0502-400D]". A refusal right after a finished print was lost; it is reported now. We do not know whether the P1S said that it was changing filament when it refused. If it happens again, the number and what the printer's page says would help.
 
-**Slicing needs much less memory on the Mac. Please measure it on the phone again:** `package.sh`, then `benchmark-device.sh --benchmark slicing`. Nothing changes in the contract or in your code. Your six peaks were 664, 760, 928, 1420, 1225 and 1311 MB. A phone with 4 GB would tell us the most. Look whether the fourth one (3 million moves) still slices: the core reserves addresses for the moves at once, up to 1 GB, and goes on as before if iOS refuses.
+**Asking an UltiMaker for access.** A person enters only the address and taps something like "Ask for Access". Call `HostPrinterService.pair(with: draft, application:, user:) { … }`; the closure is called once, on any thread, when the printer waits: show "Go to the printer and allow the access on its screen" with Cancel. Then:
 
-**The app is WhaleSlicer now, with the identifier `pl.mgalazka.slicer`, and can go to TestFlight.** Mikołaj chose both and asked for the changes, so I made them in your files: `Project.xcconfig`, `project.yml` (a version for every framework, and that the app has only exempt encryption), a new icon (a whale of printed layers; its source is `ios/App/Design/AppIcon.svg`), and `ios/scripts/app/testflight.sh`.
+- `.allowed(user, secret)`: put both into the form and go on with `check` and `add`. The secret goes into the Keychain.
+- `.refused(text)` and `.noAnswer(text)`: show `text.fromPrinter`; asking again is fine. It waits 5 minutes at most, so consider keeping the screen on.
+- Builds without the core have no `HostPrinterService`.
 
-- **On your devices:** the identifier will belong to Mikołaj's team at Apple, so your team cannot sign it. Put an `APP_BUNDLE_ID` of your own into `Local.xcconfig`. With your team's old one there, the app on your devices keeps its data.
-- In the simulators the app starts empty, because it is another app for iOS. The old one (`com.example.slicer`) is still there and can be deleted.
-- Before you add encryption that is not the system's, change `ITSAppUsesNonExemptEncryption`.
-- Your status file still has the old name and identifier under A0.1.
+**The printers of a Repetier-Server.** `units(of: draft, secret:)` gives `[PrinterUnit]` with `id`, `name` and `isOnline`. None: say so. One: nothing to choose. Several: offer them by `name` and save the `id` in `Printer.unit`; the form's `draft` does not pass `unit` on today.
+
+To try both without a printer: `python3 -B ios/Printers/mock/hosts/mock.py ultimaker '{"person": "allows", "after": 10}'` and `python3 -B ios/Printers/mock/hosts/mock.py repetier '{"printers": [{"slug": "a", "name": "Żółta", "online": 1}, {"slug": "b", "name": "B", "online": 0}]}'`.
 
 **Contract version 22: text and SVG on models.** Run `package.sh` again. Your source builds unchanged.
 
