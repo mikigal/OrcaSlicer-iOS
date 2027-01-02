@@ -3,22 +3,30 @@ import SlicerEngine
 
 /// A connection to the message server in a printer. When it ends, it stays ended; `BambuConnection` opens another one.
 actor MQTTClient {
-    /// What arrives. Ends with the connection; `failure` then tells why.
-    nonisolated let messages: AsyncStream<Data>
+    enum Arrival: Sendable {
+        case message(Data)
+        /// The answer to a `ping`, counted from 1. What the printer said before it is here already.
+        case pong(Int)
+    }
+
+    /// What arrives, in this order. Ends with the connection; `failure` then tells why.
+    nonisolated let arrivals: AsyncStream<Arrival>
     private(set) var failure: PrinterError?
 
     private let stream: SecureStream
-    private let received: AsyncStream<Data>.Continuation
+    private let received: AsyncStream<Arrival>.Continuation
     private let keepAlive: Duration
     private var reader = MQTTReader()
     private var lastSign = ContinuousClock.now
     private var number: UInt16 = 0
+    private var pings = 0
+    private var pongs = 0
     private var work: [Task<Void, Never>] = []
 
     private init(_ stream: SecureStream, keepAlive: Duration) {
         self.stream = stream
         self.keepAlive = keepAlive
-        (messages, received) = AsyncStream.makeStream(of: Data.self)
+        (arrivals, received) = AsyncStream.makeStream(of: Arrival.self)
     }
 
     /// Logs in and subscribes to `topic`.
@@ -57,7 +65,7 @@ actor MQTTClient {
     }
 
     private func start() {
-        work = [Task { await receive() }, Task { await ping() }]
+        work = [Task { await receive() }, Task { await keepAsking() }]
     }
 
     private func receive() async {
@@ -66,9 +74,12 @@ actor MQTTClient {
                 switch try await nextPacket() {
                 case .message(_, let payload, let confirm):
                     if let confirm { try await stream.write(MQTTPacket.confirm(confirm)) }
-                    received.yield(payload)
+                    received.yield(.message(payload))
                 case .subscribed(let isAllowed): if !isAllowed { throw .notAllowed }
-                case .messageConfirmed, .pong: break
+                case .pong:
+                    pongs += 1
+                    received.yield(.pong(pongs))
+                case .messageConfirmed: break
                 case .connectAnswer: throw .anotherDevice
                 }
             }
@@ -76,12 +87,23 @@ actor MQTTClient {
     }
 
     /// A printer that lost its power says nothing, and so does one that has nothing to tell. Only an answer shows the difference.
-    private func ping() async {
+    private func keepAsking() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: keepAlive / 2)
             if lastSign.duration(to: .now) > keepAlive { return end(.silent) }
-            do throws(PrinterError) { try await stream.write(MQTTPacket.ping) } catch { return end(error) }
+            do throws(PrinterError) { try await ping() } catch { return end(error) }
         }
+    }
+
+    /// Asks for a sign of life. Returns the number of the `pong` that is the answer to it, or to a later one.
+    @discardableResult
+    func ping() async throws(PrinterError) -> Int {
+        if let failure { throw failure }
+        if Task.isCancelled { throw .canceled }
+        pings += 1
+        let number = pings
+        try await stream.write(MQTTPacket.ping)
+        return number
     }
 
     /// The server confirms the message when `isOrder` is set. It is never sent twice, also not after a broken connection:
@@ -94,11 +116,12 @@ actor MQTTClient {
         try await stream.write(MQTTPacket.publish(payload, to: topic, number: isOrder ? number : nil))
     }
 
-    private func end(_ error: PrinterError) {
+    /// Without a goodbye, and so that nothing arrives any more that is still on its way.
+    func end(_ error: PrinterError) {
         guard failure == nil else { return }
         failure = error
         received.finish()
-        stream.cancel()
+        stream.abort()
         for task in work { task.cancel() }
     }
 

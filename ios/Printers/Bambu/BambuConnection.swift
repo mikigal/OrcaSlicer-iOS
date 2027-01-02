@@ -62,6 +62,8 @@ actor BambuConnection: PrinterConnection {
     private var channel: BambuChannel?
     private var opening: (task: Task<Result<BambuChannel, PrinterError>, Never>, waiting: Int)?
     private var users = 0
+    /// An order that moves something is on its way.
+    private var isMoving = false
 
     private var state = PrinterState(.connecting)
     private var listeners: [UUID: AsyncStream<PrinterState>.Continuation] = [:]
@@ -124,7 +126,7 @@ actor BambuConnection: PrinterConnection {
         try await use { channel throws(PrinterError) in
             let report = try await channel.completeReport()
             if report.needsSignedOrders { throw .notAllowed }
-            let known = try await channel.report(within: target.limits.answer, orThrow: PrinterError(.rejected, "The printer does not tell its model. Restart it and try again.")) { $0.info["module"] != nil }
+            let known = try await channel.report(within: target.limits.answer, orThrow: .unknownModel) { $0.info["module"] != nil }
             let identity = known.identity
             return PrinterIdentity(model: identity.model, serialNumber: identity.serialNumber ?? channel.serialNumber, firmware: identity.firmware)
         }
@@ -225,6 +227,23 @@ actor BambuConnection: PrinterConnection {
                 throw PrinterError(.rejected, reason)
             }
             try await channel.order(command, ["param": ""], texts)
+        }
+    }
+
+    func perform(_ command: PrinterCommand) async throws(PrinterError) {
+        let moves = switch command {
+        case .home, .move, .extrude: true
+        case .nozzleTemperature, .bedTemperature, .chamberTemperature, .fan, .light, .speed: false
+        }
+        // Impatient taps must not pile up while the printer does not answer.
+        if moves, isMoving { throw PrinterError(.busy, "The printer is busy with another task.") }
+        if moves { isMoving = true }
+        defer { if moves { isMoving = false } }
+        try await use { channel throws(PrinterError) in
+            _ = try await channel.completeReport()
+            // What is possible depends on the model, which a new connection does not know at once.
+            _ = try await channel.report(within: target.limits.answer, orThrow: .unknownModel) { $0.info["module"] != nil || $0.needsSignedOrders }
+            try await channel.perform(command, texts)
         }
     }
 

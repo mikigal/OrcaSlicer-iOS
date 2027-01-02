@@ -74,6 +74,9 @@ final class SecureStream: Sendable {
     /// Ends both directions. The system has no way to end only one: it sends the end of an encrypted stream not before this,
     /// whatever one asks for. Bytes that were written can get lost when the other side is slow, see `Tunnel.Lane.drained`.
     func cancel() { connection.cancel() }
+    /// Ends the connection at once. What the other side does not have yet, it never gets; after `cancel` the system goes on
+    /// trying for a while.
+    func abort() { connection.forceCancel() }
 }
 
 private extension NWConnection {

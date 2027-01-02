@@ -7,6 +7,7 @@ actor BambuChannel {
         /// Something in `report` has changed.
         case report(BambuReport)
         case answer(JSON)
+        case pong(Int)
     }
 
     private(set) var report = BambuReport()
@@ -55,12 +56,16 @@ actor BambuChannel {
     }
 
     private func listen() async {
-        for await data in client.messages {
-            guard let message = JSON(data) else { continue }
-            if report.take(message) {
-                tell(.report(report))
-            } else if let answer = message["print"], answer["sequence_id"] != nil {
-                tell(.answer(answer))
+        for await arrival in client.arrivals {
+            switch arrival {
+            case .pong(let number): tell(.pong(number))
+            case .message(let data):
+                guard let message = JSON(data) else { continue }
+                if report.take(message) {
+                    tell(.report(report))
+                } else if let answer = message["print"] ?? message["system"], answer["sequence_id"] != nil {
+                    tell(.answer(answer))
+                }
             }
         }
         await end(client.failure ?? .brokenOff)
@@ -70,12 +75,12 @@ actor BambuChannel {
         for listener in listeners.values { listener.yield(event) }
     }
 
-    private func end(_ error: PrinterError) async {
+    private func end(_ error: PrinterError, isAtOnce: Bool = false) async {
         guard failure == nil else { return }
         failure = error
         for listener in listeners.values { listener.finish() }
         listeners = [:]
-        await client.close()
+        if isAtOnce { await client.end(error) } else { await client.close() }
     }
 
     func close() async { await end(.canceled) }
@@ -119,23 +124,68 @@ actor BambuChannel {
 
     /// Sends an order and waits for its answer. Throws when the printer refuses.
     func order(_ command: String, _ values: [String: JSON], _ texts: BambuErrorTexts) async throws(PrinterError) {
+        try await order(BambuMessage(command: command, values: values), texts) { _ in false }
+    }
+
+    /// An order of the hands-on controls. The printer may have begun to print a moment ago, or be gone without a word, so it is
+    /// asked for a sign of life first. What it says before that is known then, and the order is made for this state.
+    func perform(_ command: PrinterCommand, _ texts: BambuErrorTexts) async throws(PrinterError) {
+        try await hearEverything()
+        // Nothing is waited for between these two.
+        for message in try BambuControls(report).messages(for: command) {
+            try await order(message, texts) { BambuControls.isDone(command, $0.state(texts, serialNumber: nil)) }
+        }
+    }
+
+    /// Returns when `report` has everything that the printer said until now.
+    private func hearEverything() async throws(PrinterError) {
         if let failure { throw failure }
         let events = events()
-        let number = try await send("print", command, values, isOrder: true)
-        let noAnswer = PrinterError(.interrupted, "The printer did not confirm. Look at its screen to see what it does.")
-        let answer = try await within(limits.answer, orThrow: noAnswer) { () async throws(PrinterError) in
+        let number = try await client.ping()
+        try await within(limits.answer, orThrow: .silent) { () async throws(PrinterError) in
             for await event in events {
-                if case .answer(let answer) = event, answer["sequence_id"]?.text == number, answer["command"]?.text == command { return answer }
+                if case .pong(let known) = event, known >= number { return }
             }
-            // The order is on its way or was even carried out.
-            throw noAnswer
+            throw await self.failure ?? .canceled
         }
-        let result = answer["result"]?.text ?? "", reason = answer["reason"]?.text ?? "", code = answer["err_code"]?.int ?? 0
+    }
+
+    /// `isDone` tells from a report that the order was carried out, which counts when it was not so before.
+    private func order(_ message: BambuMessage, _ texts: BambuErrorTexts, isDone: @escaping @Sendable (BambuReport) -> Bool) async throws(PrinterError) {
+        if let failure { throw failure }
+        let events = events()
+        let canShow = !isDone(report)
+        let number = try await send(message.section, message.command, message.values, isOrder: true)
+        let noAnswer = PrinterError(.interrupted, "The printer did not confirm. Look at its screen to see what it does.")
+        let answer: JSON?
+        do throws(PrinterError) {
+            answer = try await within(limits.answer, orThrow: noAnswer) { () async throws(PrinterError) in
+                for await event in events {
+                    switch event {
+                    case .answer(let answer) where answer["sequence_id"]?.text == number && answer["command"]?.text == message.command: return answer
+                    case .report(let report) where canShow && isDone(report): return nil
+                    default: continue
+                    }
+                }
+                // The order is on its way or was even carried out.
+                throw noAnswer
+            }
+        } catch {
+            let isUnsigned = report.hasMissedSignature
+            // If it is still on its way, it must not arrive in some minutes, when nobody expects it any more.
+            await end(error, isAtOnce: true)
+            throw error.kind != .canceled && isUnsigned ? .notAllowed : error
+        }
+        guard let answer else { return }
+        let result = answer["result"]?.text ?? "", reason = answer["reason"]?.text ?? "", code = answer["err_code"]?.int ?? 0, errno = answer["errno"]?.int ?? 0
         // Some firmware answers without a result.
-        if code == 0, result.isEmpty || result.caseInsensitiveCompare("success") == .orderedSame { return }
+        if code == 0, errno == 0, result.isEmpty || result.caseInsensitiveCompare("success") == .orderedSame { return }
         // Says who wants signed orders. The words are from a log in Bambu Lab's forum, unofficial.
         if reason.localizedCaseInsensitiveContains("verify failed") || report.needsSignedOrders { throw .notAllowed }
         if code != 0 { throw PrinterError(.rejected, texts.text(for: code, serialNumber: serialNumber)) }
+        // Upstream knows these numbers for the chamber only.
+        if message.command == "set_ctt", errno == -2 { throw PrinterError(.rejected, "The chamber cannot be heated while filament is loaded that softens early, like PLA, PETG or TPU.") }
+        if reason.isEmpty, errno != 0 { throw PrinterError(.rejected, "The printer refuses the order: \(errno)") }
         throw PrinterError(.rejected, reason.isEmpty ? "The printer refuses the order." : "The printer refuses the order: \(reason)")
     }
 

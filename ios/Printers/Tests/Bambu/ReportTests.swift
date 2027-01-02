@@ -75,6 +75,52 @@ struct ReportTests {
         ])
     }
 
+    /// The left nozzle is the first for people and number 1 for the printer. An AMS says in the third digit from the right which
+    /// one it feeds, and holder 255 belongs to the right one, number 0. The numbers of the units are from a real H2D.
+    @Test func whichSpoolsFeedWhichNozzle() {
+        func units(_ model: String, _ infos: String...) -> [PrinterState.FilamentUnit] {
+            let units = infos.enumerated().map { #"{"id":"\#($0 == 2 ? 128 : $0)","info":"\#($1)","humidity":"5","humidity_raw":"\#(($0 + 1) * 10)","tray":[{"id":"0"},{"id":"1"}]}"# }
+            return state(#"{"info":{"command":"get_version","module":[{"name":"ota","product_name":"\#(model)"}]}}"#,
+                         #"{"print":{"command":"push_status","msg":0,"ams":{"ams":[\#(units.joined(separator: ","))]},"vir_slot":[{"id":"254"},{"id":"255"}]}}"#).units
+        }
+        #expect(units("Bambu Lab H2D", "2103", "2003", "2E04") == [
+            .init(id: 0, label: "AMS-A", trays: [0, 1], humidity: 0.1, nozzle: 0),
+            .init(id: 1, label: "AMS-B", trays: [4, 5], humidity: 0.2, nozzle: 1),
+            // 14: any of them.
+            .init(id: 128, label: "AMS HT-A", trays: [128, 128], humidity: 0.3, nozzle: nil),
+            .init(id: 254, label: "External left", trays: [254], nozzle: 0),
+            .init(id: 255, label: "External right", trays: [255], nozzle: 1),
+        ])
+        // With one nozzle there is nothing to say, and nothing that is not known.
+        #expect(units("Bambu Lab P2S", "1003").map(\.nozzle) == [nil, nil, nil] && units("Bambu Lab Z9", "2103").map(\.nozzle) == [nil, nil, nil])
+        // An AMS lite cannot measure its air, and older ones have only a level.
+        #expect(units("Bambu Lab A1", "1002").first?.humidity == nil)
+        let old = #"{"print":{"command":"push_status","msg":0,"ams":{"ams":[{"id":"1","humidity":"4","tray":[{"id":"3"}]}]},"vt_tray":{"id":"255","tray_type":"ABS"}}}"#
+        #expect(state(old).units == [.init(id: 1, label: "AMS-B", trays: [7]), .init(id: 255, label: "External", trays: [255])])
+        for wrong in ["-1", "0", "101"] { #expect(state(old.replacing(#""humidity":"4""#, with: #""humidity_raw":"\#(wrong)""#)).units.first?.humidity == nil) }
+    }
+
+    @Test func whatIsOnASpool() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        try Data(#"{"texts":{},"models":{},"filaments":{"GFA00":"Bambu PLA Basic"}}"#.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let texts = BambuErrorTexts(contentsOf: file)
+        func tray(_ fields: String, _ more: String = #""home_flag":128"#) -> PrinterState.Tray? {
+            report(#"{"print":{"command":"push_status","msg":0,\#(more),"ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","tray_color":"FF0000FF",\#(fields)}]}]}}}"#)
+                .state(texts, serialNumber: nil).trays.first
+        }
+        let chip = #""tray_info_idx":"GFA00","tag_uid":"A1B2C3D400000100","remain":62"#
+        #expect(tray(chip) == .init(id: 0, label: "A1", material: "PLA", product: "Bambu PLA Basic", color: "FF0000", remaining: 0.62))
+        // Somebody's own, and the name for any PLA.
+        for other in ["P8d19ba6", "GFL99"] { #expect(tray(#""tray_info_idx":"\#(other)""#)?.product == nil) }
+        // Without a chip the printer does not count, whatever it says.
+        #expect(tray(#""tray_info_idx":"GFA00","tag_uid":"0000000000000000","remain":62"#)?.remaining == nil)
+        #expect(tray(chip.replacing("62", with: "-1"))?.remaining == nil && tray(chip.replacing("62", with: "0"))?.remaining == 0)
+        // A person has to allow it: bit 7 here, bit 17 in the newer field, and some have a field of its own.
+        #expect(tray(chip, #""home_flag":0"#)?.remaining == nil)
+        #expect(tray(chip, #""cfg":"20000","fun":"0","aux":"0","stat":"0""#)?.remaining == 0.62 && tray(chip, #""cfg":"0","fun":"0","aux":"0","stat":"0","home_flag":128"#)?.remaining == nil)
+    }
+
     @Test func aChamberWithoutASensorHasNoTemperature() {
         #expect(state(#"{"print":{"command":"push_status","msg":0,"chamber_temper":5}}"#).chamber == nil)
         #expect(state(#"{"print":{"command":"push_status","msg":0,"chamber_temper":38.5}}"#).chamber == .init(current: 38.5, target: 0))
