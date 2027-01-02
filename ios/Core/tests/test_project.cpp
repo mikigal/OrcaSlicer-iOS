@@ -3,13 +3,18 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <boost/filesystem/operations.hpp>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 
 using Catch::Approx;
 using nlohmann::json;
+namespace fs = boost::filesystem;
 
 TEST_CASE("Models are put in the middle of the plate", "[project]")
 {
@@ -63,6 +68,67 @@ TEST_CASE("Files that cannot be used", "[project]")
     std::ofstream(fake) << "not a zip file";
     CHECK(project.add(fake) == SC_FILE_ERROR);
     CHECK(project.objects().empty());
+}
+
+// A tetrahedron, or for "3mf" a project, with this text as one of its numbers.
+static void write_damaged(const fs::path &file, const std::string &type, const std::string &bad)
+{
+    const std::array<std::array<std::string, 3>, 4> corners{{{"0", "0", "0"}, {"10", "0", "0"}, {"0", bad, "0"}, {"0", "0", "10"}}};
+    const std::array<std::array<int, 3>, 4>         triangles{{{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}}};
+    std::ofstream                                   out;
+    if (type.find("3mf") == std::string::npos)
+        out.open(file.string(), std::ios::binary);
+    if (type == "obj") {
+        for (const auto &corner : corners)
+            out << "v " << corner[0] << ' ' << corner[1] << ' ' << corner[2] << '\n';
+        for (const auto &triangle : triangles)
+            out << "f " << triangle[0] + 1 << ' ' << triangle[1] + 1 << ' ' << triangle[2] + 1 << '\n';
+    } else if (type == "ASCII stl") {
+        out << "solid bad\n";
+        for (const auto &triangle : triangles) {
+            out << "facet normal 0 0 1\nouter loop\n";
+            for (const int corner : triangle)
+                out << "vertex " << corners[corner][0] << ' ' << corners[corner][1] << ' ' << corners[corner][2] << '\n';
+            out << "endloop\nendfacet\n";
+        }
+        out << "endsolid bad\n";
+    } else if (type == "binary stl") {
+        const auto     write = [&out](const auto &value) { out.write(reinterpret_cast<const char *>(&value), sizeof(value)); };
+        const uint32_t count = triangles.size();
+        out << std::string(80, ' ');
+        write(count);
+        for (const auto &triangle : triangles) {
+            write(std::array<float, 3>{0, 0, 1});
+            for (const int corner : triangle)
+                for (const std::string &number : corners[corner])
+                    write(float(std::strtod(number.c_str(), nullptr)));
+            write(uint16_t(0));
+        }
+    } else {
+        fs::copy_file(model("test_3mf/shared_mesh_components.3mf"), file, fs::copy_options::overwrite_existing);
+        std::string       text  = read_zip_entry(file, "3D/3dmodel.model");
+        const std::string first = type == "3mf" ? "<vertex x=\"" : "transform=\"";
+        const size_t      start = text.find(first) + first.size();
+        REQUIRE(start >= first.size());
+        text.replace(start, text.find_first_of(" \"", start) - start, bad);
+        write_zip_entry(file, "3D/3dmodel.model", text);
+    }
+}
+
+TEST_CASE("Models with impossible coordinates are refused", "[project]")
+{
+    Engine     engine;
+    Project    project(engine, {model("20mm_cube.obj")});
+    const json before = project.objects();
+    for (const std::string type : {"obj", "ASCII stl", "binary stl", "3mf", "3mf matrix"})
+        for (const std::string bad : {"nan", "inf", "-inf", "1e39", "3e38"}) { // 1e39 is too large for a float
+            CAPTURE(type, bad);
+            const fs::path file = engine.folder.path / ("bad." + (type == "3mf matrix" ? "3mf" : type.substr(type.size() - 3)));
+            write_damaged(file, type, bad);
+            CHECK(project.add(file.string()) == SC_FILE_ERROR);
+            CHECK_FALSE(engine.error.message().empty());
+            CHECK(project.objects() == before);
+        }
 }
 
 TEST_CASE("Removing objects", "[project]")

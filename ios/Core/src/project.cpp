@@ -57,6 +57,22 @@ static void keep_geometry_only(ModelObject &object)
     }
 }
 
+// Some damaged files have "nan", "inf" or 1e38 as a coordinate. The engine reads them, and crashes later.
+static bool has_usable_coordinates(const Model &model)
+{
+    static constexpr double LIMIT  = 1e7; // 10 km
+    const auto              usable = [](const auto &point) { return (point.array().abs() <= LIMIT).all(); }; // false for NaN
+    for (const ModelObject *object : model.objects)
+        for (const ModelVolume *volume : object->volumes)
+            for (const ModelInstance *instance : object->instances) {
+                const Transform3d matrix = instance->get_matrix() * volume->get_matrix();
+                for (const stl_vertex &vertex : volume->mesh().its.vertices)
+                    if (!usable(vertex) || !usable(matrix * vertex.cast<double>()))
+                        return false;
+            }
+    return true;
+}
+
 static Vec2d plate_center(sc_engine &engine)
 {
     const DynamicPrintConfig &printer = engine.presets.printers.get_edited_preset().config;
@@ -206,7 +222,9 @@ sc_status sc_project_add_file(sc_project *project, const char *path, sc_error *e
             if (object->name.empty())
                 object->name = fs::path(path).stem().string();
         }
-        place(loaded, plate_center(project->engine));
+        place(loaded, plate_center(project->engine)); // also gives instances to the objects that have none
+        if (!has_usable_coordinates(loaded))
+            throw Error(SC_FILE_ERROR, "This file is damaged: it has coordinates that are not numbers, or far too large.");
         for (const ModelObject *object : loaded.objects)
             project->model.add_object(*object);
     });
