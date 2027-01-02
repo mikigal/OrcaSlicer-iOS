@@ -1,0 +1,5 @@
+// Makes the print hosts importable from Swift as `import CPrinterHosts`. Only the header: nothing here links the library.
+module CPrinterHosts {
+    header "../include/printer_hosts.h"
+    export *
+}
