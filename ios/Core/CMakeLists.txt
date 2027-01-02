@@ -14,6 +14,7 @@ add_library(slicer_core STATIC
     src/sliced_3mf.cpp src/sliced_3mf.hpp
     src/user_presets.cpp src/user_presets.hpp
 )
+include(upstream_rules.cmake)
 target_include_directories(slicer_core PUBLIC include PRIVATE src)
 target_compile_options(slicer_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
 # libslic3r keeps these private, but its headers need them.
