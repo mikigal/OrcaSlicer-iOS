@@ -25,6 +25,8 @@ public struct SceneContent {
     public var toolpaths: ToolpathScene?
     /// Layers of the toolpaths to show; nil shows all.
     public var layers: Range<Int>?
+    /// The last move to show, as an index into all moves. nil shows all moves of the layers.
+    public var lastMove: Int?
     public var style = ToolpathStyle()
     /// Leaves out hidden lines of large prints. For pictures that move.
     public var isReduced = false
@@ -128,16 +130,7 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
                                               indexBuffer: mesh.geometry.indices, indexBufferOffset: 0)
             }
         }
-        if !content.marks.isEmpty {
-            encoder.setRenderPipelineState(flat)
-            encoder.setDepthStencilState(onTop)
-            // A light edge around dark marks is visible on every colour.
-            for (width, color) in [(Float(1.6), SIMD3<Float>(1, 1, 1)), (1, [0.02, 0.06, 0.25])] { draw(content.marks, width, color, camera, encoder) }
-            encoder.setDepthStencilState(depthState)
-        }
-        if let scene = content.toolpaths {
-            let layers = (content.layers ?? 0..<scene.layerCount).clamped(to: 0..<scene.layerCount)
-            guard !layers.isEmpty else { return }
+        if let scene = content.toolpaths, case let layers = (content.layers ?? 0..<scene.layerCount).clamped(to: 0..<scene.layerCount), !layers.isEmpty {
             encoder.setRenderPipelineState(toolpaths)
             encoder.setVertexBuffer(scene.moves, offset: 0, index: 0)
             encoder.setVertexBuffer(palette, offset: 0, index: 3)
@@ -145,10 +138,16 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
             if content.isReduced, content.style.hidden.isEmpty, let outside = scene.outside {
                 let detailed = scene.firstDetailedLayer(of: layers)
                 draw(outside, layers.lowerBound..<detailed, encoder)
-                draw(scene.all, detailed..<layers.upperBound, encoder)
+                draw(scene.all, detailed..<layers.upperBound, encoder, upTo: content.lastMove)
             } else {
-                draw(scene.all, layers, encoder)
+                draw(scene.all, layers, encoder, upTo: content.lastMove)
             }
+        }
+        if !content.marks.isEmpty {
+            encoder.setRenderPipelineState(flat)
+            encoder.setDepthStencilState(onTop)
+            // A light edge around dark marks is visible on every colour.
+            for (width, color) in [(Float(1.6), SIMD3<Float>(1, 1, 1)), (1, [0.02, 0.06, 0.25])] { draw(content.marks, width, color, camera, encoder) }
         }
     }
 
@@ -187,10 +186,10 @@ public final class SceneRenderer: @unchecked Sendable { // nothing changes after
         encoder.drawPrimitives(type: type, vertexStart: 0, vertexCount: count)
     }
 
-    private func draw(_ lines: ToolpathScene.Lines, _ layers: Range<Int>, _ encoder: any MTLRenderCommandEncoder) {
-        let range = lines.range(of: layers)
-        guard !range.isEmpty else { return }
+    private func draw(_ lines: ToolpathScene.Lines, _ layers: Range<Int>, _ encoder: any MTLRenderCommandEncoder, upTo lastMove: Int? = nil) {
+        let range = lines.range(of: layers), count = lastMove.map { lines.count(in: range, upTo: $0) } ?? range.count
+        guard count > 0 else { return }
         encoder.setVertexBuffer(lines.indices, offset: range.lowerBound * 4, index: 1)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: range.count)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
     }
 }

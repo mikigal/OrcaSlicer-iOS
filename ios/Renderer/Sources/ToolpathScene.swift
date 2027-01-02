@@ -16,6 +16,17 @@ public final class ToolpathScene: @unchecked Sendable { // nothing changes after
             let limit = layerStarts.count - 1
             return layerStarts[min(layers.lowerBound, limit)]..<layerStarts[min(layers.upperBound, limit)]
         }
+
+        /// How many of these lines are printed when this move is the last one. The moves are in printing order.
+        func count(in range: Range<Int>, upTo lastMove: Int) -> Int {
+            let moves = indices.contents().assumingMemoryBound(to: UInt32.self)
+            var low = range.lowerBound, high = range.upperBound
+            while low < high {
+                let middle = (low + high) / 2
+                if Int(moves[middle]) <= lastMove { low = middle + 1 } else { high = middle }
+            }
+            return low - range.lowerBound
+        }
     }
 
     public let preview: PreviewData

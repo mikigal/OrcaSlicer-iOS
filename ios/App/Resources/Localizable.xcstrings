@@ -1308,6 +1308,42 @@
         }
       }
     },
+    "Move %lld" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruch %lld"
+          }
+        }
+      }
+    },
+    "Move %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Move %1$lld of %2$lld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruch %1$lld z %2$lld"
+          }
+        }
+      }
+    },
+    "Moves of the top layer" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruchy górnej warstwy"
+          }
+        }
+      }
+    },
     "My Printers" : {
       "localizations" : {
         "pl" : {
@@ -2921,6 +2957,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obserwuj pierwszą warstwę. Drukowanie możesz zatrzymać na karcie Drukarki."
+          }
+        }
+      }
+    },
+    "Without printing" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bez druku"
           }
         }
       }

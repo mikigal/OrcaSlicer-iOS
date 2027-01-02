@@ -34,6 +34,20 @@ final class PlateUITests: AppUITestCase {
         capture("preview-share")
     }
 
+    func testTheMovesOfALayer() throws {
+        openPlate("cube-20mm.stl")
+        slice()
+        element(AccessibilityID.Preview.layer).adjust(toNormalizedSliderPosition: 0.5)
+        element(AccessibilityID.Preview.steps).tap()
+        assertVisible(AccessibilityID.Preview.step)
+        element(AccessibilityID.Preview.step).adjust(toNormalizedSliderPosition: 0.4)
+        XCTAssertTrue(element(AccessibilityID.Preview.stepDetails).label.contains("mm/s"))
+        capture("preview-moves")
+        try auditAccessibility()
+        element(AccessibilityID.Preview.steps).tap()
+        XCTAssertTrue(element(AccessibilityID.Preview.step).waitForNonExistence(timeout: 5))
+    }
+
     func testMovingAModel() {
         openPlate("cube-20mm.stl,plate-40x30x4mm.obj")
         // Selected in the list, moved by a finger: the selected model is in the picture's middle or right of it.

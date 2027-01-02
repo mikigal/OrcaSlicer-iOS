@@ -112,6 +112,26 @@ struct SceneRendererTests {
     }
 
     /// Fewer lines, but the same picture from outside, also where the slider cuts the print.
+    @Test func aLayerCanBeCutAtAMove() async throws {
+        let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device))
+        let layer = scene.preview.layers[49], first = Int(layer.first_move), last = first + Int(layer.move_count) - 1
+        func image(upTo move: Int?) throws -> Image {
+            var cut = content(scene, layers: 49..<50)
+            cut.lastMove = move
+            return try self.image(cut, cubeCamera)
+        }
+        let all = try image(upTo: nil).coverage
+        #expect(try image(upTo: first - 1).coverage == 0)
+        #expect(try image(upTo: last).coverage == all)
+        let half = try image(upTo: (first + last) / 2).coverage
+        #expect(half > 0 && half < all)
+        // A mark is on top of the lines.
+        var marked = content(scene)
+        marked.marks = [[128, 128, 10]]
+        let plain = try self.image(content(scene), cubeCamera), picture = try self.image(marked, cubeCamera)
+        #expect((0..<256).contains { x in (0..<256).contains { y in picture[x, y] != plain[x, y] } })
+    }
+
     @Test(arguments: [nil, 0..<50] as [Range<Int>?])
     func theReducedPictureLooksTheSame(layers: Range<Int>?) async throws {
         let scene = try #require(ToolpathScene(preview: try await cube().preview, device: device, reduceAbove: 1500))

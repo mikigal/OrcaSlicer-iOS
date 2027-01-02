@@ -1,3 +1,4 @@
+import CSlicerCore
 import SlicerEngine
 import SlicerRenderer
 import SwiftUI
@@ -38,6 +39,8 @@ private struct PreviewView: View {
     let isWide: Bool
     @Binding var style: ToolpathStyle
     @State private var topLayer: Double
+    /// How many moves of the top layer are shown; nil shows all and no nozzle.
+    @State private var step: Double?
     @State private var showsLegend = false
     @State private var isPrinting = false
     private let focus: SceneCanvas.Focus
@@ -112,7 +115,39 @@ private struct PreviewView: View {
         content.toolpaths = output.scene
         content.layers = 0..<Int(topLayer)
         content.style = style
+        if let move = lastMove {
+            content.lastMove = move
+            let end = output.preview.moves[move]
+            content.marks = [SIMD3(end.x, end.y, end.z)]
+        }
         return content
+    }
+
+    private var layer: sc_preview_layer { output.preview.layers[max(0, Int(topLayer) - 1)] }
+
+    /// Among all moves.
+    private var lastMove: Int? { step.map { Int(layer.first_move) + Int($0) - 1 } }
+
+    /// Goes through the top layer move by move, in printing order.
+    @ViewBuilder private var steps: some View {
+        if let step, let lastMove, layer.move_count > 1 {
+            let move = output.preview.moves[lastMove]
+            HStack {
+                Text("Move \(Int(step)) of \(Int(layer.move_count))")
+                Spacer()
+                Text(Self.details(move)).foregroundStyle(Color.subdued).accessibilityIdentifier(AccessibilityID.Preview.stepDetails)
+            }
+            .font(.footnote.monospacedDigit())
+            Slider(value: Binding(get: { step }, set: { self.step = $0.rounded() }), in: 1...Double(layer.move_count)) { Text("Moves of the top layer") }
+                .accessibilityValue("Move \(Int(step))")
+                .accessibilityIdentifier(AccessibilityID.Preview.step)
+        }
+    }
+
+    private static func details(_ move: sc_preview_move) -> String {
+        let isPrinting = move.move == PreviewMoveType.extrude.rawValue
+        let name = isPrinting ? PreviewRole(rawValue: move.role)?.title ?? "" : String(localized: "Without printing")
+        return "\(name), \(Double(move.feedrate).formatted(.number.precision(.fractionLength(0)))) mm/s"
     }
 
     private var panel: some View {
@@ -124,17 +159,28 @@ private struct PreviewView: View {
             }
             if !isWide { warnings }
             if layerCount > 1 {
-                let layer = output.preview.layers[max(0, Int(topLayer) - 1)]
                 HStack {
                     Text("Layer \(Int(topLayer)) of \(layerCount)")
                     Spacer()
+                    Button { step = step == nil ? Double(layer.move_count) : nil } label: {
+                        Image(systemName: step == nil ? "point.topleft.down.to.point.bottomright.curvepath" : "point.topleft.down.to.point.bottomright.curvepath.fill")
+                            .frame(minWidth: 44, minHeight: 30).contentShape(.rect)
+                    }
+                    .tint(.actionText)
+                    .accessibilityLabel("Moves of the top layer")
+                    .accessibilityAddTraits(step == nil ? [] : .isSelected)
+                    .accessibilityIdentifier(AccessibilityID.Preview.steps)
                     Text("\(Double(layer.z).formatted(.number.precision(.fractionLength(2)))) mm")
                 }
                 .font(.footnote.monospacedDigit())
                 // Without a step: the system would draw a mark for each layer.
-                Slider(value: Binding(get: { topLayer }, set: { topLayer = $0.rounded() }), in: 1...Double(layerCount)) { Text("Top layer") }
+                Slider(value: Binding(get: { topLayer }, set: {
+                    topLayer = $0.rounded()
+                    if step != nil { step = Double(layer.move_count) }
+                }), in: 1...Double(layerCount)) { Text("Top layer") }
                     .accessibilityValue("Layer \(Int(topLayer))")
                     .accessibilityIdentifier(AccessibilityID.Preview.layer)
+                steps
             }
             HStack {
                 Label(Format.duration(output.summary.time), systemImage: "clock")
