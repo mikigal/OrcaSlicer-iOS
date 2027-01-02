@@ -110,3 +110,4 @@ set_source_files_properties(${CMAKE_BINARY_DIR}/fixed/RetractWhenCrossingPerimet
 # --- Our core --------------------------------------------------------------------------------------------------------
 
 add_subdirectory(Core)
+add_subdirectory(Printers/Hosts)
