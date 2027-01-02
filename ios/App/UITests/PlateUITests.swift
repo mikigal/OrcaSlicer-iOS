@@ -514,8 +514,8 @@ final class PlateUITests: AppUITestCase {
         let part = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'objectSettings.part.'")).firstMatch
         XCTAssertTrue(part.waitForExistence(timeout: 10))
         capture("parts")
-        // The system's picker, which has a second line for a long name.
-        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C"]
+        // The system's pickers, which have a second line for a long name, and a label with a symbol.
+        let names = ["1: Bambu PLA Basic @BBL X1C", "2: Bambu PLA Basic @BBL X1C", "Move, Turn and Scale", "Printed Part"]
         try auditAccessibility(unclipped: names)
         part.tap()
         let filament = element(AccessibilityID.ObjectSettings.filament)
@@ -550,6 +550,66 @@ final class PlateUITests: AppUITestCase {
         app.buttons["Settings of the Model"].firstMatch.tap()
         XCTAssertTrue(element(AccessibilityID.ObjectSettings.part("modifier_part")).waitForExistence(timeout: 10))
         capture("modifiers-parts")
+    }
+
+    /// A modifier and a height range for a cube, with the real core when it is linked.
+    func testModifiersAndHeightRanges() throws {
+        openPlate("cube-20mm.stl", realEngine: true)
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Add to Model"].firstMatch.tap()
+        capture("parts-kinds")
+        app.buttons["Modifier"].firstMatch.tap()
+        app.buttons["Cylinder"].firstMatch.tap()
+        XCTAssertTrue(element(AccessibilityID.Parts.done).waitForExistence(timeout: 20))
+        func type(_ text: String, into identifier: String) {
+            let field = element(identifier)
+            field.tap()
+            field.typeText(text + "\n")
+        }
+        type("128", into: AccessibilityID.Parts.field("X"))
+        type("128", into: AccessibilityID.Parts.field("Y"))
+        type("12", into: AccessibilityID.Parts.field("Z"))
+        sleep(1)
+        capture("parts-move")
+        // The numbers in their fields are not clipped: see the screenshot.
+        try auditAccessibility(unclipped: [""])
+        let canvas = element(AccessibilityID.Plate.canvas), x = element(AccessibilityID.Parts.field("X")).value as? String
+        let middle = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 30, dy: 0)))
+        sleep(1)
+        XCTAssertNotEqual(element(AccessibilityID.Parts.field("X")).value as? String, x, "a finger moves it")
+        element(AccessibilityID.Parts.tool).buttons["Scale"].tap()
+        type("10", into: AccessibilityID.Parts.field("Z"))
+        sleep(1)
+        capture("parts-scale")
+        element(AccessibilityID.Parts.done).tap()
+        XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
+
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Settings of the Model"].firstMatch.tap()
+        let add = element(AccessibilityID.ObjectSettings.addRange)
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+        add.tap()
+        let range = element(AccessibilityID.ObjectSettings.range(0))
+        XCTAssertTrue(range.waitForExistence(timeout: 10))
+        capture("ranges")
+        try auditAccessibility()
+        range.tap()
+        XCTAssertTrue(element(AccessibilityID.ObjectSettings.layerHeight).waitForExistence(timeout: 10))
+        type("10", into: AccessibilityID.ObjectSettings.to)
+        type("0.08", into: AccessibilityID.ObjectSettings.layerHeight)
+        sleep(1)
+        XCTAssertFalse(element(AccessibilityID.ObjectSettings.problem).exists)
+        capture("ranges-range")
+        try auditAccessibility(unclipped: [""])
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        element(AccessibilityID.ObjectSettings.done).tap()
+        if element(AccessibilityID.Placement.done).waitForExistence(timeout: 5) { element(AccessibilityID.Placement.done).tap() }
+        slice(timeout: 120)
+        // 10 mm with 0.08, and 10 mm with 0.2.
+        XCTAssertTrue((element(AccessibilityID.Preview.canvas).value as? String ?? "").contains("of 17"), "\(element(AccessibilityID.Preview.canvas).value ?? "")")
+        capture("ranges-sliced")
     }
 
     /// Painting with a finger, with the real core when it is linked.

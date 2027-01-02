@@ -192,6 +192,23 @@
     "%@ mm" : {
       "shouldTranslate" : false
     },
+    "%@ to %@ mm" : {
+      "comment" : "Heights above the plate",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ to %2$@ mm"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Od %1$@ do %2$@ mm"
+          }
+        }
+      }
+    },
     "%@, %@ left" : {
       "localizations" : {
         "en" : {
@@ -561,6 +578,9 @@
       },
       "shouldTranslate" : false
     },
+    "°" : {
+      "shouldTranslate" : false
+    },
     "A connector is not inside the model." : {
       "localizations" : {
         "pl" : {
@@ -681,6 +701,16 @@
         }
       }
     },
+    "Add Height Range" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj zakres wysokości"
+          }
+        }
+      }
+    },
     "Add Printer" : {
       "localizations" : {
         "pl" : {
@@ -697,6 +727,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dodaj kształt"
+          }
+        }
+      }
+    },
+    "Add to Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj do modelu"
           }
         }
       }
@@ -1050,16 +1090,6 @@
         }
       }
     },
-    "Changes what it overlaps" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zmienia to, na co zachodzi"
-          }
-        }
-      }
-    },
     "Choose" : {
       "localizations" : {
         "pl" : {
@@ -1186,6 +1216,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przetnij"
+          }
+        }
+      }
+    },
+    "Cut-Out" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wycięcie"
           }
         }
       }
@@ -1320,6 +1360,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kierunek"
+          }
+        }
+      }
+    },
+    "Disc" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krążek"
           }
         }
       }
@@ -1626,6 +1676,16 @@
         }
       }
     },
+    "From" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Od"
+          }
+        }
+      }
+    },
     "From %@ to %@" : {
       "localizations" : {
         "en" : {
@@ -1698,6 +1758,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przywrócić wartości z profilu?"
+          }
+        }
+      }
+    },
+    "Height Ranges" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zakresy wysokości"
           }
         }
       }
@@ -1998,6 +2068,16 @@
         }
       }
     },
+    "Kind" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rodzaj"
+          }
+        }
+      }
+    },
     "Largest" : {
       "localizations" : {
         "pl" : {
@@ -2064,12 +2144,32 @@
         }
       }
     },
+    "Layers between two heights can have their own layer height, filament and settings." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warstwy między dwiema wysokościami mogą mieć własną wysokość warstwy, filament i ustawienia."
+          }
+        }
+      }
+    },
     "Legend" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Legenda"
+          }
+        }
+      }
+    },
+    "Let these layers follow the model again?" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czy te warstwy mają znowu używać ustawień modelu?"
           }
         }
       }
@@ -2287,6 +2387,16 @@
         }
       }
     },
+    "Modifier" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modyfikator"
+          }
+        }
+      }
+    },
     "More Manufacturers" : {
       "localizations" : {
         "pl" : {
@@ -2329,6 +2439,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruch %1$lld z %2$lld"
+          }
+        }
+      }
+    },
+    "Move, Turn and Scale" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przesuń, obróć i skaluj"
           }
         }
       }
@@ -2953,6 +3073,16 @@
         }
       }
     },
+    "Printed Part" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Część drukowana"
+          }
+        }
+      }
+    },
     "Printer" : {
       "localizations" : {
         "pl" : {
@@ -3068,12 +3198,32 @@
         }
       }
     },
+    "Remove Height Range" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń zakres wysokości"
+          }
+        }
+      }
+    },
     "Remove Model" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuń model"
+          }
+        }
+      }
+    },
+    "Remove Part" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń część"
           }
         }
       }
@@ -3422,6 +3572,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wznów"
+          }
+        }
+      }
+    },
+    "Ring" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pierścień"
           }
         }
       }
@@ -3994,6 +4154,16 @@
         }
       }
     },
+    "Slab" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płyta pod modelem"
+          }
+        }
+      }
+    },
     "Slice" : {
       "localizations" : {
         "pl" : {
@@ -4230,6 +4400,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Podpora"
+          }
+        }
+      }
+    },
+    "Support Blocker" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokada podpór"
+          }
+        }
+      }
+    },
+    "Support Enforcer" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wymuszenie podpór"
           }
         }
       }
@@ -4550,6 +4740,16 @@
         }
       }
     },
+    "There is no room above the last height range." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nad ostatnim zakresem wysokości nie ma już miejsca."
+          }
+        }
+      }
+    },
     "These models have more filaments than this printer: %@. They get them back when you choose the other printer again." : {
       "localizations" : {
         "pl" : {
@@ -4639,6 +4839,16 @@
     "This software is based in part on the work of the Independent JPEG Group." : {
       "comment" : "Sentence asked for by a licence",
       "shouldTranslate" : false
+    },
+    "To" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do"
+          }
+        }
+      }
     },
     "Tool" : {
       "localizations" : {
@@ -4810,6 +5020,16 @@
         }
       }
     },
+    "What you change here is for these layers only. Everything else follows the model." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmiany dotyczą tylko tych warstw. Cała reszta jest taka jak w modelu."
+          }
+        }
+      }
+    },
     "What you change here is for this model only. Everything else follows the process." : {
       "localizations" : {
         "pl" : {
@@ -4846,6 +5066,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bez druku"
+          }
+        }
+      }
+    },
+    "X, Y and Z are the middle of the part. Or drag it with a finger." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "X, Y i Z to środek części. Można ją też przeciągnąć palcem."
           }
         }
       }

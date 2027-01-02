@@ -99,6 +99,7 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.simplify)
                 Button("Cut", systemImage: "scissors") { workspace.startCut(model.id) }
                     .accessibilityIdentifier(AccessibilityID.Cut.open)
+                AddPartMenu(workspace: workspace, model: model.id)
                 let object = model.object, losesSomething = !object.painted.isEmpty || !object.layerRanges.isEmpty || object.parts.contains { $0.type != .part }
                 Menu("Split", systemImage: "square.split.2x1") {
                     Section(losesSomething ? "Paint, modifiers and height ranges can get lost" : "") {

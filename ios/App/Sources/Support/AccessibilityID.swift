@@ -124,12 +124,31 @@ nonisolated enum AccessibilityID {
         static let splitIntoParts = "cut.splitIntoParts"
     }
 
+    enum Parts {
+        static let add = "parts.add"
+        static let cancel = "parts.cancel"
+        static let done = "parts.done"
+        static let remove = "parts.remove"
+        static let tool = "parts.tool"
+        static func field(_ axis: String) -> String { "parts.\(axis)" }
+    }
+
     enum ObjectSettings {
         static let open = "objectSettings.open"
         static let filament = "objectSettings.filament"
         static let reset = "objectSettings.reset"
         static let done = "objectSettings.done"
         static func part(_ name: String) -> String { "objectSettings.part.\(name)" }
+        static let partType = "objectSettings.partType"
+        static let place = "objectSettings.place"
+        static let removePart = "objectSettings.removePart"
+        static let problem = "objectSettings.problem"
+        static let addRange = "objectSettings.addRange"
+        static let removeRange = "objectSettings.removeRange"
+        static let from = "objectSettings.range.from"
+        static let to = "objectSettings.range.to"
+        static let layerHeight = "objectSettings.range.layerHeight"
+        static func range(_ index: Int) -> String { "objectSettings.range.\(index)" }
     }
 
     enum Paint {

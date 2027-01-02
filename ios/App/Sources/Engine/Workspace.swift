@@ -55,9 +55,10 @@ final class Workspace {
     /// What is drawn on and in a model beside the model itself.
     struct Paint {
         var surfaces: [(slot: Int, geometry: MeshGeometry)] = []
-        /// Modifiers and other parts that are not printed.
-        var helpers: [(type: ModelPart.PartType, geometry: MeshGeometry)] = []
+        /// Where the object stood when `surfaces` were read.
         let matrix: simd_double4x4
+        /// Parts that are not printed, or have another filament than the object, and where each stood when it was read.
+        var parts: [PartID: (geometry: MeshGeometry, matrix: simd_double4x4)] = [:]
     }
 
     struct Model: Identifiable {
@@ -218,13 +219,17 @@ final class Workspace {
     private var changes = 0
     var isOpening: Bool { openings > 0 }
     /// The plate is changing. Placing models and slicing have to wait.
-    var isBusy: Bool { changes > 0 || painting != nil || cutting != nil }
+    var isBusy: Bool { changes > 0 || hasTool }
+    /// Something has the plate and its controls for itself.
+    var hasTool: Bool { painting != nil || cutting != nil || placingPart != nil }
     /// Somebody paints on a model. Everything else waits.
     private(set) var painting: PaintSession?
     /// The plate without the painting, when it was saved before it was finished.
     private var beforePainting: State?
     /// Somebody chooses where to cut a model. Everything else waits.
     private(set) var cutting: CutSession?
+    /// Somebody moves a part of a model. Everything else waits.
+    private(set) var placingPart: PartSession?
     /// Somebody changes the settings of one model.
     private(set) var objectSettings: ObjectSettingsSession?
     /// Nobody has chosen a printer yet.
@@ -632,7 +637,7 @@ final class Workspace {
         guard !urls.isEmpty else { return }
         // Nothing is lost when a cut ends. The others go on, and one step of undo has to stay one.
         cancelCut()
-        guard painting == nil, objectSettings == nil else { return arrived.append(contentsOf: urls) }
+        guard painting == nil, placingPart == nil, objectSettings == nil else { return arrived.append(contentsOf: urls) }
         openings += 1
         defer { openings -= 1 }
         await perform { [self] in
@@ -880,6 +885,9 @@ final class Workspace {
                     try await keep(session.model.id)
                 }
             }
+        } else if let session = placingPart {
+            await session.moving?.value
+            if session.hasChanged { await perform { [self] in try await keep(session.object) } }
         } else if let session = objectSettings {
             for settings in [session.settings] + session.parts.values { await settings.finishChanges() }
             if session.hasChanged { await perform { [self] in try await keep(session.id) } }
@@ -979,16 +987,8 @@ final class Workspace {
     /// Only filaments are shown when nobody paints, as in the desktop app.
     private func readPaint(_ object: ModelObject) async -> Paint {
         var paint = Paint(matrix: object.matrix)
-        for part in object.parts where part.type != .part {
-            if let device = Graphics.shared?.device, let mesh = try? await engine.mesh(of: object.id, part: part.id, in: project), let geometry = MeshGeometry(mesh: mesh, device: device) {
-                paint.helpers.append((part.type, geometry))
-            }
-        }
-        // What is painted lies on top of the parts, so they come first.
-        for part in object.parts where part.type == .part && part.filament.map({ $0 != object.filament }) == true {
-            if let device = Graphics.shared?.device, let mesh = try? await engine.mesh(of: object.id, part: part.id, in: project), let geometry = MeshGeometry(mesh: mesh, device: device) {
-                paint.surfaces.append((part.filament!, geometry))
-            }
+        for part in object.parts where part.type != .part || part.filament.map({ $0 != object.filament }) == true {
+            paint.parts[part.id] = await readPart(part, of: object.id)
         }
         if object.painted.contains(.filaments), let device = Graphics.shared?.device, let id = try? await engine.openPainting(.filaments, of: object.id, in: project) {
             for slot in selection.filaments.indices {
@@ -999,13 +999,25 @@ final class Workspace {
         return paint
     }
 
+    private func readPart(_ part: ModelPart, of object: ObjectID) async -> (geometry: MeshGeometry, matrix: simd_double4x4)? {
+        guard let device = Graphics.shared?.device, let mesh = try? await engine.mesh(of: object, part: part.id, in: project) else { return nil }
+        return MeshGeometry(mesh: mesh, device: device).map { ($0, part.matrix) }
+    }
+
     /// Modifiers and the like, with the colours of the desktop app.
     var helpers: [PlacedMesh] {
         models.flatMap { model in
-            (model.paint?.helpers ?? []).map { type, geometry in
-                var mesh = PlacedMesh(geometry, transform: model.transform(from: model.paint!.matrix))
+            model.object.parts.compactMap { part in
+                // The part that is moved now stands out.
+                let isMoved = placingPart?.part == part.id && placingPart?.object == model.id
+                guard part.type != .part || isMoved, let (geometry, matrix) = isMoved ? placingPart?.mesh : model.paint?.parts[part.id] else { return nil }
+                var mesh = PlacedMesh(geometry, transform: (part.matrix * matrix.inverse).asFloat)
                 mesh.isGlass = true
-                mesh.color = switch type {
+                if isMoved {
+                    mesh.color = [255, 120, 20, 255]
+                    return mesh
+                }
+                mesh.color = switch part.type {
                 case .part, .modifier: [255, 220, 40, 255]
                 case .negative: [60, 60, 60, 255]
                 case .supportBlocker: [255, 50, 50, 255]
@@ -1020,8 +1032,16 @@ final class Workspace {
     /// The painted surfaces and the parts with another filament, of all models, as they stand now.
     var paintedSurfaces: [PlacedMesh] {
         let colors = filamentColors
-        return models.flatMap { model in
-            (model.paint?.surfaces ?? []).filter { colors.indices.contains($0.slot) }.map { slot, geometry in
+        return models.flatMap { model -> [PlacedMesh] in
+            let parts = model.object.parts.compactMap { part -> PlacedMesh? in
+                guard part.type == .part, let slot = part.filament, slot != model.object.filament, colors.indices.contains(slot), let (geometry, matrix) = model.paint?.parts[part.id] else { return nil }
+                var mesh = PlacedMesh(geometry, transform: (part.matrix * matrix.inverse).asFloat)
+                mesh.color = colors[slot]
+                mesh.isOnSurface = true
+                return mesh
+            }
+            // What is painted lies on top of the parts.
+            return parts + (model.paint?.surfaces ?? []).filter { colors.indices.contains($0.slot) }.map { slot, geometry in
                 var mesh = PlacedMesh(geometry, transform: model.transform(from: model.paint!.matrix))
                 mesh.color = colors[slot]
                 mesh.isOnSurface = true
@@ -1127,6 +1147,159 @@ final class Workspace {
         tellOutside(outside)
     }
 
+    // MARK: Parts and height ranges
+
+    /// While a person moves, turns and scales one part. All of it is one step for undo.
+    @Observable
+    final class PartSession {
+        let object: ObjectID, part: PartID
+        /// As the person wants it. The engine follows.
+        fileprivate(set) var placement: ObjectPlacement
+        /// Width, depth and height before it is scaled, in its own directions.
+        let length: SIMD3<Double>
+        /// To draw it, and where it stood then.
+        fileprivate let mesh: (geometry: MeshGeometry, matrix: simd_double4x4)
+        fileprivate let before: State
+        fileprivate var wanted: ObjectPlacement?
+        fileprivate var moving: Task<Void, Never>?
+        fileprivate var hasChanged = false
+
+        fileprivate init(_ part: ModelPart, of object: ObjectID, _ mesh: (geometry: MeshGeometry, matrix: simd_double4x4), before: State) {
+            (self.object, self.part, placement, self.mesh, self.before) = (object, part.id, part.placement, mesh, before)
+            let box = mesh.geometry.bounds(mesh.matrix.inverse.asFloat)
+            length = SIMD3<Double>(box.max - box.min)
+        }
+
+        var size: SIMD3<Double> { length * placement.scale }
+    }
+
+    /// Adds a shape to a model as a part, and lets the person place it.
+    func addPart(_ shape: PartShape, as type: ModelPart.PartType, to id: ObjectID) async {
+        guard !isBusy, objectSettings == nil else { return }
+        var added: PartID?
+        await perform { [self] in
+            let before = now
+            try await orGoBack(to: before) {
+                let part = try await self.engine.addShape(shape, as: type, to: id, in: self.project)
+                try await self.settle([id], moving: [], before)
+                added = part
+            }
+        }
+        if let added { await startPlacing(added, of: id) }
+    }
+
+    func startPlacing(_ part: PartID, of id: ObjectID) async {
+        guard !isBusy, objectSettings == nil, let found = models.first(where: { $0.id == id })?.object.parts.first(where: { $0.id == part }), let mesh = await readPart(found, of: id) else { return }
+        guard !isBusy else { return }
+        stopMeasuring()
+        picksSide = false
+        placingPart = PartSession(found, of: id, mesh, before: now)
+    }
+
+    func placePart(at placement: ObjectPlacement) {
+        guard let session = placingPart, placement != session.placement else { return }
+        session.placement = placement
+        session.wanted = placement
+        guard session.moving == nil else { return }
+        session.moving = enqueue { [self] in
+            while let wanted = session.wanted {
+                session.wanted = nil
+                do {
+                    try await engine.placePart(session.part, of: session.object, at: wanted, in: project)
+                    session.hasChanged = true
+                    revision += 1
+                } catch { report(error) }
+                for object in (try? await engine.objects(in: project)) ?? [] {
+                    guard let i = models.firstIndex(where: { $0.id == object.id }) else { continue }
+                    models[i].object = object
+                    // A turned part in a scaled model can only come close, and a printed one can move the whole model.
+                    if session.wanted == nil, object.id == session.object, let part = object.parts.first(where: { $0.id == session.part }) { session.placement = part.placement }
+                }
+            }
+            session.moving = nil
+        }
+    }
+
+    /// How far along the ray the part is, when it is there.
+    func distance(to session: PartSession, _ ray: Ray) -> Float? {
+        guard let part = models.first(where: { $0.id == session.object })?.object.parts.first(where: { $0.id == session.part }) else { return nil }
+        return session.mesh.geometry.hit(ray, (part.matrix * session.mesh.matrix.inverse).asFloat)
+    }
+
+    /// - Parameter keeps: false puts the part back to where it was.
+    func finishPlacing(keeps: Bool) async {
+        guard let session = placingPart else { return }
+        await session.moving?.value
+        guard placingPart === session else { return }
+        placingPart = nil
+        if session.hasChanged {
+            await perform { [self] in
+                guard keeps else { return try await go(to: session.before) }
+                try await orGoBack(to: session.before) { try await self.settle([session.object], moving: [], session.before) }
+            }
+        }
+        await openArrived()
+    }
+
+    func removePart(_ part: PartID, of id: ObjectID) async {
+        // One that is moved goes as it was before, so that undo brings it back there.
+        if placingPart?.part == part { await finishPlacing(keeps: false) }
+        guard !isBusy, objectSettings == nil else { return }
+        await perform { [self] in
+            let before = now
+            try await orGoBack(to: before) {
+                try await self.engine.removePart(part, of: id, in: self.project)
+                try await self.settle([id], moving: [], before)
+            }
+        }
+    }
+
+    /// For changes in the settings of a model, which are one step together. Returns why it did not work.
+    private func change(_ session: ObjectSettingsSession, _ work: @escaping () async throws -> Void) async -> String? {
+        var problem: String?
+        await perform { [self] in
+            do {
+                try await work()
+                revision += 1
+                session.hasChanged = true
+                // Parts can look different, or be gone.
+                if let i = models.firstIndex(where: { $0.id == session.id }) { models[i].paint = nil }
+                try await reloadModels()
+            } catch { problem = (error as? EngineError)?.message.translated ?? error.localizedDescription }
+        }
+        return problem
+    }
+
+    func changeType(of part: PartID, to type: ModelPart.PartType, in session: ObjectSettingsSession) async -> String? {
+        await change(session) { [self] in try await engine.changeType(of: part, to: type, of: session.id, in: project) }
+    }
+
+    func removePart(_ part: PartID, in session: ObjectSettingsSession) async -> String? {
+        await change(session) { [self] in try await engine.removePart(part, of: session.id, in: project) }
+    }
+
+    /// Above the last one, or from the plate. Returns why it did not work.
+    func addLayerRange(in session: ObjectSettingsSession) async -> String? {
+        let ranges = models.first { $0.id == session.id }?.object.layerRanges ?? []
+        return await change(session) { [self] in
+            guard let last = ranges.max(by: { $0.to < $1.to }) else {
+                _ = try await engine.addLayerRange(from: 0, to: 2, of: session.id, in: project)
+                return
+            }
+            guard try await engine.addLayerRange(after: last.id, of: session.id, in: project) != nil else {
+                throw EngineError(.invalidArgument, String(localized: "There is no room above the last height range."))
+            }
+        }
+    }
+
+    func moveLayerRange(_ range: LayerRange.ID, from: Double, to: Double, in session: ObjectSettingsSession) async -> String? {
+        await change(session) { [self] in try await engine.moveLayerRange(range, from: from, to: to, of: session.id, in: project) }
+    }
+
+    func removeLayerRange(_ range: LayerRange.ID, in session: ObjectSettingsSession) async -> String? {
+        await change(session) { [self] in try await engine.removeLayerRange(range, of: session.id, in: project) }
+    }
+
     // MARK: Simplifying
 
     /// Fewer triangles for a model that looks nearly the same. What is painted on it gets lost.
@@ -1157,6 +1330,8 @@ final class Workspace {
         let settings: SettingsModel
         /// Of the parts that were looked at.
         fileprivate var parts: [PartID: SettingsModel] = [:]
+        /// The person wants to place this part next.
+        var placesNext: PartID?
         fileprivate let before: State
         fileprivate var hasChanged = false
 
@@ -1175,7 +1350,7 @@ final class Workspace {
         objectSettings = session
     }
 
-    /// The settings of one part, which follow those of its model. nil when they cannot be read.
+    /// The settings of one part or height range, which follow those of its model. nil when they cannot be read.
     func settings(of part: PartID, in session: ObjectSettingsSession) async -> SettingsModel? {
         // Those of the model may have changed since the last time.
         await session.settings.finishChanges()
@@ -1228,6 +1403,7 @@ final class Workspace {
             }
         }
         await openArrived()
+        if let part = session.placesNext { await startPlacing(part, of: session.id) }
     }
 
     // MARK: Painting
@@ -1303,7 +1479,7 @@ final class Workspace {
     }
 
     /// A painting or the settings of a model are one step, and that is not finished.
-    private var canStep: Bool { restorings == 0 && !isOpening && painting == nil && cutting == nil && objectSettings == nil }
+    private var canStep: Bool { restorings == 0 && !isOpening && !hasTool && objectSettings == nil }
     var canUndo: Bool { history.canUndo && canStep }
     var canRedo: Bool { history.canRedo && canStep }
 
@@ -1311,7 +1487,7 @@ final class Workspace {
     func redo() async { await restore { $0.redo(from: $1) } }
 
     private func restore(_ step: @escaping (inout PlateHistory<State>, State) -> State?) async {
-        guard painting == nil, cutting == nil, objectSettings == nil else { return }
+        guard !hasTool, objectSettings == nil else { return }
         restorings += 1
         defer { restorings -= 1 }
         await perform { [self] in
@@ -1375,7 +1551,7 @@ final class Workspace {
     /// Deletes the files of models that no step needs any more.
     private func forgetUnused() {
         // A painting, or the settings of a model, can still go back to where they began.
-        let items = (history.states + [beforePainting, objectSettings?.before].compactMap(\.self)).flatMap(\.items), used = Set(models.map(\.key)).union(items.map(\.key))
+        let items = (history.states + [beforePainting, objectSettings?.before, placingPart?.before].compactMap(\.self)).flatMap(\.items), used = Set(models.map(\.key)).union(items.map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
         let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(offeredPlates.map(\.file))
@@ -1769,5 +1945,12 @@ struct SelectionStore {
 
     func savePrinters(_ printers: [Workspace.PrinterSetup]) {
         defaults.set(try? JSONEncoder().encode(printers), forKey: "printerSetups")
+    }
+}
+
+private extension simd_double4x4 {
+    /// For the renderer.
+    nonisolated var asFloat: simd_float4x4 {
+        simd_float4x4(columns: (SIMD4<Float>(self[0]), SIMD4<Float>(self[1]), SIMD4<Float>(self[2]), SIMD4<Float>(self[3])))
     }
 }

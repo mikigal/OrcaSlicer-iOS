@@ -147,7 +147,7 @@ struct PlacementPanel: View {
 
 /// Side by side, or below each other when there is no room, for example with large text. It is one view for both, so that a
 /// number that is still being typed stays.
-private struct FittingRow: Layout {
+struct FittingRow: Layout {
     private let gap: CGFloat = 10, lineGap: CGFloat = 8
 
     private func sizes(_ subviews: Subviews) -> [CGSize] { subviews.map { $0.sizeThatFits(.unspecified) } }

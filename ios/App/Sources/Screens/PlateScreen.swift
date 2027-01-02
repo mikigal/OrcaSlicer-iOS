@@ -54,7 +54,7 @@ private struct PlateView: View {
             ZStack {
                 canvas.belowBars(isWide)
                 if workspace.models.isEmpty { empty }
-                if workspace.painting == nil, workspace.cutting == nil {
+                if !workspace.hasTool {
                     if workspace.canUndo || workspace.canRedo { undoButtons }
                     if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
                 }
@@ -74,6 +74,8 @@ private struct PlateView: View {
                     toolPanel { PaintPanel(workspace: workspace, session: session) }
                 } else if let session = workspace.cutting {
                     toolPanel { CutPanel(workspace: workspace, session: session) }
+                } else if let session = workspace.placingPart {
+                    toolPanel { PartPanel(workspace: workspace, session: session) }
                 } else if heightClass == .compact, selected != nil {
                     // On an iPhone that is held sideways there is no room for more.
                     ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
@@ -84,7 +86,7 @@ private struct PlateView: View {
             }
         }
         .toolbar {
-            if !workspace.models.isEmpty, !isWide, workspace.painting == nil, workspace.cutting == nil {
+            if !workspace.models.isEmpty, !isWide, !workspace.hasTool {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("\(workspace.models.count)", systemImage: "cube") { showsModels = true }
                         .labelStyle(.titleAndIcon)
@@ -136,6 +138,7 @@ private struct PlateView: View {
 
     private var touches: SceneCanvas.Touches {
         if let session = workspace.cutting { return .init(tapped: session.touch, began: { _ in false }, moved: { _ in }) }
+        if let session = workspace.placingPart { return .init(tapped: { _ in }, began: { beginPartDrag($0, session) }, moved: { movePartDrag($0) }) }
         guard let session = workspace.painting else { return .init(tapped: workspace.touch, began: beginDrag, moved: moveDrag) }
         // A finger beside the model turns the view.
         return .init(tapped: { session.touch($0, isNew: true) }, began: { session.touch($0, isNew: true) }, moved: { session.touch($0, isNew: false) })
@@ -158,7 +161,7 @@ private struct PlateView: View {
         content.meshes = workspace.models.compactMap { model in
             // The colour of a selected model would hide what is painted.
             model.geometry.map {
-                var mesh = PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected && workspace.painting == nil)
+                var mesh = PlacedMesh($0, transform: model.transform, isSelected: model.id == workspace.selected && workspace.painting == nil && workspace.placingPart == nil)
                 mesh.color = mesh.isSelected ? nil : workspace.color(of: model)
                 return mesh
             }
@@ -179,6 +182,20 @@ private struct PlateView: View {
         guard !workspace.isSlicing, !workspace.isBusy, let model = model(at: ray), model.id == workspace.selected, let distance = model.geometry?.hit(ray, model.transform) else { return false }
         drag = Drag(placement: model.object.placement, start: ray.origin + distance * ray.direction)
         return true
+    }
+
+    private func beginPartDrag(_ ray: Ray, _ session: Workspace.PartSession) -> Bool {
+        guard let distance = workspace.distance(to: session, ray) else { return false }
+        drag = Drag(placement: session.placement, start: ray.origin + distance * ray.direction)
+        return true
+    }
+
+    private func movePartDrag(_ ray: Ray) {
+        guard let drag, let point = ray.point(atHeight: drag.start.z) else { return }
+        var placement = drag.placement
+        placement.position.x += Double(point.x - drag.start.x)
+        placement.position.y += Double(point.y - drag.start.y)
+        workspace.placePart(at: placement)
     }
 
     private func moveDrag(_ ray: Ray) {

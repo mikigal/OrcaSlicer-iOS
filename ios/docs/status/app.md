@@ -16,7 +16,7 @@ Developer: Maciej Kwiatkowski
 
 ## Next
 
-- M4, app side: height ranges, modifiers and several plates; the contract cannot make the first two yet
+- M4, app side: several plates, when contract version 20 is there
 
 ## Done
 
@@ -55,6 +55,7 @@ Developer: Maciej Kwiatkowski
   | 1,000,000 | 0.12 mm | 0.4 s | 10.3 s | 2.4 million | 1311 MB | 2.3 GB |
 
   The phone stayed cool. Not tested: several models, supports, slicing in the background, and phones with less memory; the oldest ones with iOS 26 have 4 GB.
+- **Contract version 19 is in use**, thank you: modifiers, cut-outs, support blockers and enforcers and printed parts are added, moved with a finger or by numbers, changed and removed, and models have height ranges. Checked in the simulator with the real core. Parts from a file (`addPart`) and `rename` have no button yet.
 - **Contract version 18 is in use**, thank you: undo and redo go through `snapshot` and `restore`, and splitting into objects and cutting are on the plate. Checked in the simulator with the real core. Splitting into parts, cutting into parts of one object, and a filament and settings for each part are in the app too, and the plate shows parts in the colour of their filament.
 
 - **Printers (M3): a proposal for the connection.** `ios/Engine/Sources/Printers/Printer.swift` has the protocols `PrinterService` and `PrinterConnection`, and `MockPrinterService` follows them. Whatever you build in `ios/Printers`, in C++ or Swift, has to fit behind them; tell me what does not. Points that matter to the screens:

@@ -248,6 +248,103 @@ struct WorkspaceTests {
         #expect(zip(before, w.helpers.map(\.bounds.min.x)).contains { abs($1 - $0 - 10) < 0.01 }, "they move along")
     }
 
+    @Test func aModifierIsAddedAndPlaced() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        let id = w.models[0].id, alone = w.models[0].object
+        await w.addPart(.cube, as: .modifier, to: id)
+        var session = try #require(w.placingPart)
+        #expect(w.isBusy && !w.canUndo && w.models[0].object.parts.map(\.type) == [.part, .modifier] && w.models[0].object.size == alone.size && w.failure == nil)
+        #expect(w.helpers.count == 1 && w.distance(to: session, Ray(origin: [5, 5, 100], direction: [0, 0, -1])) == nil)
+        // Into the middle of the cube, twice as high and turned.
+        var placement = session.placement
+        placement.position = [128, 128, 10]
+        placement.scale.z = 30 / session.length.z
+        placement.rotation.z = 45
+        for x in 120..<128 {
+            placement.position.x = Double(x)
+            w.placePart(at: placement)
+        }
+        placement.position.x = 128
+        w.placePart(at: placement)
+        #expect(session.placement == placement, "at once")
+        await w.saveEverything()
+        await w.finishPlacing(keeps: true)
+        func modifier(_ w: Workspace) throws -> ModelPart { try #require(w.models[0].object.parts.last) }
+        #expect(w.placingPart == nil && w.failure == nil)
+        #expect(try abs(modifier(w).size[2] - 30) < 0.01 && abs(modifier(w).placement.position.x - 128) < 0.01)
+        let box = try #require(w.helpers.first).bounds
+        #expect(abs(box.min.z + 5) < 0.01 && abs(box.max.z - 25) < 0.01, "it is drawn where it is")
+
+        // Cancelling leaves it there, and undo takes back one step after the other.
+        await w.startPlacing(try modifier(w).id, of: id)
+        session = try #require(w.placingPart)
+        placement = session.placement
+        placement.position.z = 50
+        w.placePart(at: placement)
+        await w.finishPlacing(keeps: false)
+        #expect(try abs(modifier(w).placement.position.z - 10) < 0.01)
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.failure == nil && next.models[0].object.parts.map(\.type) == [.part, .modifier])
+        #expect(try abs(modifier(next).placement.position.z - 10) < 0.01)
+        await w.undo()
+        #expect(try abs(modifier(w).size[2] - 30) > 1)
+        await w.undo()
+        #expect(w.models[0].object.parts.count == 1 && w.helpers.isEmpty && !w.models.isEmpty)
+        await w.redo()
+        await w.removePart(try modifier(w).id, of: id)
+        #expect(w.models[0].object.parts.count == 1 && w.failure == nil)
+        await w.undo()
+        #expect(w.models[0].object.parts.count == 2)
+    }
+
+    @Test func kindsOfPartsAndHeightRangesChangeInTheSettings() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        let id = w.models[0].id
+        await w.addPart(.sphere, as: .modifier, to: id)
+        await w.finishPlacing(keeps: true)
+        await w.openSettings(of: id)
+        var session = try #require(w.objectSettings)
+        let sphere = try #require(w.models[0].object.parts.last).id
+        #expect(await w.changeType(of: sphere, to: .supportBlocker, in: session) == nil)
+        #expect(w.models[0].object.parts.last?.type == .supportBlocker && w.helpers.count == 1)
+        #expect(await w.removePart(w.models[0].object.parts[0].id, in: session) != nil, "something has to be printed")
+
+        #expect(await w.addLayerRange(in: session) == nil)
+        #expect(await w.addLayerRange(in: session) == nil)
+        func ranges(_ w: Workspace) -> [[Double]] { w.models[0].object.layerRanges.map { [$0.from, $0.to] } }
+        #expect(ranges(w) == [[0, 2], [2, 4]])
+        let upper = w.models[0].object.layerRanges[1].id
+        #expect(await w.moveLayerRange(upper, from: 5, to: 5, in: session) != nil)
+        #expect(await w.moveLayerRange(upper, from: 5, to: 12, in: session) == nil)
+        let settings = try #require(await w.settings(of: upper, in: session))
+        await settings.change(settings.field("layer_height", in: .process), to: "0.12")
+        #expect(settings.refusals.isEmpty)
+        #expect(await w.removeLayerRange(w.models[0].object.layerRanges[0].id, in: session) == nil)
+        // The part is placed after the sheet has closed.
+        session.placesNext = sphere
+        await w.closeObjectSettings()
+        #expect(w.placingPart?.part == sphere)
+        await w.finishPlacing(keeps: true)
+        #expect(ranges(w) == [[5, 12]] && w.failure == nil)
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(ranges(next) == [[5, 12]] && next.models[0].object.parts.last?.type == .supportBlocker)
+        await next.openSettings(of: next.models[0].id)
+        session = try #require(next.objectSettings)
+        #expect(await next.settings(of: next.models[0].object.layerRanges[0].id, in: session)?.presets[.process]?.values["layer_height"] == .text("0.12"))
+        await next.closeObjectSettings()
+        // All of it is one step.
+        await w.undo()
+        #expect(ranges(w).isEmpty && w.models[0].object.parts.last?.type == .modifier)
+    }
+
     @Test func partsHaveTheirOwnFilamentAndSettings() async throws {
         let suite = "test-\(UUID().uuidString)", store = plateStore(), selection = SelectionStore(defaults: try #require(UserDefaults(suiteName: suite)))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite); store.clear() }
