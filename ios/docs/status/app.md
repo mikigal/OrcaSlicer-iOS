@@ -10,6 +10,8 @@ Developer: Maciej Kwiatkowski
 
 - M3, app side, on simulated printers: list, adding a printer, its state with pause and stop, and sending a plate with filament trays. Only debug builds show it, with a note that nothing is real.
 
+- Slicing goes on in the background with the continued tasks of iOS 26 (`ContinuedWork`). Written, but untested: the simulator has no such tasks, and both devices were locked.
+
 ## Next
 
 - M2, app side: saving presets (needs the contract), import and export of user presets, per-object settings

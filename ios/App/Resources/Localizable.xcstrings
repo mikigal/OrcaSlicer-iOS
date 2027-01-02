@@ -479,16 +479,6 @@
         }
       }
     },
-    "Other Printers" : {
-      "localizations" : {
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inne drukarki"
-          }
-        }
-      }
-    },
     "All Settings" : {
       "localizations" : {
         "pl" : {
@@ -1598,6 +1588,16 @@
         }
       }
     },
+    "Other Printers" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inne drukarki"
+          }
+        }
+      }
+    },
     "Outer Wall" : {
       "localizations" : {
         "pl" : {
@@ -2345,6 +2345,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Potnij płytę, aby zobaczyć ścieżki narzędzia."
+          }
+        }
+      }
+    },
+    "Slicing" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cięcie"
           }
         }
       }

@@ -139,6 +139,7 @@ final class Workspace {
     private var saving: Task<Void, Never>?
     private let project: ProjectID
     private var job: Task<Void, Never>?
+    private var continued: ContinuedWork?
     /// The latest wish for each object, while the engine is busy with an earlier one.
     private var wanted: [ObjectID: ObjectPlacement] = [:]
     private var placing: Task<Void, Never>?
@@ -893,7 +894,12 @@ final class Workspace {
         slicing = .running(SliceProgress(percent: 0, stage: String(localized: "Starting")))
         // It no longer matches, and its memory is needed now.
         output = nil
+        // Short enough for one line on the locked screen.
+        let name = models.count == 1 ? models[0].object.name : String(localized: "\(models.count) models")
+        let continued = ContinuedWork(title: String(localized: "Slicing"), subtitle: name) { [weak self] in self?.cancelSlicing() }
+        self.continued = continued
         job = Task {
+            defer { continued.finish(success: output != nil) }
             do {
                 await settings.finishChanges()
                 await finishChanges()
@@ -925,7 +931,10 @@ final class Workspace {
 
     /// Steps can arrive late and out of order.
     private func show(_ step: SliceProgress) {
-        if case .running(let shown) = slicing, step.percent >= shown.percent { slicing = .running(step) }
+        if case .running(let shown) = slicing, step.percent >= shown.percent {
+            slicing = .running(step)
+            continued?.update(percent: step.percent, stage: step.stage.translated)
+        }
     }
 
     func cancelSlicing() { job?.cancel() }

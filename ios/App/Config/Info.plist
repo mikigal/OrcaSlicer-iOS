@@ -3,6 +3,11 @@
 <!-- Only what project.yml cannot set as build settings. Xcode adds the rest. -->
 <plist version="1.0">
 <dict>
+	<!-- Slicing in the background, see ContinuedWork. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).slice.*</string>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
