@@ -18,6 +18,7 @@
 # command line does not know of the strip where the printer measures itself, so that is off; the desktop's window does. With a
 # prime tower it keeps room for one on 36 plates, which gives other places on the first one, so there is no case for that.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
+# The cases without changed settings also compare the sliced 3MF, which printers of Bambu Lab take; see compare_sliced.py.
 set -euo pipefail
 
 app="${1:?usage: compare-desktop.sh /path/to/OrcaSlicer.app}/Contents/MacOS/OrcaSlicer"
@@ -65,10 +66,13 @@ compare() { # case; every run has its own data folder, so they can run side by s
         python3 "$scripts/centre_3mf.py" "$work/arranged.3mf" "$work/centred.3mf" 128 128 \
             ${for_desktop[@]+"${for_desktop[@]}"} &&
         rm -f "$work"/plate_1.gcode &&
-        "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" "$work/centred.3mf" < /dev/null &&
-        "${core[@]}" --data "$work/core-data" "${for_core[@]}" --output "$work/core.gcode" "$work/centred.3mf"
+        "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" --export-3mf desktop.gcode.3mf \
+            "$work/centred.3mf" < /dev/null &&
+        "${core[@]}" --data "$work/core-data" "${for_core[@]}" --output "$work/core.gcode" \
+            --export-sliced-3mf "$work/core.gcode.3mf" "$work/centred.3mf"
     } > "$work/log.txt" 2>&1 || { echo "$1: FAILED, see $work/log.txt" >&2; return 1; }
-    compare_toolpaths "$1"
+    compare_toolpaths "$1" || return 1
+    [ "$model" != "$1" ] || python3 "$scripts/compare_sliced.py" "$1" "$work/desktop.gcode.3mf" "$work/core.gcode.3mf"
 }
 
 compare_project() {
