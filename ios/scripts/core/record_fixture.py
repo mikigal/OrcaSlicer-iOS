@@ -33,6 +33,7 @@ def main():
             return json.loads(result.stdout)
 
         definitions = run(presets["printers"][0], "--list", "definitions")
+        own = run(presets["printers"][0], "--list", "object-settings", FIXTURES / "Models/cube-20mm.stl")
         for printer in presets["printers"]:
             plates.append({"printer": printer["name"], "plate": run(printer, "--list", "plate")})
             filaments, processes = ([preset["name"] for preset in presets[kind] if printer["name"] in preset["compatible_printers"]]
@@ -49,9 +50,10 @@ def main():
         missing = {preset["name"] for preset in presets[names]} - set(recorded[kind])
         if missing:
             sys.exit(f"error: not recorded: {sorted(missing)}")
+    keys = {target: sorted(settings["values"]) for target, settings in own.items()}
     parts = {"definitions": definitions, "plates": plates, **{kind: documents.values() for kind, documents in recorded.items()}}
     target = FIXTURES / "mock-settings.json"
-    target.write_text("{" + ",\n".join(f'"{name}":{lines(items)}' for name, items in parts.items()) + "}\n")
+    target.write_text("{" + ",\n".join([f'"objectKeys":{json.dumps(keys)}', *(f'"{name}":{lines(items)}' for name, items in parts.items())]) + "}\n")
     print(f"{target.relative_to(IOS.parent)}: {len(definitions)} settings, "
           + ", ".join(f"{len(documents)} {kind}" for kind, documents in recorded.items()))
 

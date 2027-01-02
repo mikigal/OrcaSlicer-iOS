@@ -319,12 +319,14 @@ protected:
 class TabPrint : public Tab
 {
 public:
-    TabPrint(PresetBundle &presets, const DynamicPrintConfig &config, int variant, int extruder)
-        : Tab(Preset::TYPE_PRINT, presets, presets.prints, config, variant, extruder)
+    // Preset::TYPE_MODEL is the page for objects and parts.
+    TabPrint(PresetBundle &presets, const DynamicPrintConfig &config, int variant, int extruder, Preset::Type type)
+        : Tab(type, presets, presets.prints, config, variant, extruder)
     {
         compatible_widget_reload(m_compatible_printers);
         // The only rule outside of Tab.cpp, from ParamsPanel::set_active_tab(). test_setting_rules.cpp checks that it is still so.
-        toggle_line("print_flow_ratio", false, -1, _L("The process flow ratio cannot be edited in this panel."));
+        if (type == Preset::TYPE_PRINT)
+            toggle_line("print_flow_ratio", false, -1, _L("The process flow ratio cannot be edited in this panel."));
     }
     void toggle_options() override;
 
@@ -405,12 +407,13 @@ void TabPrinter::hide_missing_pages()
 using namespace Slic3r;
 
 std::map<std::string, core::SettingState> core::upstream_setting_states(PresetBundle &presets, sc_preset_kind kind,
-                                                                        const DynamicPrintConfig &config, int variant, int extruder)
+                                                                        const DynamicPrintConfig &config, int variant, int extruder,
+                                                                        bool of_object)
 {
     const GUI::CurrentApp app(presets);
     switch (kind) {
     case SC_PRESET_PROCESS: {
-        GUI::TabPrint tab(presets, config, variant, extruder);
+        GUI::TabPrint tab(presets, config, variant, extruder, of_object ? Preset::TYPE_MODEL : Preset::TYPE_PRINT);
         tab.apply_rules();
         return std::move(tab.states);
     }

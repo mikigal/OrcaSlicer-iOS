@@ -69,7 +69,7 @@ struct Project
     explicit Project(Engine &engine, const std::vector<std::string> &files = {});
     ~Project() { sc_project_destroy(handle); }
 
-    sc_status      add(const std::string &path);
+    sc_status      add(const std::string &path, int32_t plate = 0);
     nlohmann::json objects();
     sc_placement   placement(size_t index = 0); // as the app reads it, from the JSON
     sc_status      place(const sc_placement &placement, size_t index = 0);

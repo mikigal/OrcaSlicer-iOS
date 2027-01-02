@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ struct sc_engine
     std::array<std::map<std::string, Slic3r::DynamicPrintConfig>, 3> changes;
     std::map<std::string, Slic3r::BedType> plate_types; // chosen by a person, by printer name
     std::atomic<bool>       slicing{false};
+    std::set<sc_project *>  projects; // their objects name the filaments by slot
 };
 
 namespace core {

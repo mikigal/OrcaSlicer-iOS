@@ -90,6 +90,42 @@ def write_mock_project(path, tris):
     path.write_text("Written by MockEngine, not a 3MF file.\n" + json.dumps(project, indent=2, sort_keys=True) + "\n")
 
 
+def write_mock_parts(path):
+    """The same for an X1 Carbon, with what a project can say about its objects: two plates, parts, settings, painting."""
+    def part(name, kind, corner, size, **own):
+        points, indices = {}, []
+        for t in box(*size):
+            indices += [points.setdefault(tuple(a + b for a, b in zip(p, corner)), len(points)) for p in t]
+        return {"name": name, "type": kind, "positions": [c for p in points for c in p], "indices": indices, "own": {"changes": {}, **own}}
+
+    def thing(name, plate, parts, filament=0, changes=None, **more):
+        positions, indices = [], []
+        for p in parts:
+            if p["type"] == "part":
+                indices += [i + len(positions) // 3 for i in p["indices"]]
+                positions += p["positions"]
+        return {"name": name, "plate": plate, "positions": positions, "indices": indices, "parts": parts,
+                "own": {"filament": filament, "changes": changes or {}}, **more}
+
+    objects = [
+        thing("Box", 1, [
+            part("Left half", "part", (80, 110, 0), (20, 20, 20)),
+            part("Right half", "part", (100, 110, 0), (20, 20, 20), filament=2),
+            part("Dense middle", "modifier", (90, 105, 5), (20, 30, 10), filament=1,
+                 changes={"sparse_infill_density": "60%", "sparse_infill_pattern": "gyroid"}),
+            part("No supports here", "supportBlocker", (82, 112, 0), (8, 8, 5)),
+        ], changes={"wall_loops": "4", "outer_wall_speed": ["60", "nil"]}, painted=["supports", "filaments"],
+            layerRanges=[{"from": 0, "to": 5, "own": {"changes": {"layer_height": "0.12"}}}]),
+        thing("Lid", 1, [part("Lid", "part", (140, 110, 0), (40, 20, 4))]),
+        thing("Lid", 2, [part("Lid", "part", (100, 110, 0), (40, 20, 4))], filament=1),
+    ]
+    project = {
+        "printer": "Bambu Lab X1 Carbon 0.4 nozzle", "process": "0.20mm Standard @BBL X1C", "filaments": ["Bambu PLA Basic @BBL X1C"] * 3,
+        "plateType": "Cool Plate", "changes": {}, "objects": objects, "plates": ["Box and lid", "Second lid"], "picture": "none",
+    }
+    path.write_text("Written by MockEngine, not a 3MF file.\n" + json.dumps(project, indent=2, sort_keys=True) + "\n")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     write_binary_stl(OUT / "cube-20mm.stl", box(20, 20, 20))
@@ -97,6 +133,7 @@ def main():
     write_ascii_stl(OUT / "cylinder-ascii.stl", "cylinder", cylinder(10, 15))
     write_obj(OUT / "plate-40x30x4mm.obj", box(40, 30, 4))
     write_mock_project(OUT / "mock-project.3mf", box(20, 20, 20))
+    write_mock_parts(OUT / "mock-parts.3mf")
     (OUT / "damaged.stl").write_bytes(b"\x00\x01not a model")
     print(f"Wrote models to {OUT}")
 

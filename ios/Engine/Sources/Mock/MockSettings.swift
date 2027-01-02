@@ -7,7 +7,14 @@ struct MockRecording: Decodable {
         let plate: BuildPlate
     }
 
+    /// The keys of `ObjectSettings`.
+    struct ObjectKeys: Decodable {
+        let object: Set<String>
+        let part: Set<String>
+    }
+
     let definitions: [SettingDefinition]
+    let objectKeys: ObjectKeys
     let plates: [PrinterPlate]
     let printer: [PresetSettings]
     let filament: [PresetSettings]
@@ -35,11 +42,13 @@ struct MockSettings {
     }
 
     let definitions: [SettingDefinition]
+    let objectKeys: MockRecording.ObjectKeys
     private var stored: [PresetID: PresetSettings]
     private var changes: [PresetID: [String: SettingValue]] = [:]
 
     init(_ recording: MockRecording) {
         definitions = recording.definitions
+        objectKeys = recording.objectKeys
         let all = [(PresetKind.printer, recording.printer), (.filament, recording.filament), (.process, recording.process)]
         stored = Dictionary(uniqueKeysWithValues: all.flatMap { kind, presets in
             presets.map { (PresetID(kind: kind, name: $0.preset), $0) }
@@ -57,26 +66,31 @@ struct MockSettings {
     }
 
     mutating func set(_ key: String, to value: SettingValue, _ kind: PresetKind, _ name: String) throws(EngineError) {
-        let definition = try definition(key, kind)
+        _ = try definition(key, kind)
         guard let old = try settings(kind, name).values[key] else {
             throw EngineError(.invalidArgument, "\(name) has no setting \(key).", settingKey: key)
         }
-        let new: SettingValue
+        let new = try read(key, value, kind, count: old.texts.count)
+        let id = PresetID(kind: kind, name: name)
+        changes[id, default: [:]][key] = new == stored[id]?.values[key] ? nil : new
+    }
+
+    /// The value in the form the core writes. `count` is the length of lists that keep theirs.
+    func read(_ key: String, _ value: SettingValue, _ kind: PresetKind, count: Int, allowsNil: Bool = false) throws(EngineError) -> SettingValue {
+        let definition = try definition(key, kind)
         switch value {
         case .text(let text) where !definition.isList:
-            new = .text(try Self.read(text, definition))
+            return .text(try Self.read(text, definition))
         case .list(let items) where definition.isList:
             var texts: [String] = []
-            for item in items { texts.append(try Self.read(item, definition)) }
-            guard definition.scope == nil || texts.count == old.texts.count else {
-                throw EngineError(.invalidArgument, "The setting \(key) needs \(old.texts.count) values.", settingKey: key)
+            for item in items { texts.append(allowsNil && item == "nil" ? item : try Self.read(item, definition)) }
+            guard definition.scope == nil || texts.count == count else {
+                throw EngineError(.invalidArgument, "The setting \(key) needs \(count) values.", settingKey: key)
             }
-            new = .list(texts)
+            return .list(texts)
         default:
             throw EngineError(.invalidArgument, "The setting \(key) needs \(definition.isList ? "a list" : "a text").", settingKey: key)
         }
-        let id = PresetID(kind: kind, name: name)
-        changes[id, default: [:]][key] = new == stored[id]?.values[key] ? nil : new
     }
 
     /// Resets all settings when `key` is nil.

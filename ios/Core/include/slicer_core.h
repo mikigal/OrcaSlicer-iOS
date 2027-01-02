@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-#define SC_CONTRACT_VERSION 12
+#define SC_CONTRACT_VERSION 13
 
 // The version the library was built with. The app checks it against SC_CONTRACT_VERSION at launch.
 int32_t sc_contract_version(void);
@@ -104,6 +104,8 @@ sc_status sc_presets_json(sc_engine *engine, sc_preset_kind kind, char **json, s
 sc_status sc_preset_select(sc_engine *engine, sc_preset_kind kind, int32_t slot, const char *name, sc_error *error);
 
 // Removes a filament slot; the later ones move up. A printer needs at least one, or one for each of its tools.
+// As in the desktop app, objects and parts printed with this filament get the first one, and what is painted with it loses its
+// paint. Settings that name it, like "support_filament", name none in the process, and objects and parts lose them.
 sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error);
 
 // {"printer": "...", "process": "...", "filaments": ["..."]}
@@ -220,7 +222,7 @@ sc_status sc_file_settings_json(sc_engine *engine, const char *path, char **json
 
 // Selects the printer, process and filaments of a 3MF project with their changed settings, the plate type and the colours.
 // They replace the selection and all changes made before. The vendor of the printer is installed when it is missing.
-// Nothing else is taken from the file: add its objects with sc_project_add_file().
+// Nothing else is taken from the file: add its objects with sc_project_add_file(), before or after this.
 //
 // {"printer": {"name": "My X1C", "preset": "Bambu Lab X1 Carbon 0.4 nozzle"}, "process": {...}, "filaments": [{...}],
 //  "gcode": ["machine_start_gcode"], "warnings": [{"text": "...", "setting": "post_process"}]}
@@ -244,17 +246,58 @@ typedef struct sc_project sc_project;
 sc_status sc_project_create(sc_engine *engine, sc_project **project, sc_error *error);
 void      sc_project_destroy(sc_project *project);
 
-// Adds the objects of an STL, OBJ, 3MF or STEP file and puts them together in the middle of the plate.
-// Only geometry is read: sc_file_settings_apply() takes over the presets and settings of a 3MF project. Settings of single
-// objects, painting, and the filament each object is printed with are not read yet.
-sc_status sc_project_add_file(sc_project *project, const char *path, sc_error *error);
+// The plates of a 3MF project. Changes nothing, and is fast for large models too:
+// [{"number": 1, "name": "Lids", "objects": ["Lid", "Lid", "Box"]}]
+// "objects" has a name for each copy on the plate. "name" can be empty. The list is empty for other files.
+sc_status sc_file_plates_json(const char *path, char **json, sc_error *error);
+
+// Adds the objects of an STL, OBJ, 3MF or STEP file and puts them together in the middle of the plate. `plate` is the "number"
+// of a plate from sc_file_plates_json(), or 0 for everything in the file. SC_INVALID_ARGUMENT when there is no such plate.
+// Only geometry is used at first. What else a 3MF project says about its objects waits for sc_project_object_take_over().
+sc_status sc_project_add_file(sc_project *project, const char *path, int32_t plate, sc_error *error);
+
+// What a 3MF project can say about an object besides its shape.
+typedef enum sc_file_content {
+    SC_FILE_SETTINGS = 1, // settings and filaments of the object, its parts and ranges of its layers
+    SC_FILE_PAINTING = 2, // supports, seams, filaments and fuzzy skin painted on it
+    SC_FILE_PLACES   = 4, // where it stands on the plate, turned and scaled as in the file
+} sc_file_content;
+
+// Gives an object what its file says about it. `what` is a sum of sc_file_content. Replaces what the object has now, and leaves
+// alone what its file does not have: see "file" in sc_project_objects_json(). Can be called again, for example to undo changes.
+//
+// Filaments in the file are numbers that belong to its settings. So this is the order:
+//   1. sc_project_add_file(), and show the objects.
+//   2. Ask the user whether to take over the settings of the file. If not, there is nothing more to do.
+//   3. sc_file_settings_apply().
+//   4. sc_project_object_take_over() for each object that was added. They stand in their places now, so do not arrange them.
+// Without step 3, or with fewer filaments than in the file, objects get the first filament instead of a missing one, and parts
+// that of their object. Settings that name one are left out, and what is painted with one loses its paint. "warnings" say so.
+//
+// Places are measured from the middle of the plate, so that they fit a plate of another size. With everything in a file with
+// several plates, the objects of the others stand beside the plate, and slicing leaves them out with a warning.
+//
+// {"warnings": [{"text": "...", "setting": "layer_height"}]}
+// "warnings" say what could not be taken over. "setting" can be null.
+sc_status sc_project_object_take_over(sc_project *project, uint64_t object_id, uint32_t what, char **json, sc_error *error);
 
 // [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20],
-//   "position": [128, 128, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...]}]
+//   "position": [128, 128, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "matrix": [1, 0, 0, 0, ...],
+//   "filament": 0, "changed": ["wall_loops"],
+//   "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": []}],
+//   "layerRanges": [{"from": 0, "to": 5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports"],
+//   "file": ["settings", "painting", "places"]}]
 // "size" belongs to the box around the object as it stands on the plate. "position", "rotation" and "scale" are
 // explained at sc_placement. "matrix" has 16 numbers, column by column, and takes the object from its own coordinates
 // to the plate. A mesh read while the matrix was A can be drawn with B * inverse(A) when it is B, without reading the
 // mesh again. An object with several instances is described by the first one.
+// "filament" is a slot, and null for a part or a range of layers that has the one of its object. "changed" are the keys of the
+// object's own settings.
+// A part is of "type" part, negative, modifier, supportBlocker, supportEnforcer or seam. Only a "part" is printed. A modifier
+// gives its filament and settings to what it overlaps, and a negative part is cut out of it.
+// "painted" holds supports, seam, filaments or fuzzySkin. Painting and ranges of layers come from a file, and cannot be edited
+// yet.
+// "file" is what sc_project_object_take_over() can take over from the object's file.
 sc_status sc_project_objects_json(sc_project *project, char **json, sc_error *error);
 
 // How an object stands on the plate. It is scaled first, then rotated around its own centre, then moved.
@@ -267,13 +310,42 @@ typedef struct sc_placement {
 } sc_placement;
 
 // Moves, rotates and scales an object. Change what you read from sc_project_objects_json() and keep the rest.
-// An object does not float: a height above 0 becomes 0, as in the desktop app. The plate's edges are not checked before
-// slicing. Instances keep their distance and angle to each other. A mirrored object stays mirrored.
+// An object does not float: a height above 0 becomes 0, as in the desktop app. Only an object that floats in its file, and has
+// the place from there, can have any height. The plate's edges are not checked before slicing. Instances keep their distance
+// and angle to each other. A mirrored object stays mirrored.
 // Reading the placement again can give other angles for the same pose: 200 degrees become -160.
 // SC_INVALID_ARGUMENT when a number is not finite or a scale is not above 0. The object then stays as it is.
 sc_status sc_project_object_place(sc_project *project, uint64_t object_id, const sc_placement *placement, sc_error *error);
 
 sc_status sc_project_remove_object(sc_project *project, uint64_t object_id, sc_error *error);
+
+// Objects and their parts can have settings of their own, which replace those of the process. These functions are like the mode
+// "Objects" of the desktop app. `part_id` is the "id" of a part or modifier, or 0 for the object itself. SC_INVALID_ARGUMENT
+// for the other types of parts.
+
+// {"values": {"wall_loops": "4"}, "changed": {"wall_loops": "2"}, "variants": [{"extruder": 0, "name": "Direct Drive Standard"}]}
+// "values" has every setting that the object or part can have for itself, with the value it is printed with. "changed" are its
+// own, with the values it would have without: those of the process, or for a part those of its object.
+sc_status sc_project_settings_json(sc_project *project, uint64_t object_id, uint64_t part_id, char **json, sc_error *error);
+
+// Changes one setting of an object or part. `value` and the errors are as in sc_setting_set().
+// The setting then no longer follows the process, even when both have the same value. An item of a list with a value for each
+// "variant" can be "nil", which follows the process.
+sc_status sc_project_setting_set(sc_project *project, uint64_t object_id, uint64_t part_id, const char *key, const char *value,
+                                 sc_error *error);
+
+// Goes back to the value of the process, or for a part to that of its object. With a NULL `key`, all settings do. The filament,
+// and for an object the settings of its parts, stay.
+sc_status sc_project_setting_reset(sc_project *project, uint64_t object_id, uint64_t part_id, const char *key, sc_error *error);
+
+// As sc_setting_rules_json(), for the values of an object or part.
+sc_status sc_project_setting_rules_json(sc_project *project, uint64_t object_id, uint64_t part_id, char **json, sc_error *error);
+
+// Chooses the filament an object or part is printed with. `slot` is a filament slot, or -1 for a part that should have the one of
+// its object. As in the desktop app, the filament of an object also replaces those of its parts, but not those of its modifiers.
+// The only part of an object has no filament of its own, so its object gets it.
+// SC_INVALID_ARGUMENT when there is no such slot, and for -1 with an object.
+sc_status sc_project_filament_set(sc_project *project, uint64_t object_id, uint64_t part_id, int32_t slot, sc_error *error);
 
 // The next two change only how objects stand on the plate, and work like the buttons of the desktop app. Read the objects
 // again afterwards. To undo, place the objects as they stood before.
@@ -345,8 +417,8 @@ typedef struct sc_picture_source {
 // plate type. Desktop OrcaSlicer opens it with the same settings. `path` should end in ".3mf". An existing file is only
 // replaced when the new one is complete.
 // Asks for SC_PICTURE_FRONT with 512 x 512 pixels; the core makes the smaller picture itself.
-// Addresses and passwords of printers and the folders the models came from are left out. To open such a file again, call
-// sc_file_settings_apply() and then sc_project_add_file(), which puts the objects in the middle of the plate.
+// Addresses and passwords of printers and the folders the models came from are left out. To open such a file again as it was,
+// call sc_project_add_file(), sc_file_settings_apply() and sc_project_object_take_over().
 sc_status sc_project_export_3mf(sc_project *project, const char *path, const sc_picture_source *pictures, sc_error *error);
 
 // Triangles of one object as it stands on the plate (first instance), for display.
@@ -358,6 +430,8 @@ typedef struct sc_mesh {
 } sc_mesh;
 
 sc_status sc_project_object_mesh(sc_project *project, uint64_t object_id, sc_mesh *mesh, sc_error *error);
+// The same for one part, of any type. The mesh of the object only has its printed parts.
+sc_status sc_project_part_mesh(sc_project *project, uint64_t object_id, uint64_t part_id, sc_mesh *mesh, sc_error *error);
 void      sc_mesh_clear(sc_mesh *mesh);
 
 // --- Slicing ---------------------------------------------------------------------------------------------------------

@@ -57,14 +57,12 @@ static SettingRule to_rule(const std::string &key, int index, const SettingState
     return {key, index, state.enabled, state.visible, state.visible ? state.disabled_reason : state.hidden_reason, state.label, state.choices};
 }
 
-std::vector<SettingRule> core::setting_rules(sc_engine &engine, sc_preset_kind kind, int32_t slot)
+static std::vector<SettingRule> find_rules(sc_engine &engine, sc_preset_kind kind, const DynamicPrintConfig &config, bool of_object)
 {
-    const DynamicPrintConfig config    = current_config(engine, kind, slot);
-    const std::vector<int>   extruders = extruders_of_variants(kind, config);
-
+    const std::vector<int>                           extruders = extruders_of_variants(kind, config);
     std::vector<std::map<std::string, SettingState>> variants;
     for (size_t i = 0; i < extruders.size(); ++i)
-        variants.push_back(upstream_setting_states(engine.presets, kind, config, int(i), extruders[i]));
+        variants.push_back(core::upstream_setting_states(engine.presets, kind, config, int(i), extruders[i], of_object));
 
     static const SettingState FREE;
     std::vector<SettingRule>  rules;
@@ -92,4 +90,14 @@ std::vector<SettingRule> core::setting_rules(sc_engine &engine, sc_preset_kind k
                 rules.push_back(to_rule(key, position, state));
     }
     return rules;
+}
+
+std::vector<SettingRule> core::setting_rules(sc_engine &engine, sc_preset_kind kind, int32_t slot)
+{
+    return find_rules(engine, kind, current_config(engine, kind, slot), false);
+}
+
+std::vector<SettingRule> core::object_setting_rules(sc_engine &engine, const DynamicPrintConfig &config)
+{
+    return find_rules(engine, SC_PRESET_PROCESS, config, true);
 }

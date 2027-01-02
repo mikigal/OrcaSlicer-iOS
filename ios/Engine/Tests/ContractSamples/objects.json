@@ -1,2 +1,8 @@
 [{"id": 12, "name": "cube", "instances": 1, "triangles": 12, "size": [20, 20, 20], "position": [128, 128, 0],
-  "rotation": [0, 0, 45], "scale": [1, 1, 2], "matrix": [0.7, 0.7, 0, 0, -0.7, 0.7, 0, 0, 0, 0, 2, 0, 128, 128, 20, 1]}]
+  "rotation": [0, 0, 45], "scale": [1, 1, 2], "matrix": [0.7, 0.7, 0, 0, -0.7, 0.7, 0, 0, 0, 0, 2, 0, 128, 128, 20, 1],
+  "filament": 1, "changed": ["wall_loops"],
+  "parts": [{"id": 13, "name": "cube", "type": "part", "triangles": 12, "filament": null, "changed": []},
+            {"id": 14, "name": "box", "type": "modifier", "triangles": 12, "filament": 2, "changed": ["sparse_infill_density"]},
+            {"id": 15, "name": "box", "type": "supportBlocker", "triangles": 12, "filament": null, "changed": []}],
+  "layerRanges": [{"from": 0, "to": 5.5, "filament": null, "changed": ["layer_height"]}], "painted": ["supports", "fuzzySkin"],
+  "file": ["settings", "places", "something new"]}]

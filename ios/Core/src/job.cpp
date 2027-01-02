@@ -144,8 +144,14 @@ void sc_job::check_plate()
         throw Error(SC_VALIDATION_ERROR, "There is nothing on the plate.");
 
     size_t printed = 0;
+    bool   off     = false;
     for (const ModelObject *object : model.objects)
         for (size_t i = 0; i < object->instances.size(); ++i) {
+            if (!object->printable || !object->instances[i]->printable) { // a person can switch it off in the desktop app
+                warn("\"" + object->name + "\" is switched off in its file and will not be printed.");
+                off = true;
+                continue;
+            }
             const ModelInstanceEPrintVolumeState state = object->instances[i]->print_volume_state;
             if (state == ModelInstancePVS_Partly_Outside)
                 throw Error(SC_VALIDATION_ERROR, "\"" + object->name + "\" does not fit on the plate.");
@@ -157,7 +163,7 @@ void sc_job::check_plate()
                 ++printed;
         }
     if (printed == 0)
-        throw Error(SC_VALIDATION_ERROR, "Everything is outside the plate.");
+        throw Error(SC_VALIDATION_ERROR, off ? "Everything is switched off or outside the plate." : "Everything is outside the plate.");
 }
 
 // The engine never finishes with these, and takes all memory. The desktop app corrects them where they are entered.

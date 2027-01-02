@@ -150,9 +150,9 @@ Project::Project(Engine &engine, const std::vector<std::string> &files) : engine
     }
 }
 
-sc_status Project::add(const std::string &path)
+sc_status Project::add(const std::string &path, int32_t plate)
 {
-    return sc_project_add_file(handle, path.c_str(), engine.error.out());
+    return sc_project_add_file(handle, path.c_str(), plate, engine.error.out());
 }
 
 nlohmann::json Project::objects()

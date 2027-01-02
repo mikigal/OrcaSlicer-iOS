@@ -143,6 +143,16 @@ public struct PresetSettings: Decodable, Sendable, Equatable {
     public let variants: [Variant]
 }
 
+/// `sc_project_settings_json`: the settings an object or part can have for itself.
+public struct ObjectSettings: Decodable, Sendable, Equatable {
+    /// Each with the value the object or part is printed with.
+    public let values: [String: SettingValue]
+    /// Its own settings, with the values it would have without them: those of the process, or for a part those of its object.
+    public let changed: [String: SettingValue]
+    /// What the values of a list with the scope `variant` belong to.
+    public let variants: [PresetSettings.Variant]
+}
+
 /// `sc_setting_rules_json`: what the other values mean for a setting. Without a rule it is enabled and visible, and has its usual
 /// name and choices.
 public struct SettingRule: Decodable, Sendable, Equatable {

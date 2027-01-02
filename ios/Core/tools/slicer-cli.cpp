@@ -33,8 +33,10 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
   --orient          turn the models to the side on which they print best, after the options above
   --arrange         spread the models over the plate, after --orient; with --spacing MM and --allow-rotate
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
-                    selected presets, the definitions of all settings, the plate, or the objects as
-                    they are placed
+                    selected presets, the definitions of all settings, the plate, the objects as
+                    they are placed, or object-settings: those the first object and its first part can have
+  --file-plate N    only the models of this plate of the 3MF projects; --list file-plates shows them
+  --take-over       use what the 3MF projects say about their objects: settings, painting and places
   --quiet           do not print progress
 )";
 
@@ -105,11 +107,21 @@ static double number(const std::string &json, const std::string &key, int index 
     return std::strtod(json.c_str() + at, nullptr);
 }
 
+// The IDs of the objects. Parts have IDs too, but only objects have a matrix.
+static std::vector<uint64_t> ids(const std::string &json)
+{
+    std::vector<uint64_t> found;
+    for (size_t at = json.find("\"matrix\":"); at != std::string::npos; at = json.find("\"matrix\":", at + 1))
+        found.push_back(std::strtoull(json.c_str() + json.rfind("\"id\":", at) + 5, nullptr, 10));
+    return found;
+}
+
 // Changes what the options say and keeps the rest.
 static void place(sc_project *project, const std::string &position, const std::string &rotation, const std::string &scale, sc_error &error)
 {
-    const std::string json = objects(project, error);
-    if (json.find("\"id\":") != json.rfind("\"id\":")) {
+    const std::string           json  = objects(project, error);
+    const std::vector<uint64_t> found = ids(json);
+    if (found.size() != 1) {
         std::fputs("--position, --rotation and --scale need a file with one object.\n", stderr);
         std::exit(2);
     }
@@ -125,7 +137,7 @@ static void place(sc_project *project, const std::string &position, const std::s
     set(placement.position, "position", position);
     set(placement.rotation, "rotation", rotation);
     set(placement.scale, "scale", scale);
-    check(sc_project_object_place(project, uint64_t(number(json, "id")), &placement, &error), error, "Placing the model");
+    check(sc_project_object_place(project, found.front(), &placement, &error), error, "Placing the model");
 }
 
 static double megabytes(uint64_t bytes)
@@ -156,7 +168,8 @@ int main(int argc, char **argv)
     std::string              resources, data, vendor, printer, process, plate, output, list, position, rotation, scale, export_3mf, sliced_3mf, settings_from;
     std::vector<std::string> filaments, changes, models;
     Progress                 progress;
-    bool                     orient = false, arrange = false;
+    bool                     orient = false, arrange = false, take_over = false;
+    int32_t                  file_plate = 0;
     sc_arrange_options       arranging = {};
     for (int i = 1; i < argc; ++i) {
         const std::string option = argv[i];
@@ -164,8 +177,8 @@ int main(int argc, char **argv)
             progress.quiet = true;
             continue;
         }
-        if (option == "--orient" || option == "--arrange" || option == "--allow-rotate") {
-            (option == "--orient" ? orient : option == "--arrange" ? arrange : arranging.allow_rotate) = true;
+        if (option == "--orient" || option == "--arrange" || option == "--allow-rotate" || option == "--take-over") {
+            (option == "--orient" ? orient : option == "--arrange" ? arrange : option == "--take-over" ? take_over : arranging.allow_rotate) = true;
             continue;
         }
         if (option.rfind("--", 0) != 0) {
@@ -193,13 +206,15 @@ int main(int argc, char **argv)
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
+        else if (option == "--file-plate") file_plate = std::atoi(value.c_str());
         else if (option == "--spacing") arranging.spacing = std::strtod(value.c_str(), nullptr);
         else {
             std::fprintf(stderr, "Unknown option %s\n%s", option.c_str(), USAGE);
             return 2;
         }
     }
-    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && (list.empty() || list == "objects"))) {
+    const bool of_models = list == "objects" || list == "object-settings" || list == "file-plates";
+    if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && (list.empty() || of_models))) {
         std::fputs(USAGE, stderr);
         return 2;
     }
@@ -226,9 +241,9 @@ int main(int argc, char **argv)
     const double install_time = seconds(install);
 
     if (!settings_from.empty()) {
-        const auto take_over = Clock::now();
+        const auto reading = Clock::now();
         check(sc_file_settings_apply(engine, settings_from.c_str(), &json, &error), error, "Reading the settings of the project");
-        std::fprintf(stderr, "Settings, %.2f s: %s\n", seconds(take_over), take(json).c_str());
+        std::fprintf(stderr, "Settings, %.2f s: %s\n", seconds(reading), take(json).c_str());
     }
     if (!printer.empty())
         check(sc_preset_select(engine, SC_PRESET_PRINTER, 0, printer.c_str(), &error), error, "Selecting the printer");
@@ -240,7 +255,7 @@ int main(int argc, char **argv)
         change(engine, setting, error);
     if (!plate.empty())
         check(sc_plate_type_select(engine, plate.c_str(), &error), error, "Choosing the plate type");
-    if (!list.empty() && list != "objects") {
+    if (!list.empty() && !of_models) {
         if (list == "definitions") {
             check(sc_setting_definitions_json(engine, &json, &error), error, "Reading the definitions");
             std::puts(take(json).c_str());
@@ -264,11 +279,24 @@ int main(int argc, char **argv)
     check(sc_selection_json(engine, &json, &error), error, "Reading the selection");
     std::fprintf(stderr, "Selection: %s\n", take(json).c_str());
 
+    if (list == "file-plates") {
+        for (const std::string &model : models) {
+            check(sc_file_plates_json(model.c_str(), &json, &error), error, "Reading the plates");
+            std::puts(take(json).c_str());
+        }
+        sc_engine_destroy(engine);
+        return 0;
+    }
     const auto  load    = Clock::now();
     sc_project *project = nullptr;
     check(sc_project_create(engine, &project, &error), error, "Creating a project");
     for (const std::string &model : models)
-        check(sc_project_add_file(project, model.c_str(), &error), error, "Loading the model");
+        check(sc_project_add_file(project, model.c_str(), file_plate, &error), error, "Loading the model");
+    if (take_over)
+        for (const uint64_t id : ids(objects(project, error))) {
+            check(sc_project_object_take_over(project, id, SC_FILE_SETTINGS | SC_FILE_PAINTING | SC_FILE_PLACES, &json, &error), error, "Reading what the file says");
+            std::fprintf(stderr, "Object %llu: %s\n", static_cast<unsigned long long>(id), take(json).c_str());
+        }
     const double load_time = seconds(load);
     const auto   placing   = Clock::now();
     if (!position.empty() || !rotation.empty() || !scale.empty())
@@ -284,8 +312,17 @@ int main(int argc, char **argv)
         check(sc_project_arrange(project, nullptr, 0, &arranging, &json, &error), error, "Arranging");
         std::fprintf(stderr, "Arranged in %.2f s: %s; peak memory %.0f MB\n", seconds(spreading), take(json).c_str(), megabytes(peak_memory()));
     }
-    if (list == "objects") {
-        std::puts(objects(project, error).c_str());
+    if (of_models) {
+        const std::string placed = objects(project, error);
+        if (list == "objects") {
+            std::puts(placed.c_str());
+        } else {
+            const uint64_t object = ids(placed).front(), part = uint64_t(number(placed.substr(placed.find("\"parts\":")), "id"));
+            check(sc_project_settings_json(project, object, 0, &json, &error), error, "Reading the settings of the object");
+            const std::string of_object = take(json);
+            check(sc_project_settings_json(project, object, part, &json, &error), error, "Reading the settings of the part");
+            std::puts(("{\"object\":" + of_object + ",\"part\":" + take(json) + "}").c_str());
+        }
         sc_project_destroy(project);
         sc_engine_destroy(engine);
         return 0;

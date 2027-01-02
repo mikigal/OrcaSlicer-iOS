@@ -108,6 +108,14 @@ import Testing
         try await checkFileSettingsRules(engine())
     }
 
+    @Test func settingsOfObjectsFollowTheContract() async throws {
+        try await checkObjectSettingsRules(engine())
+    }
+
+    @Test func objectsOfFilesFollowTheContract() async throws {
+        try await checkFileObjectRules(engine())
+    }
+
     @Test func picturesFollowTheContract() async throws {
         try await checkPictureRules(engine())
     }
@@ -135,6 +143,16 @@ import Testing
         for kind in PresetKind.allCases {
             #expect(try await engine.settings(kind, slot: 0) == mock.settings(kind, slot: 0))
         }
+        let cube = try #require(MockFixtures.modelURL("cube-20mm.stl"))
+        func ownSettings(_ engine: any SlicerEngine) async throws -> [ObjectSettings] {
+            let project = try await engine.createProject()
+            try await engine.addFile(cube, to: project)
+            let object = try await engine.objects(in: project)[0]
+            return [try await engine.settings(of: object.id, part: nil, in: project),
+                    try await engine.settings(of: object.id, part: object.parts[0].id, in: project)]
+        }
+        let (real, mocked) = (try await ownSettings(engine), try await ownSettings(mock))
+        #expect(real == mocked)
     }
 
     @Test func aChangedLayerHeightChangesTheSlice() async throws {

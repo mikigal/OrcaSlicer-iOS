@@ -2,6 +2,7 @@
 #include "../src/engine.hpp"
 #include "../src/picture.hpp"
 #include "image.hpp"
+#include "parts.hpp"
 #include "support.hpp"
 
 #include <libslic3r/Format/bbs_3mf.hpp>
@@ -299,6 +300,34 @@ TEST_CASE("The file for a printer belongs to the slice", "[sliced 3mf]")
     project.reset();
     CHECK(save(slice, second) == SC_OK);
     CHECK((read_entries(first) == read_entries(second)));
+}
+
+TEST_CASE("The file for a printer has the filaments of its objects", "[sliced 3mf][objects]")
+{
+    Engine engine;
+    for (const int32_t slot : {1, 2, 3})
+        REQUIRE(engine.select(SC_PRESET_FILAMENT, slot == 3 ? X1C_MATTE : X1C_PLA, slot) == SC_OK);
+    Project project(engine, {model("20mm_cube.obj"), model("pyramid.obj")});
+    add_box(model_of(project), ModelVolumeType::PARAMETER_MODIFIER, {30, 30, 10}, {0, 0, 5});
+    REQUIRE(Settings(project, 0).filament(3) == SC_OK);
+    REQUIRE(Settings(project, 0, 1).filament(1) == SC_OK);
+    REQUIRE(project.place(at(80, 120), 0) == SC_OK);
+    REQUIRE(project.place(at(150, 120), 1) == SC_OK);
+    Slice          slice(project);
+    const fs::path path = engine.folder.path / "plate.gcode.3mf";
+    finish(slice, path);
+
+    // The printer asks for these in its AMS. Nothing is printed with the third.
+    const SliceInfo info(path);
+    const json      summary = slice.summary();
+    REQUIRE(info.filaments.size() == 3);
+    REQUIRE(used_slots(summary) == std::vector<int>{0, 1, 3});
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(info.filaments[i].at("id") == std::vector<std::string>{"1", "2", "4"}[i]);
+        CHECK(info.filaments[i].at("tray_info_idx") == (i == 2 ? "GFA01" : "GFA00"));
+        CHECK(std::stod(info.filaments[i].at("used_g")) == Approx(summary["filaments"][i]["weight"].get<double>()).epsilon(0.001));
+    }
+    CHECK(json::parse(read_zip_entry(path, "Metadata/plate_1.json"))["filament_ids"] == json({0, 1, 3}));
 }
 
 TEST_CASE("The file for a printer with two extruders", "[sliced 3mf]")
@@ -655,7 +684,7 @@ TEST_CASE("The pictures in the file for a printer", "[sliced 3mf][pictures]")
 
 TEST_CASE("Programs find the filament in the picture without light", "[sliced 3mf][pictures]")
 {
-    // The contract cannot give an object another filament yet.
+    // Only the pictures, which need no slice.
     Slic3r::Model        model;
     Slic3r::ModelObject *object = model.add_object("cube", "", Slic3r::make_cube(10, 10, 10));
     object->add_instance();

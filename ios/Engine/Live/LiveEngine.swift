@@ -175,9 +175,24 @@ public actor LiveEngine: SlicerEngine {
         projects[project] = nil
     }
 
-    public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
+    public func filePlates(_ url: URL) throws(EngineError) -> [FilePlate] {
+        try decode([FilePlate].self, "sc_file_plates_json") { sc_file_plates_json(url.path(percentEncoded: false), $0, $1) }
+    }
+
+    public func addFile(_ url: URL, plate: Int?, to project: ProjectID) throws(EngineError) {
         let project = try handle(project)
-        try check { sc_project_add_file(project.pointer, url.path(percentEncoded: false), $0) }
+        // The core takes 0 for everything in the file.
+        guard plate != 0, let number = Int32(exactly: plate ?? 0) else {
+            throw EngineError(.invalidArgument, "The file has no plate \(plate ?? 0).")
+        }
+        try check { sc_project_add_file(project.pointer, url.path(percentEncoded: false), number, $0) }
+    }
+
+    public func takeOver(_ content: FileContent, for object: ObjectID, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning] {
+        let project = try handle(project)
+        return try decode(TakenOver.self, "sc_project_object_take_over") {
+            sc_project_object_take_over(project.pointer, object, content.rawValue, $0, $1)
+        }.warnings
     }
 
     public func objects(in project: ProjectID) throws(EngineError) -> [ModelObject] {
@@ -215,10 +230,13 @@ public actor LiveEngine: SlicerEngine {
         }.outside
     }
 
-    public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+    public func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let project = try handle(project)
         var mesh = sc_mesh()
-        try check { sc_project_object_mesh(project.pointer, object, &mesh, $0) }
+        try check { error in
+            if let part { return sc_project_part_mesh(project.pointer, object, part, &mesh, error) }
+            return sc_project_object_mesh(project.pointer, object, &mesh, error)
+        }
         defer { sc_mesh_clear(&mesh) }
         return ObjectMesh(positions: Array(UnsafeBufferPointer(start: mesh.positions, count: mesh.vertex_count * 3)),
                           indices: Array(UnsafeBufferPointer(start: mesh.indices, count: mesh.index_count)))
@@ -229,6 +247,43 @@ public actor LiveEngine: SlicerEngine {
         try check { error in
             withPictures(pictures) { sc_project_export_3mf(project.pointer, url.path(percentEncoded: false), $0, error) }
         }
+    }
+
+    // MARK: Settings of objects and parts
+
+    // The core takes 0 for the object itself. No part has this ID.
+
+    public func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings {
+        let project = try handle(project)
+        return try decode(ObjectSettings.self, "sc_project_settings_json") {
+            sc_project_settings_json(project.pointer, object, part ?? 0, $0, $1)
+        }
+    }
+
+    public func changeSetting(_ key: String, to value: SettingValue, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project), json = ContractJSON.encode(value)
+        try check { sc_project_setting_set(project.pointer, object, part ?? 0, key, json, $0) }
+    }
+
+    public func resetSetting(_ key: String?, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        try check { sc_project_setting_reset(project.pointer, object, part ?? 0, key, $0) }
+    }
+
+    public func settingRules(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> [SettingRule] {
+        let project = try handle(project)
+        return try decode([SettingRule].self, "sc_project_setting_rules_json") {
+            sc_project_setting_rules_json(project.pointer, object, part ?? 0, $0, $1)
+        }
+    }
+
+    public func selectFilament(_ slot: Int?, for object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
+        let project = try handle(project)
+        // The core takes -1 for the filament of the object.
+        guard slot != -1, let number = Int32(exactly: slot ?? -1) else {
+            throw EngineError(.invalidArgument, "Slot \(slot ?? -1) does not exist.")
+        }
+        try check { sc_project_filament_set(project.pointer, object, part ?? 0, number, $0) }
     }
 
     private func handle(_ project: ProjectID) throws(EngineError) -> ProjectHandle {

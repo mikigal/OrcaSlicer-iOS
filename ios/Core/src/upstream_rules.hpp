@@ -36,8 +36,10 @@ struct SettingState
 // What the desktop app's pages for this kind of preset say about its settings, by key. `config` is the preset with its
 // changes. The pages show the values of one extruder and nozzle at a time: `variant` is their position in the lists with a
 // value for each variant, `extruder` the one in the lists with a value for each extruder.
-// The rules also name things that are no settings of the preset.
+// The rules also name things that are no settings of the preset. With `of_object`, they are the ones for a process whose values
+// are replaced by those of an object or a part.
 std::map<std::string, SettingState> upstream_setting_states(Slic3r::PresetBundle &presets, sc_preset_kind kind,
-                                                            const Slic3r::DynamicPrintConfig &config, int variant, int extruder);
+                                                            const Slic3r::DynamicPrintConfig &config, int variant, int extruder,
+                                                            bool of_object = false);
 
 } // namespace core

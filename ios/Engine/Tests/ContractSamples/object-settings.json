@@ -1,0 +1,3 @@
+{"values": {"wall_loops": "4", "outer_wall_speed": ["60", "350"]},
+ "changed": {"wall_loops": "2", "outer_wall_speed": ["200", "350"]},
+ "variants": [{"extruder": 0, "name": "Direct Drive Standard"}, {"extruder": 0, "name": "Direct Drive High Flow"}]}

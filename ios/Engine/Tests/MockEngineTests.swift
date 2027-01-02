@@ -155,6 +155,52 @@ struct MockEngineTests {
         try await checkFileSettingsRules(MockEngine(behavior: .instant))
     }
 
+    @Test func settingsOfObjectsFollowTheContract() async throws {
+        try await checkObjectSettingsRules(MockEngine(behavior: .instant))
+    }
+
+    @Test func objectsOfFilesFollowTheContract() async throws {
+        try await checkFileObjectRules(MockEngine(behavior: .instant))
+    }
+
+    /// For the app's tests and previews: a project of the mock with two plates, parts, settings, painting and a range of layers.
+    @Test func theMockHasAProjectWithParts() async throws {
+        let engine = try MockEngine(behavior: .instant), url = try model("mock-parts.3mf")
+        #expect(try await engine.filePlates(url).map(\.objects) == [["Box", "Lid"], ["Lid"]])
+        let project = try await engine.createProject()
+        try await engine.addFile(url, plate: 1, to: project)
+        try await engine.applyFileSettings(url)
+        for object in try await engine.objects(in: project) {
+            #expect(object.painted.isEmpty && object.layerRanges.isEmpty)
+            #expect(try await engine.takeOver(object.fileContent, for: object.id, in: project).isEmpty)
+        }
+        let box = try await engine.objects(in: project)[0]
+        #expect(box.parts.map(\.type) == [.part, .part, .modifier, .supportBlocker] && box.parts.map(\.filament) == [nil, 2, 1, nil])
+        #expect(box.triangles == 24 && box.size == [40, 20, 20])
+        #expect(box.painted == [.supports, .filaments] && box.layerRanges.map(\.to) == [5])
+        #expect(box.fileContent == [.settings, .painting, .places])
+        #expect(box.placement.position == [100, 120, 0])
+        #expect(try await engine.mesh(of: box.id, part: box.parts[2].id, in: project).triangleCount == 12)
+        await #expect { _ = try await engine.settings(of: box.id, part: box.parts[3].id, in: project) } throws: { kind(of: $0) == .invalidArgument }
+        #expect(try await engine.slice(project) { _ in }.summary.filaments.map(\.slot) == [0, 2])
+
+        // The filament of the object replaces that of its parts, but not of the modifier.
+        try await engine.selectFilament(1, for: box.id, part: nil, in: project)
+        #expect(try await engine.objects(in: project)[0].parts.map(\.filament) == [nil, nil, 1, nil])
+
+        // Saving keeps everything.
+        let copy = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).3mf"), expected = try await engine.objects(in: project)[0]
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try await engine.exportProject(project, to: copy)
+        let opened = try await engine.createProject()
+        try await engine.addFile(copy, to: opened)
+        for object in try await engine.objects(in: opened) { try await engine.takeOver(object.fileContent, for: object.id, in: opened) }
+        let object = try await engine.objects(in: opened)[0]
+        #expect(object.parts.map(\.filament) == expected.parts.map(\.filament) && object.parts.map(\.changed) == expected.parts.map(\.changed))
+        #expect(object.changed == expected.changed && object.layerRanges == expected.layerRanges && object.painted == expected.painted)
+        #expect(object.placement == expected.placement)
+    }
+
     @Test func fileSettingsInstallTheVendor() async throws {
         let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).3mf")
         defer { try? FileManager.default.removeItem(at: url) }

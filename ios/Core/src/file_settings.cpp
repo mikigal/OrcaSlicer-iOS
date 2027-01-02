@@ -1,6 +1,7 @@
 // Taking over the settings of a 3MF project. As in the desktop app, PresetBundle::load_config_model() finds out what they
 // are, but here it works on a copy of the presets. The differences it finds become changed settings of our own presets.
 #include "engine.hpp"
+#include "file_objects.hpp"
 #include "settings.hpp"
 
 #include <libslic3r/miniz_extension.hpp>
@@ -58,6 +59,26 @@ struct ZipReader
     ~ZipReader() { close_zip_reader(&archive); }
     mz_zip_archive archive;
 };
+
+std::optional<std::string> core::read_3mf_entry(const std::string &path, const char *name)
+{
+    static constexpr mz_uint64 MAX_BYTES = 64 << 20;
+    if (!fs::is_regular_file(path))
+        throw Error(SC_FILE_ERROR, "The file does not exist: " + path);
+    if (boost::algorithm::to_lower_copy(fs::path(path).extension().string()) != ".3mf")
+        return {};
+    ZipReader                zip(path);
+    const int                index = mz_zip_reader_locate_file(&zip.archive, name, nullptr, 0);
+    mz_zip_archive_file_stat entry;
+    if (index < 0)
+        return {};
+    if (!mz_zip_reader_file_stat(&zip.archive, index, &entry) || entry.m_uncomp_size > MAX_BYTES)
+        throw Error(SC_FILE_ERROR, "This 3MF file is damaged.");
+    std::string text(size_t(entry.m_uncomp_size), 0);
+    if (!text.empty() && !mz_zip_reader_extract_to_mem(&zip.archive, index, text.data(), text.size(), 0))
+        throw Error(SC_FILE_ERROR, "This 3MF file is damaged.");
+    return text;
+}
 
 struct TemporaryFile
 {
@@ -163,6 +184,12 @@ static std::optional<FileSettings> read_settings(const sc_engine &engine, const 
     settings->texts("different_settings_to_system").resize(settings->filament_count + 2);
     keep_old_prime_tower(*settings);
     return settings;
+}
+
+std::optional<Pointfs> core::file_plate_shape(const sc_engine &engine, const std::string &path)
+{
+    const std::optional<FileSettings> settings = read_settings(engine, path);
+    return settings ? std::optional(settings->config.option<ConfigOptionPoints>("printable_area")->values) : std::nullopt;
 }
 
 // --- Finding our presets ---------------------------------------------------------------------------------------------

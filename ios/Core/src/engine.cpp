@@ -1,5 +1,6 @@
 // Engine set-up and presets.
 #include "engine.hpp"
+#include "object_settings.hpp"
 #include "prime_tower.hpp"
 #include "settings.hpp"
 #include "user_presets.hpp"
@@ -495,6 +496,7 @@ sc_status sc_filament_remove(sc_engine *engine, int32_t slot, sc_error *error)
         const size_t needed      = one_for_all ? 1 : std::max(presets.get_printer_extruder_count(), 1);
         if (count <= needed)
             throw Error(SC_INVALID_ARGUMENT, "This printer needs all its filament slots.");
+        core::forget_filament(*engine, slot);
         presets.update_num_filaments((unsigned int) slot);
         presets.filaments.select_preset_by_name(presets.filament_presets.front(), true); // as in select_filament()
         presets.update_compatible(PresetSelectCompatibleType::Never);

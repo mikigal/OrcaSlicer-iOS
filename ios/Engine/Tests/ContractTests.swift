@@ -14,7 +14,7 @@ struct ContractTests {
     }
 
     @Test func contractVersionIsTheOneWeWereWrittenFor() {
-        #expect(SC_CONTRACT_VERSION == 12)
+        #expect(SC_CONTRACT_VERSION == 13)
     }
 
     @Test func statusesMapBothWays() {
@@ -128,6 +128,24 @@ struct ContractTests {
         #expect(object.id == 12 && object.size == [20, 20, 20])
         #expect(object.placement == ObjectPlacement(position: [128, 128, 0], rotation: [0, 0, 45], scale: [1, 1, 2]))
         #expect(object.matrix.columns.3 == [128, 128, 20, 1])
+        #expect(object.filament == 1 && object.changed == ["wall_loops"] && object.painted == [.supports, .fuzzySkin])
+        #expect(object.parts.map(\.type) == [.part, .modifier, .supportBlocker] && object.parts.map(\.filament) == [nil, 2, nil])
+        #expect(object.parts.map(\.hasSettings) == [true, true, false])
+        #expect(object.layerRanges == [LayerRange(from: 0, to: 5.5, filament: nil, changed: ["layer_height"])])
+        #expect(object.fileContent == [.settings, .places])
+        #expect(FileContent.settings.rawValue == SC_FILE_SETTINGS.rawValue && FileContent.painting.rawValue == SC_FILE_PAINTING.rawValue)
+        #expect(FileContent.places.rawValue == SC_FILE_PLACES.rawValue)
+    }
+
+    @Test func objectSettingsDecode() throws {
+        let settings = try sample(ObjectSettings.self, "object-settings.json")
+        #expect(settings.values["wall_loops"] == .text("4") && settings.changed["outer_wall_speed"] == .list(["200", "350"]))
+        #expect(settings.variants.count == 2)
+    }
+
+    @Test func filePlatesDecode() throws {
+        let plates = try sample([FilePlate].self, "file-plates.json")
+        #expect(plates.map(\.number) == [1, 2] && plates[1].name == "Lids" && plates[1].objects.count == 2)
     }
 
     @Test func summaryDecodes() throws {

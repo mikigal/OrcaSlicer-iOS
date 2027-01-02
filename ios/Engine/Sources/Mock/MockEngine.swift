@@ -126,6 +126,21 @@ public actor MockEngine: SlicerEngine {
         }
         selected.filaments.remove(at: slot)
         dropChanges()
+        for (project, objects) in projects {
+            projects[project] = objects.map { object in
+                var object = object
+                object.forgetFilament(slot)
+                return object
+            }
+        }
+        // As the settings of objects.
+        let process = try settings.settings(.process, selected.process).values
+        var named = MockOwnSettings(changes: process.filter { MockOwnSettings.filamentKeys.contains($0.key) })
+        let before = named.changes
+        named.forgetFilament(slot)
+        for key in before.keys where named.changes[key] != before[key] {
+            try settings.set(key, to: named.changes[key] ?? .text("0"), .process, selected.process)
+        }
     }
 
     private func dropChanges() {
@@ -168,7 +183,7 @@ public actor MockEngine: SlicerEngine {
     }
 
     public func settingRules(_ kind: PresetKind, slot: Int) throws(EngineError) -> [SettingRule] {
-        let rules = MockSettingRules.rules(for: kind, try settings(kind, slot: slot), definitions: settings.definitions)
+        let rules = MockSettingRules.rules(for: kind, try settings(kind, slot: slot).values, definitions: settings.definitions)
         return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_setting_rules_json")
     }
 
@@ -304,6 +319,7 @@ public actor MockEngine: SlicerEngine {
             }
         }
         plates[printer.name]?.type = saved.plateType
+        for (project, objects) in projects { projects[project] = objects.map { $0.fitting(selected.filaments.count) } }
 
         func match(_ kind: PresetKind, _ name: String) -> [String: Any] { ["name": name, "preset": preset(kind, name, in: saved)] }
         var changed: Set<String> = []
@@ -340,22 +356,55 @@ public actor MockEngine: SlicerEngine {
         projects[project] = nil
     }
 
-    public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
+    public func filePlates(_ url: URL) throws(EngineError) -> [FilePlate] {
+        let list: [[String: Any]] = try MockProjectFile.read(url)?.plateList ?? []
+        return try ContractJSON.decode([FilePlate].self, from: ContractJSON.encode(list), function: "sc_file_plates_json")
+    }
+
+    public func addFile(_ url: URL, plate number: Int?, to project: ProjectID) throws(EngineError) {
         _ = try objectsOf(project)
         // Of the 3MF files it reads only its own.
-        var meshes = (try? MockProjectFile.read(url))?.objects.map { ($0.name, $0.mesh) } ?? []
-        if meshes.isEmpty { meshes = [(url.lastPathComponent, try MeshFileReader.read(url))] }
-        let (lo, hi) = try plate().bounds
-        // Together in the middle of the plate.
-        let corners = meshes.flatMap { $0.1.positions }
-        let first = corners.reduce(SIMD3(repeating: .infinity), pointwiseMin), last = corners.reduce(SIMD3(repeating: -.infinity), pointwiseMax)
-        for (name, mesh) in meshes {
-            let box = (mesh.positions.reduce(SIMD3(repeating: .infinity), pointwiseMin), mesh.positions.reduce(SIMD3(repeating: -.infinity), pointwiseMax))
-            let shift = SIMD3<Double>(box.0 + box.1 - first - last) / 2
-            projects[project, default: []].append(MockObject(id: nextObjectID, name: name, mesh: mesh,
-                                                             center: [(lo.x + hi.x) / 2 + shift.x, (lo.y + hi.y) / 2 + shift.y]))
-            nextObjectID += 1
+        let file = try? MockProjectFile.read(url)
+        if let number, file?.plateList.indices.contains(number - 1) != true {
+            throw EngineError(.invalidArgument, "\(url.lastPathComponent) has no plate \(number).")
         }
+        var found = file?.objects.filter { number == nil || $0.plate ?? 1 == number } ?? []
+        if found.isEmpty {
+            guard number == nil else { throw EngineError(.fileError, "The plate is empty.") }
+            let mesh = try MeshFileReader.read(url)
+            found = [.init(name: url.lastPathComponent, positions: mesh.positions.flatMap { [$0.x, $0.y, $0.z] }, indices: mesh.indices)]
+        }
+        let middle = try plate().middle
+        // The places in the file are measured from the middle of its plate.
+        let fileMiddle = file.flatMap { plates[preset(.printer, $0.printer, in: $0)]?.middle } ?? middle
+        // Together in the middle of the plate.
+        let boxes = found.map { MockObject.box($0.mesh.positions.lazy.map { SIMD3<Double>($0) }) }
+        let first = boxes.map(\.min).reduce(SIMD3(repeating: .infinity), pointwiseMin), last = boxes.map(\.max).reduce(SIMD3(repeating: -.infinity), pointwiseMax)
+        for (object, box) in zip(found, boxes) {
+            let center = (box.min + box.max) / 2, place = center - (first + last) / 2 + middle
+            let parts = object.allParts.map { part in
+                nextObjectID += 1
+                return MockPart(id: nextObjectID, name: part.name, type: part.type, positions: part.mesh.positions.map { SIMD3<Double>($0) - center },
+                                indices: part.indices)
+            }
+            nextObjectID += 1
+            var source: MockFileObject?
+            if file != nil {
+                source = MockFileObject(own: object.own ?? .init(filament: 0), parts: object.allParts.map { ($0.type, $0.own ?? .init()) },
+                                        layerRanges: object.layerRanges ?? [], painted: object.painted ?? [],
+                                        position: SIMD3(center.x, center.y, box.min.z) - fileMiddle + middle)
+            }
+            projects[project, default: []].append(MockObject(id: nextObjectID, name: object.name, parts: parts, center: [place.x, place.y], source: source))
+        }
+    }
+
+    public func takeOver(_ content: FileContent, for object: ObjectID, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning] {
+        let index = try index(of: object, in: project)
+        guard content.subtracting([.settings, .painting, .places]).isEmpty else {
+            throw EngineError(.invalidArgument, "There is no such content of a file.")
+        }
+        let warnings = projects[project]![index].takeOver(content, filaments: selected.filaments.count)
+        return try ContractJSON.decode(TakenOver.self, from: ContractJSON.encode(["warnings": warnings]), function: "sc_project_object_take_over").warnings
     }
 
     public func objects(in project: ProjectID) throws(EngineError) -> [ModelObject] {
@@ -363,7 +412,7 @@ public actor MockEngine: SlicerEngine {
             ["id": $0.id, "name": $0.name, "instances": 1, "triangles": $0.indices.count / 3,
              "size": numbers($0.box.max - $0.box.min), "position": numbers($0.placement.position),
              "rotation": numbers($0.placement.rotation), "scale": numbers($0.placement.scale),
-             "matrix": (0..<4).flatMap { [object = $0] column in (0..<4).map { object.matrix[column][$0] } }]
+             "matrix": (0..<4).flatMap { [object = $0] column in (0..<4).map { object.matrix[column][$0] } }].merging($0.description) { $1 }
         }
         return try ContractJSON.decode([ModelObject].self, from: ContractJSON.encode(list), function: "sc_project_objects_json")
     }
@@ -405,23 +454,69 @@ public actor MockEngine: SlicerEngine {
         return indices
     }
 
-    public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+    public func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh {
         let target = try objectsOf(project)[index(of: object, in: project)]
-        var positions: [Float] = []
-        positions.reserveCapacity(target.positions.count * 3)
-        for p in target.positions {
-            let onPlate = target.onPlate(p)
-            positions += [Float(onPlate.x), Float(onPlate.y), Float(onPlate.z)]
+        guard let part else { return ObjectMesh(positions: target.onPlate(target.positions), indices: target.indices) }
+        guard let found = target.parts.first(where: { $0.id == part }) else {
+            throw EngineError(.invalidArgument, "\"\(target.name)\" has no part with the ID \(part).")
         }
-        return ObjectMesh(positions: positions, indices: target.indices)
+        return ObjectMesh(positions: target.onPlate(found.positions), indices: found.indices)
+    }
+
+    // MARK: Settings of objects and parts
+
+    public func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings {
+        let object = try objectsOf(project)[index(of: object, in: project)], process = try settings(.process, slot: 0)
+        let whole = settings.own(object.own, over: process.values, ofPart: false, variants: process.variants)
+        guard let part else { return whole }
+        return settings.own(try object.own(part), over: whole.values, ofPart: true, variants: process.variants)
+    }
+
+    public func changeSetting(_ key: String, to value: SettingValue, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
+        let now = try settings(of: object, part: part, in: project).values[key]
+        let new = try settings.ownValue(key, value, ofPart: part != nil, now: now)
+        try change(object, part, in: project) { $0.changes[key] = new }
+    }
+
+    public func resetSetting(_ key: String?, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
+        if let key { try settings.checkOwn(key, ofPart: part != nil) }
+        try change(object, part, in: project) { own in
+            if let key { own.changes[key] = nil } else { own.changes = [:] }
+        }
+    }
+
+    public func settingRules(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> [SettingRule] {
+        let own = try settings(of: object, part: part, in: project).values
+        let values = try settings(.process, slot: 0).values.merging(own) { $1 }
+        let rules = MockSettingRules.rules(for: .process, values, definitions: settings.definitions, ofObject: true).filter { own[$0["key"] as! String] != nil }
+        return try ContractJSON.decode([SettingRule].self, from: ContractJSON.encode(rules), function: "sc_project_setting_rules_json")
+    }
+
+    public func selectFilament(_ slot: Int?, for object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) {
+        let index = try index(of: object, in: project)
+        guard slot.map(selected.filaments.indices.contains) ?? true else {
+            throw EngineError(.invalidArgument, "Filament slot \(slot!) does not exist.")
+        }
+        var changed = projects[project]![index]
+        try changed.selectFilament(slot, for: part)
+        projects[project]![index] = changed
+    }
+
+    private func change(_ object: ObjectID, _ part: PartID?, in project: ProjectID, _ change: (inout MockOwnSettings) -> Void) throws(EngineError) {
+        let index = try index(of: object, in: project)
+        var changed = projects[project]![index]
+        try changed.change(part, change)
+        projects[project]![index] = changed
     }
 
     /// Not a real 3MF file, only something to share and to open again here: other apps cannot read it.
     public func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError) {
         let plate = try plate(), placed = try objectsOf(project)
         let objects = placed.map { object in
-            MockProjectFile.Object(name: object.name, positions: object.positions.flatMap { p in let p = object.onPlate(p); return [Float(p.x), Float(p.y), Float(p.z)] },
-                                   indices: object.indices)
+            MockProjectFile.Object(name: object.name, positions: object.onPlate(object.positions), indices: object.indices, own: object.own,
+                                   parts: object.parts.map {
+                                       .init(name: $0.name, type: $0.type, positions: object.onPlate($0.positions), indices: $0.indices, own: $0.own)
+                                   }, layerRanges: object.layerRanges, painted: object.painted)
         }
         let picture = draw([.in3MF(.front)], of: placed, on: plate, with: pictures).isEmpty ? "none" : "Metadata/plate_1.png"
         var changes: MockProjectFile.Changes = [:], parents: [String: [String: String]] = [:]
@@ -457,7 +552,7 @@ public actor MockEngine: SlicerEngine {
         let objects = try objectsOf(project)
         let plate = try plate()
         let selection = selected
-        // The only setting the mock's toolpaths follow.
+        // The only setting the mock's toolpaths follow, and only in the process.
         let layerHeight = try settings(.process, slot: 0).values["layer_height"]?.texts.first.flatMap(Float.init) ?? 0.2
 
         // What is below the plate or beside it is not printed.
@@ -471,13 +566,15 @@ public actor MockEngine: SlicerEngine {
         isSlicing = true
         defer { isSlicing = false }
 
-        let boxes = printed.map { object in
-            let (lo, hi) = object.box
-            return MockToolpaths.Box(minX: Float(lo.x), minY: Float(lo.y), sizeX: Float(hi.x - lo.x), sizeY: Float(hi.y - lo.y),
-                                     height: Float(hi.z))
+        let boxes = printed.flatMap { object in
+            object.parts.filter { $0.type == .part }.map { part in
+                let (lo, hi) = object.box(of: part)
+                return MockToolpaths.Box(minX: Float(lo.x), minY: Float(lo.y), sizeX: Float(hi.x - lo.x), sizeY: Float(hi.y - lo.y),
+                                         height: Float(hi.z), filament: part.own.filament ?? object.own.filament ?? 0)
+            }
         }
         try validate(boxes, on: plate)
-        try checkFilament(on: plate)
+        for slot in Set(boxes.map(\.filament)).sorted() { try checkFilament(slot, on: plate) }
 
         let stages = ["Slicing mesh", "Generating walls", "Generating infill", "Generating support material",
                       "Generating skirt and brim", "Generating G-code"]
@@ -492,7 +589,7 @@ public actor MockEngine: SlicerEngine {
         let summary: [String: Any] = [
             "time": paths.totalTime,
             "layers": paths.layers.count,
-            "filaments": [["slot": 0, "length": paths.filamentLength, "weight": paths.extrudedVolume * 1.24 / 1000]],
+            "filaments": paths.usedFilaments,
             "warnings": beside.map {
                 ["text": "\"\($0.name)\" is outside the plate and will not be printed.", "setting": NSNull(), "blocking": false] as [String: Any]
             },
@@ -527,7 +624,7 @@ public actor MockEngine: SlicerEngine {
                 view: picture.view, width: picture.width, height: picture.height,
                 area: (PlatePoint(x: x - width * pixel / 2, y: y - height * pixel / 2), PlatePoint(x: x + width * pixel / 2, y: y + height * pixel / 2)),
                 objects: objects.map { object in
-                    // The colour the engine starts with. Every object has the filament of the first slot.
+                    // The colour the engine starts with. The mock's filaments all have it.
                     let number = { (bits: UInt64) in UInt8(truncatingIfNeeded: object.id >> bits) }
                     return .init(id: object.id, matrix: object.matrix,
                                  color: picture.view == .topFlat ? [number(0), number(8), number(16), 255] : [0x26, 0xA6, 0x9A, 255])
@@ -569,10 +666,10 @@ public actor MockEngine: SlicerEngine {
         "Supertack Plate": "supertack_plate_temp",
     ]
 
-    private func checkFilament(on plate: BuildPlate) throws(EngineError) {
+    private func checkFilament(_ slot: Int, on plate: BuildPlate) throws(EngineError) {
         guard !plate.types.isEmpty, let key = Self.bedTemperatures[plate.type],
-              try settings(.filament, slot: 0).values[key]?.texts.first == "0" else { return }
-        throw EngineError(.validationError, "Plate 1: \(plate.type) does not support filament 1")
+              try settings(.filament, slot: slot).values[key]?.texts.first == "0" else { return }
+        throw EngineError(.validationError, "Plate 1: \(plate.type) does not support filament \(slot + 1)")
     }
 
     // MARK: Contract JSON
@@ -655,17 +752,44 @@ public actor MockEngine: SlicerEngine {
     }
 }
 
+extension BuildPlate {
+    fileprivate var middle: SIMD3<Double> {
+        let (lo, hi) = bounds
+        return [(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0]
+    }
+}
+
 /// What MockEngine writes in place of a 3MF project.
 private struct MockProjectFile: Codable {
-    struct Object: Codable {
+    struct Part: Codable {
         let name: String
-        /// As it stands on the plate, three numbers for each corner.
+        let type: ModelPart.PartType
         let positions: [Float]
         let indices: [UInt32]
+        var own: MockOwnSettings?
 
-        var mesh: MeshFileReader.Mesh {
-            .init(positions: stride(from: 0, to: positions.count - 2, by: 3).map { SIMD3(positions[$0], positions[$0 + 1], positions[$0 + 2]) }, indices: indices)
-        }
+        var mesh: MeshFileReader.Mesh { MockProjectFile.mesh(positions, indices) }
+    }
+
+    struct Object: Codable {
+        let name: String
+        /// As it stands on the plate, three numbers for each corner. Only the printed parts.
+        let positions: [Float]
+        let indices: [UInt32]
+        var own: MockOwnSettings?
+        /// One part with the shape of the object when nil.
+        var parts: [Part]?
+        var layerRanges: [MockLayerRange]?
+        var painted: [String]?
+        /// The number of its plate, 1 when nil.
+        var plate: Int?
+
+        var mesh: MeshFileReader.Mesh { MockProjectFile.mesh(positions, indices) }
+        var allParts: [Part] { parts ?? [Part(name: name, type: .part, positions: positions, indices: indices)] }
+    }
+
+    private static func mesh(_ positions: [Float], _ indices: [UInt32]) -> MeshFileReader.Mesh {
+        .init(positions: stride(from: 0, to: positions.count - 2, by: 3).map { SIMD3(positions[$0], positions[$0 + 1], positions[$0 + 2]) }, indices: indices)
     }
 
     /// By kind and preset.
@@ -682,7 +806,16 @@ private struct MockProjectFile: Codable {
     /// Of a person's own presets, by kind and preset.
     let parents: [String: [String: String]]?
     let objects: [Object]
+    /// The names of the plates. One without a name when nil.
+    var plates: [String]?
     let picture: String
+
+    /// The document of `sc_file_plates_json`.
+    var plateList: [[String: Any]] {
+        (plates ?? [""]).enumerated().map { index, name in
+            ["number": index + 1, "name": name, "objects": objects.filter { $0.plate ?? 1 == index + 1 }.map(\.name)]
+        }
+    }
 
     func data() throws -> Data {
         let encoder = JSONEncoder()
@@ -742,19 +875,31 @@ private struct MockPicture {
 struct MockObject: Sendable {
     let id: ObjectID
     let name: String
+    /// Of the printed parts.
     let positions: [SIMD3<Double>]
     let indices: [UInt32]
+    var parts: [MockPart]
+    var own = MockOwnSettings(filament: 0)
+    var layerRanges: [MockLayerRange] = []
+    var painted: [String] = []
+    /// What its file says about it.
+    let source: MockFileObject?
     private(set) var placement: ObjectPlacement
     private(set) var matrix = matrix_identity_double4x4
     /// Around the object as it stands on the plate.
     private(set) var box = (min: SIMD3<Double>.zero, max: SIMD3<Double>.zero)
 
-    init(id: ObjectID, name: String, mesh: MeshFileReader.Mesh, center: SIMD2<Double>) {
-        let (lo, hi) = Self.box(mesh.positions.lazy.map { SIMD3<Double>($0) })
+    init(id: ObjectID, name: String, parts: [MockPart], center: SIMD2<Double>, source: MockFileObject? = nil) {
         self.id = id
         self.name = name
-        positions = mesh.positions.map { SIMD3<Double>($0) - (lo + hi) / 2 }
-        indices = mesh.indices
+        self.parts = parts
+        self.source = source
+        let printed = parts.filter { $0.type == .part }
+        positions = printed.flatMap(\.positions)
+        indices = printed.reduce(into: (list: [UInt32](), corners: UInt32(0))) { all, part in
+            all.list += part.indices.map { [corners = all.corners] in $0 + corners }
+            all.corners += UInt32(part.positions.count)
+        }.list
         placement = ObjectPlacement(position: [center.x, center.y, 0])
         place(placement)
     }
@@ -775,7 +920,19 @@ struct MockObject: Sendable {
         return [p.x, p.y, p.z]
     }
 
-    private static func box(_ points: some Sequence<SIMD3<Double>>) -> (min: SIMD3<Double>, max: SIMD3<Double>) {
+    /// Three numbers for each corner.
+    func onPlate(_ positions: [SIMD3<Double>]) -> [Float] {
+        positions.flatMap { p in
+            let p = onPlate(p)
+            return [Float(p.x), Float(p.y), Float(p.z)]
+        }
+    }
+
+    func box(of part: MockPart) -> (min: SIMD3<Double>, max: SIMD3<Double>) {
+        Self.box(part.positions.lazy.map { onPlate($0) })
+    }
+
+    static func box(_ points: some Sequence<SIMD3<Double>>) -> (min: SIMD3<Double>, max: SIMD3<Double>) {
         points.reduce((min: SIMD3(repeating: .infinity), max: SIMD3(repeating: -.infinity))) {
             (pointwiseMin($0.min, $1), pointwiseMax($0.max, $1))
         }

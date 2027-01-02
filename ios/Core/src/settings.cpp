@@ -1,6 +1,6 @@
 #include "settings.hpp"
 
-#include "setting_rules.hpp"
+#include "object_settings.hpp"
 
 #include <libslic3r/GCode/Thumbnails.hpp>
 #include <libslic3r/PrintConfig.hpp>
@@ -210,7 +210,7 @@ static void check_item(const ConfigOptionDef &def, const std::string &text, bool
 }
 
 // `stored` gives the exact type: the definition does not know all of it.
-static OptionPtr parse(const ConfigOptionDef &def, const ConfigOption &stored, const json &value)
+static OptionPtr parse(const ConfigOptionDef &def, const ConfigOption &stored, const json &value, bool any_nil = false)
 {
     const bool is_text  = value.is_string();
     const bool is_texts = value.is_array() && std::all_of(value.begin(), value.end(), [](const json &item) { return item.is_string(); });
@@ -219,7 +219,7 @@ static OptionPtr parse(const ConfigOptionDef &def, const ConfigOption &stored, c
                     "The setting \"" + def.opt_key + "\" needs " + (def.is_scalar() ? "a text." : "an array of texts."), def.opt_key);
 
     OptionPtr  option(stored.clone());
-    const bool nil_allowed = can_be_nil(def) || has_nil(stored);
+    const bool nil_allowed = any_nil || can_be_nil(def) || has_nil(stored);
     if (def.type == coString) {
         const std::string text = value.get<std::string>();
         // The engine checks this one only after slicing, when it writes the pictures.
@@ -250,6 +250,22 @@ static OptionPtr parse(const ConfigOptionDef &def, const ConfigOption &stored, c
             read(item.get<std::string>(), true);
     }
     return option;
+}
+
+const std::set<std::string> &core::process_settings()
+{
+    return setting_keys(SC_PRESET_PROCESS);
+}
+
+json core::value_json(const ConfigOption &option)
+{
+    return to_json(option);
+}
+
+OptionPtr core::parse_override(const std::string &key, const json &value)
+{
+    const ConfigOptionDef &def = *print_config_def.get(key);
+    return parse(def, *OptionPtr(def.create_default_option()), value, print_options_with_variant.count(key) != 0);
 }
 
 // --- Changes ---------------------------------------------------------------------------------------------------------
@@ -312,6 +328,11 @@ static void update_dependent(sc_engine &engine)
     core::update_plate_type(engine);
 }
 
+void core::change_process(sc_engine &engine, const std::string &key, const ConfigOption &value)
+{
+    store_change(engine, SC_PRESET_PROCESS, selected_name(engine, SC_PRESET_PROCESS, 0), key, OptionPtr(value.clone()));
+}
+
 void core::apply_changes(sc_engine &engine)
 {
     const std::vector<std::string> &slots = engine.presets.filament_presets;
@@ -326,6 +347,9 @@ void core::apply_changes(sc_engine &engine)
         if (const auto found = changes.find(edited.name); found != changes.end())
             edited.config.apply(found->second);
     }
+    for (sc_project *project : engine.projects)
+        for (ModelObject *object : project->model.objects)
+            fit_filaments(*object, slots.size());
     update_plate_type(engine);
 }
 
@@ -450,7 +474,7 @@ static json describe(const ConfigOptionDef &def)
 }
 
 // Which extruder and nozzle the values of a "variant" list belong to.
-static json variants(sc_preset_kind kind, const DynamicPrintConfig &config)
+json core::variants_json(sc_preset_kind kind, const DynamicPrintConfig &config)
 {
     const char *names_key     = kind == SC_PRESET_PRINTER  ? "printer_extruder_variant" :
                                 kind == SC_PRESET_FILAMENT ? "filament_extruder_variant" :
@@ -506,33 +530,38 @@ sc_status sc_settings_json(sc_engine *engine, sc_preset_kind kind, int32_t slot,
         *out = core::to_c_json({{"preset", name},
                                 {"values", std::move(values)},
                                 {"changed", std::move(changed)},
-                                {"variants", variants(kind, stored)}});
+                                {"variants", core::variants_json(kind, stored)}});
     });
+}
+
+json core::rules_json(const std::vector<core::SettingRule> &rules, const std::set<std::string> &keys)
+{
+    json list = json::array();
+    for (const core::SettingRule &rule : rules) {
+        if (keys.count(rule.key) == 0) // one that sc_setting_definitions_json() leaves out
+            continue;
+        json entry = {{"key", rule.key}, {"enabled", rule.enabled}, {"visible", rule.visible}};
+        if (rule.index >= 0)
+            entry["index"] = rule.index;
+        if (!rule.reason.empty())
+            entry["reason"] = rule.reason;
+        if (!rule.label.empty())
+            entry["label"] = rule.label;
+        for (const core::SettingChoice &choice : rule.choices) {
+            entry["values"].push_back(choice.value);
+            entry["valueLabels"].push_back(choice.label);
+        }
+        list.push_back(std::move(entry));
+    }
+    return list;
 }
 
 sc_status sc_setting_rules_json(sc_engine *engine, sc_preset_kind kind, int32_t slot, char **out, sc_error *error)
 {
     return guard(error, SC_INTERNAL_ERROR, [&] {
         require(__func__, engine, out);
-        const std::set<std::string> &keys  = setting_keys(kind);
-        json                         rules = json::array();
-        for (const core::SettingRule &rule : core::setting_rules(*engine, kind, slot)) {
-            if (keys.count(rule.key) == 0) // one that sc_setting_definitions_json() leaves out
-                continue;
-            json entry = {{"key", rule.key}, {"enabled", rule.enabled}, {"visible", rule.visible}};
-            if (rule.index >= 0)
-                entry["index"] = rule.index;
-            if (!rule.reason.empty())
-                entry["reason"] = rule.reason;
-            if (!rule.label.empty())
-                entry["label"] = rule.label;
-            for (const core::SettingChoice &choice : rule.choices) {
-                entry["values"].push_back(choice.value);
-                entry["valueLabels"].push_back(choice.label);
-            }
-            rules.push_back(std::move(entry));
-        }
-        *out = core::to_c_json(rules);
+        const std::set<std::string> &keys = setting_keys(kind);
+        *out = core::to_c_json(core::rules_json(core::setting_rules(*engine, kind, slot), keys));
     });
 }
 

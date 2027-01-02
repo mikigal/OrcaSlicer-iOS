@@ -21,6 +21,9 @@ public protocol SlicerEngine: Actor {
     /// the filament or process, so read `selection()` again afterwards.
     func selectPreset(_ kind: PresetKind, slot: Int, name: String) throws(EngineError)
     /// The later slots move up. A printer needs at least one slot, or one for each of its tools.
+    ///
+    /// Objects and parts that are printed with this filament get the first one, and what is painted with it loses its paint.
+    /// Settings that name it, like "support_filament", name none afterwards. So read `objects(in:)` and the settings again.
     func removeFilament(slot: Int) throws(EngineError)
     func selection() throws(EngineError) -> PresetSelection
     func plate() throws(EngineError) -> BuildPlate
@@ -68,7 +71,7 @@ public protocol SlicerEngine: Actor {
     func fileSettings(_ url: URL) throws(EngineError) -> FileSettings?
     /// Selects the printer, process and filaments of a 3MF project with their changed settings, the plate type and the
     /// colours. They replace the selection and all changes, so read `selection()`, the settings and `plate()` again. The
-    /// printer's vendor is installed when it is missing. `addFile` adds the objects.
+    /// printer's vendor is installed when it is missing. `addFile` adds the objects, before or after this.
     ///
     /// Fails with `.unsupported` when `fileSettings` is nil, and with `.presetError` when this app does not know the printer.
     /// The selection and its changes then stay as they were.
@@ -79,15 +82,29 @@ public protocol SlicerEngine: Actor {
     func createProject() throws(EngineError) -> ProjectID
     /// Unknown IDs are ignored.
     func destroyProject(_ project: ProjectID)
-    /// Adds the objects of an STL, OBJ, 3MF or STEP file, together in the middle of the plate. Reads only geometry; see
-    /// `applyFileSettings` for the settings of a 3MF project. Settings of single objects, painting, and the filament each
-    /// object is printed with are not read yet.
-    func addFile(_ url: URL, to project: ProjectID) throws(EngineError)
+    /// The plates of a 3MF project, or none for other files. Changes nothing, and is fast for large models too.
+    func filePlates(_ url: URL) throws(EngineError) -> [FilePlate]
+    /// Adds the objects of an STL, OBJ, 3MF or STEP file, together in the middle of the plate. `plate` is the number of one
+    /// `FilePlate`, or nil for everything in the file.
+    ///
+    /// Uses only geometry. What else a 3MF project says about its objects waits for `takeOver`.
+    func addFile(_ url: URL, plate: Int?, to project: ProjectID) throws(EngineError)
+    /// Gives an object what its file says about it, in place of what it has now. What the file does not have stays as it is: see
+    /// `ModelObject.fileContent`. Can be called again, for example to undo changes. Read `objects(in:)` again.
+    ///
+    /// The file's filaments are numbers that belong to its settings. So add the file, ask whether to take over its settings, call
+    /// `applyFileSettings`, and then this for each added object. They stand in their places then, so do not arrange them.
+    /// Without `applyFileSettings`, objects do without the filaments that are missing here.
+    ///
+    /// Returns what could not be taken over.
+    @discardableResult
+    func takeOver(_ content: FileContent, for object: ObjectID, in project: ProjectID) throws(EngineError) -> [AppliedFileSettings.Warning]
     func objects(in project: ProjectID) throws(EngineError) -> [ModelObject]
     /// Moves, rotates and scales an object. Change `ModelObject.placement` and keep the rest of it.
     ///
-    /// An object does not float: a height above 0 becomes 0. The plate's edges are not checked before slicing. A number
-    /// that is not finite and a scale that is not above 0 fail with `.invalidArgument`, and the object stays as it is.
+    /// An object does not float: a height above 0 becomes 0. Only an object that floats in its file, and has the place from
+    /// there, can have any height. The plate's edges are not checked before slicing. A number that is not finite and a scale
+    /// that is not above 0 fail with `.invalidArgument`, and the object stays as it is.
     func placeObject(_ object: ObjectID, at placement: ObjectPlacement, in project: ProjectID) throws(EngineError)
     func removeObject(_ object: ObjectID, from project: ProjectID) throws(EngineError)
     /// Turns each object to the side on which it prints best: with little support and a good hold on the plate. It stays
@@ -108,13 +125,32 @@ public protocol SlicerEngine: Actor {
     /// allow turning. The desktop app does the same.
     @discardableResult
     func arrange(_ objects: [ObjectID]?, in project: ProjectID, options: ArrangeOptions) throws(EngineError) -> [ObjectID]
-    func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh
+    /// The printed parts, or only one part, which can have any type.
+    func mesh(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectMesh
     /// Writes the plate as a 3MF project: the objects as they stand, the selected presets with their changed settings,
     /// and the plate type. Desktop OrcaSlicer opens it with the same settings. The name should end in ".3mf". An
-    /// existing file is only replaced when the new one is complete. `applyFileSettings` and `addFile` open it again.
+    /// existing file is only replaced when the new one is complete. `addFile`, `applyFileSettings` and `takeOver` open it again.
     ///
     /// `pictures` is asked for the view from the front with 512 x 512 pixels, before this returns.
     func exportProject(_ project: ProjectID, to url: URL, pictures: PlatePictureSource?) throws(EngineError)
+
+    // Settings of objects and parts. They replace those of the process, like in the mode "Objects" of the desktop app. `part` is a
+    // part or modifier, or nil for the object itself. The other types of parts have none and fail with `.invalidArgument`.
+
+    func settings(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> ObjectSettings
+    /// As `changeSetting(_:to:in:slot:)`. The setting then no longer follows the process, even when both have the same value. An item
+    /// of a list with a value for each variant can be "nil", which follows the process.
+    func changeSetting(_ key: String, to value: SettingValue, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError)
+    /// Goes back to the value of the process, or for a part to that of its object, for all settings when `key` is nil. The
+    /// filament, and for an object the settings of its parts, stay.
+    func resetSetting(_ key: String?, of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError)
+    /// As `settingRules(_:slot:)`, for the values of an object or part.
+    func settingRules(of object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError) -> [SettingRule]
+    /// Chooses the filament an object or part is printed with. `slot` is nil for a part that should have the one of its object.
+    ///
+    /// As in the desktop app, the filament of an object also replaces those of its parts, but not those of its modifiers. The only
+    /// part of an object has none of its own, so its object gets it. Read `objects(in:)` again.
+    func selectFilament(_ slot: Int?, for object: ObjectID, part: PartID?, in project: ProjectID) throws(EngineError)
 
     /// Slices the plate with the selected presets. The project and the selection are copied at the start, so both
     /// can change while it runs. Only one slice runs at a time; another call fails with `.busy`.
@@ -176,6 +212,18 @@ extension SlicerEngine {
     @discardableResult
     public func arrange(_ objects: [ObjectID]? = nil, in project: ProjectID) throws(EngineError) -> [ObjectID] {
         try arrange(objects, in: project, options: ArrangeOptions())
+    }
+}
+
+extension SlicerEngine {
+    /// Everything in the file.
+    public func addFile(_ url: URL, to project: ProjectID) throws(EngineError) {
+        try addFile(url, plate: nil, to: project)
+    }
+
+    /// The printed parts.
+    public func mesh(of object: ObjectID, in project: ProjectID) throws(EngineError) -> ObjectMesh {
+        try mesh(of: object, part: nil, in: project)
     }
 }
 

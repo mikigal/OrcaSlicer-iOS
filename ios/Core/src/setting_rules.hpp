@@ -25,4 +25,7 @@ struct SettingRule
 // the list are enabled, visible and keep their names. Changes nothing. `slot` is the filament's, or 0.
 std::vector<SettingRule> setting_rules(sc_engine &engine, sc_preset_kind kind, int32_t slot);
 
+// The same for an object or a part. `config` is the process with the settings of the object or part.
+std::vector<SettingRule> object_setting_rules(sc_engine &engine, const Slic3r::DynamicPrintConfig &config);
+
 } // namespace core

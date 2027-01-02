@@ -3,8 +3,10 @@ add_library(slicer_core STATIC
     src/common.cpp src/common.hpp
     src/engine.cpp src/engine.hpp
     src/export_3mf.cpp src/export_3mf.hpp
+    src/file_objects.cpp src/file_objects.hpp
     src/file_settings.cpp
     src/job.cpp
+    src/object_settings.cpp src/object_settings.hpp
     src/picture.cpp src/picture.hpp
     src/plate_tools.cpp
     src/prime_tower.cpp src/prime_tower.hpp

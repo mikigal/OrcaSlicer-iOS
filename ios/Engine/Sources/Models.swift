@@ -111,6 +111,11 @@ public struct AppliedFileSettings: Decodable, Sendable, Equatable {
     public let warnings: [Warning]
 }
 
+/// `sc_project_object_take_over`
+struct TakenOver: Decodable {
+    let warnings: [AppliedFileSettings.Warning]
+}
+
 public struct PlatePoint: Sendable, Equatable {
     public let x: Double
     public let y: Double
@@ -169,9 +174,82 @@ public struct ProjectID: Hashable, Sendable {
 }
 
 public typealias ObjectID = UInt64
+public typealias PartID = UInt64
+
+/// Something an object is made of, or that changes how it is printed.
+public struct ModelPart: Decodable, Sendable, Equatable, Identifiable {
+    public enum PartType: String, Codable, Sendable {
+        /// The only type that is printed.
+        case part
+        /// Cut out of the object.
+        case negative
+        /// Gives its filament and settings to what it overlaps.
+        case modifier
+        case supportBlocker, supportEnforcer
+        /// Where the seam should be.
+        case seam
+    }
+
+    public let id: PartID
+    public let name: String
+    public let type: PartType
+    public let triangles: Int
+    /// A slot, or nil for the filament of the object.
+    public let filament: Int?
+    /// The keys of the part's own settings.
+    public let changed: [String]
+
+    /// The other types have neither settings nor a filament.
+    public var hasSettings: Bool { type == .part || type == .modifier }
+}
+
+/// Layers of an object with settings of their own. They come from a file, and cannot be edited yet.
+public struct LayerRange: Decodable, Sendable, Equatable {
+    /// Millimetres above the plate.
+    public let from: Double
+    public let to: Double
+    /// A slot, or nil for the filament of the object.
+    public let filament: Int?
+    /// The keys of the settings.
+    public let changed: [String]
+}
+
+/// `sc_file_content`: what a 3MF project can say about an object besides its shape.
+public struct FileContent: OptionSet, Decodable, Sendable, Hashable {
+    /// Settings and filaments of the object, its parts and ranges of its layers.
+    public static let settings = FileContent(rawValue: 1) // SC_FILE_SETTINGS
+    /// Supports, seams, filaments and fuzzy skin painted on it.
+    public static let painting = FileContent(rawValue: 2) // SC_FILE_PAINTING
+    /// Where it stands on the plate, turned and scaled as in the file.
+    public static let places = FileContent(rawValue: 4)   // SC_FILE_PLACES
+
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+    public init(from decoder: any Decoder) throws {
+        let names = try decoder.singleValueContainer().decode([String].self)
+        self = names.reduce(into: []) { $0.formUnion(["settings": .settings, "painting": .painting, "places": .places][$1] ?? []) }
+    }
+}
+
+/// `sc_file_plates_json`: a plate of a 3MF project.
+public struct FilePlate: Decodable, Sendable, Equatable, Identifiable {
+    /// For `addFile`. Starts at 1.
+    public let number: Int
+    /// Can be empty.
+    public let name: String
+    /// A name for each copy on the plate.
+    public let objects: [String]
+
+    public var id: Int { number }
+}
 
 /// `sc_project_objects_json`
 public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
+    public enum Painting: String, Decodable, Sendable {
+        case supports, seam, filaments, fuzzySkin
+    }
+
     public let id: ObjectID
     public let name: String
     public let instances: Int
@@ -182,8 +260,21 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
     /// From the object's own coordinates to the plate. A mesh read while this was `a` can be drawn with
     /// `b * a.inverse` when it is `b`, without reading the mesh again.
     public let matrix: simd_double4x4
+    /// The slot. Parts can have another one.
+    public let filament: Int
+    /// The keys of the object's own settings. Parts have theirs.
+    public let changed: [String]
+    public let parts: [ModelPart]
+    public let layerRanges: [LayerRange]
+    /// What is painted on it. Painting comes from a file, and cannot be edited yet.
+    public let painted: [Painting]
+    /// What `takeOver` can take from the object's file. Empty when there is nothing to ask about.
+    public let fileContent: FileContent
 
-    enum CodingKeys: String, CodingKey { case id, name, instances, triangles, size, position, rotation, scale, matrix }
+    enum CodingKeys: String, CodingKey {
+        case id, name, instances, triangles, size, position, rotation, scale, matrix, filament, changed, parts, layerRanges, painted
+        case fileContent = "file"
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -200,6 +291,12 @@ public struct ModelObject: Decodable, Sendable, Equatable, Identifiable {
             throw DecodingError.dataCorruptedError(forKey: .matrix, in: c, debugDescription: "A matrix needs 16 numbers")
         }
         matrix = simd_double4x4(columns: (SIMD4(m[0...3]), SIMD4(m[4...7]), SIMD4(m[8...11]), SIMD4(m[12...15])))
+        filament = try c.decode(Int.self, forKey: .filament)
+        changed = try c.decode([String].self, forKey: .changed)
+        parts = try c.decode([ModelPart].self, forKey: .parts)
+        layerRanges = try c.decode([LayerRange].self, forKey: .layerRanges)
+        painted = try c.decode([Painting].self, forKey: .painted)
+        fileContent = try c.decode(FileContent.self, forKey: .fileContent)
     }
 }
 

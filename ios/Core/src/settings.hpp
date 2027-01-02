@@ -2,8 +2,11 @@
 #pragma once
 
 #include "engine.hpp"
+#include "setting_rules.hpp"
 
 #include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -26,6 +29,19 @@ Slic3r::DynamicPrintConfig current_config(sc_engine &engine, sc_preset_kind kind
 // and the reasons go to `refused`.
 Slic3r::DynamicPrintConfig find_changes(sc_preset_kind kind, const Slic3r::DynamicPrintConfig &stored,
                                         const Slic3r::DynamicPrintConfig &read, std::vector<Error> &refused);
+
+// For settings of single objects, which replace those of the process.
+const std::set<std::string> &process_settings(); // that a person can edit
+// A value as it is in the contract's JSON.
+nlohmann::json value_json(const Slic3r::ConfigOption &option);
+// Reads and checks a value as sc_setting_set() does. Items of a list with a value for each variant can be "nil".
+std::unique_ptr<Slic3r::ConfigOption> parse_override(const std::string &key, const nlohmann::json &value);
+// As sc_setting_set() for the selected process.
+void change_process(sc_engine &engine, const std::string &key, const Slic3r::ConfigOption &value);
+
+// The "variants" of sc_settings_json(), and the rules of sc_setting_rules_json() for some settings.
+nlohmann::json variants_json(sc_preset_kind kind, const Slic3r::DynamicPrintConfig &config);
+nlohmann::json rules_json(const std::vector<SettingRule> &rules, const std::set<std::string> &keys);
 
 // The engine keeps one filament with changes, the "edited" one, and reads the others as they are stored. While this
 // object lives, those have their changes too.

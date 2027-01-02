@@ -2,9 +2,9 @@ import Foundation
 
 /// A few of the desktop app's rules for settings, one of each kind. The real core has all of them.
 enum MockSettingRules {
-    /// The document of `sc_setting_rules_json`.
-    static func rules(for kind: PresetKind, _ settings: PresetSettings, definitions: [SettingDefinition]) -> [[String: Any]] {
-        func has(_ key: String, _ text: String) -> Bool { settings.values[key] == .text(text) }
+    /// The document of `sc_setting_rules_json`, or of `sc_project_setting_rules_json`.
+    static func rules(for kind: PresetKind, _ values: [String: SettingValue], definitions: [SettingDefinition], ofObject: Bool = false) -> [[String: Any]] {
+        func has(_ key: String, _ text: String) -> Bool { values[key] == .text(text) }
         var rules: [[String: Any]] = []
         func disable(_ keys: [String], if condition: Bool, _ reason: String, index: Int? = nil) {
             guard condition else { return }
@@ -17,6 +17,7 @@ enum MockSettingRules {
 
         switch kind {
         case .process:
+            if !ofObject { hide(["flush_into_objects", "print_flow_ratio"], if: true, "") }
             hide(["ironing_pattern", "ironing_flow", "ironing_spacing", "ironing_speed"], if: has("ironing_type", "no ironing"),
                  "Enable ironing to use this setting.")
             hide(["sparse_infill_pattern"], if: has("sparse_infill_density", "0%"),
@@ -26,7 +27,7 @@ enum MockSettingRules {
             if has("brim_type", "brim_ears") {
                 rules.append(["key": "brim_width", "enabled": true, "visible": true, "label": "Brim ear radius"])
             }
-            if case .text(let type) = settings.values["support_type"], let style = definitions.first(where: { $0.key == "support_style" }) {
+            if case .text(let type) = values["support_type"], let style = definitions.first(where: { $0.key == "support_style" }) {
                 let fitting = type.hasPrefix("tree") ? ["default", "tree_slim", "tree_strong", "tree_hybrid", "organic"] : ["default", "grid", "snug"]
                 let labels = Dictionary(uniqueKeysWithValues: zip(style.values, style.valueLabels))
                 // One rule for a setting, so this one also says whether it is enabled.
@@ -36,7 +37,7 @@ enum MockSettingRules {
                               "valueLabels": fitting.map { labels[$0] ?? $0 }, "reason": reason].compactMapValues { $0 })
             }
         case .filament:
-            disable(["pressure_advance"], if: settings.values["enable_pressure_advance"]?.texts.first == "0",
+            disable(["pressure_advance"], if: values["enable_pressure_advance"]?.texts.first == "0",
                     "Enable pressure advance to use this setting.")
         case .printer:
             break

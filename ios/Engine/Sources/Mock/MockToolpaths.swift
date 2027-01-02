@@ -11,6 +11,7 @@ struct MockToolpaths {
         var sizeX: Float
         var sizeY: Float
         var height: Float
+        var filament = 0
     }
 
     struct Settings {
@@ -24,8 +25,8 @@ struct MockToolpaths {
 
     private(set) var moves: [sc_preview_move] = []
     private(set) var layers: [sc_preview_layer] = []
-    /// Cubic millimetres.
-    private(set) var extrudedVolume: Double = 0
+    /// Cubic millimetres, by filament slot.
+    private(set) var extrudedVolumes: [Int: Double] = [:]
     private(set) var totalTime: Double = 0
 
     private let settings: Settings
@@ -33,6 +34,7 @@ struct MockToolpaths {
     private var layerIndex = 0
     private var layerStart = 0
     private var layerTime: Float = 0
+    private var filament = 0
 
     private static let travelSpeed: Float = 500
     private static let firstLayerSpeed: Float = 50
@@ -45,8 +47,10 @@ struct MockToolpaths {
         paths.moves.reserveCapacity(layerCount * boxes.count * 64)
         for i in 0..<layerCount {
             paths.beginLayer(i)
+            paths.filament = boxes.first?.filament ?? 0
             if i == 0 { paths.skirt(around: boxes) }
             for box in boxes {
+                paths.filament = box.filament
                 let boxLayers = max(1, Int((box.height / settings.layerHeight).rounded()))
                 if i < boxLayers { paths.object(box, layer: i, of: boxLayers) }
             }
@@ -55,10 +59,12 @@ struct MockToolpaths {
         return paths
     }
 
-    /// Filament used, in millimetres.
-    var filamentLength: Double {
+    /// What the summary says about each filament: millimetres and grams.
+    var usedFilaments: [[String: Any]] {
         let radius = Double(settings.filamentDiameter) / 2
-        return extrudedVolume / (Double.pi * radius * radius)
+        return extrudedVolumes.sorted { $0.key < $1.key }.map { slot, volume in
+            ["slot": slot, "length": volume / (Double.pi * radius * radius), "weight": volume * 1.24 / 1000]
+        }
     }
 
     private init(settings: Settings) {
@@ -163,7 +169,7 @@ struct MockToolpaths {
         position = SIMD3(p.x, p.y, z)
         append(.extrude, role: role, feed: feed, extruding: true)
         layerTime += distance / feed
-        extrudedVolume += Double(distance * settings.lineWidth * settings.layerHeight)
+        extrudedVolumes[filament, default: 0] += Double(distance * settings.lineWidth * settings.layerHeight)
     }
 
     private mutating func append(_ type: PreviewMoveType, role: PreviewRole, feed: Float, extruding: Bool = false) {
@@ -171,6 +177,6 @@ struct MockToolpaths {
             x: position.x, y: position.y, z: position.z,
             width: extruding ? settings.lineWidth : 0, height: extruding ? settings.layerHeight : 0,
             feedrate: feed, layer: UInt32(layerIndex),
-            move: type.rawValue, role: role.rawValue, filament: 0, reserved: 0))
+            move: type.rawValue, role: role.rawValue, filament: .init(filament), reserved: 0))
     }
 }
