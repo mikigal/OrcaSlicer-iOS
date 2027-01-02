@@ -29,6 +29,23 @@ struct WorkspaceTests {
         #expect(try String(contentsOf: output.file, encoding: .utf8).contains(";LAYER_CHANGE"))
     }
 
+    @Test(arguments: BasicShape.allCases) func shapesAreClosedAndStandOnThePlate(shape: BasicShape) async throws {
+        // Each edge belongs to two triangles, once in each direction. So there is no hole, and the outside is outside.
+        var edges: [[SIMD3<Float>]: Int] = [:]
+        for t in shape.triangles { for i in 0..<3 { edges[[t[i], t[(i + 1) % 3]], default: 0] += 1 } }
+        #expect(edges.allSatisfy { $0.value == 1 && edges[$0.key.reversed()] == 1 })
+        let volume = shape.triangles.map { simd_dot($0[0], simd_cross($0[1], $0[2])) / 6 }.reduce(0, +)
+        #expect(volume > 1500 && volume <= 8001)
+
+        let w = try await workspace()
+        await w.add(shape)
+        let object = try #require(w.models.first).object
+        #expect(w.failure == nil && object.size.allSatisfy { abs($0 - 20) < 0.02 })
+        #expect(object.name == shape.title + ".stl")
+        await w.add(shape)
+        #expect(w.models.count == 2 && w.canUndo)
+    }
+
     // MARK: Placement
 
     @Test func newModelsFindAFreeSpot() async throws {

@@ -321,6 +321,23 @@ final class PlateUITests: AppUITestCase {
         wait(for: "0.16mm Optimal")
     }
 
+    func testAddingShapes() throws {
+        launch(screen: "plate")
+        assertVisible(AccessibilityID.Plate.shapes)
+        capture("plate-empty")
+        try auditAccessibility()
+        element(AccessibilityID.Plate.shapes).tap()
+        app.buttons["Sphere"].firstMatch.tap()
+        assertModels(["Sphere.stl"])
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons["Add Shape"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Cone"].firstMatch.waitForExistence(timeout: 5))
+        capture("plate-shapes")
+        app.buttons["Cone"].firstMatch.tap()
+        assertModelCount(1, "Cone.stl", all: 2)
+        capture("plate-with-shapes")
+    }
+
     func testMeasuring() throws {
         openPlate("cube-20mm.stl")
         element(AccessibilityID.Plate.tools).tap()

@@ -467,6 +467,16 @@ final class Workspace {
         }
     }
 
+    func add(_ shape: BasicShape) async {
+        do {
+            let file = try shape.write(named: shape.title)
+            await open([file])
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        } catch {
+            report(error)
+        }
+    }
+
     private func add(_ url: URL) async throws {
         // Files from other apps need permission while they are read.
         let isScoped = url.startAccessingSecurityScopedResource()

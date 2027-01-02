@@ -188,6 +188,7 @@ private struct PlateView: View {
                 .tint(.action)
                 .accessibilityIdentifier(AccessibilityID.Plate.openFirst)
             Text("STL, OBJ, 3MF or STEP").font(.footnote).foregroundStyle(Color.subdued)
+            ShapeMenu(workspace: workspace).tint(.actionText).frame(minHeight: 44)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)

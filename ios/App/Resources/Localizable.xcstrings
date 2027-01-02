@@ -441,6 +441,16 @@
         }
       }
     },
+    "Add Shape" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj kształt"
+          }
+        }
+      }
+    },
     "Add Value" : {
       "localizations" : {
         "pl" : {
@@ -750,6 +760,16 @@
         }
       }
     },
+    "Cone" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stożek"
+          }
+        }
+      }
+    },
     "Connect and Add" : {
       "localizations" : {
         "pl" : {
@@ -790,12 +810,32 @@
         }
       }
     },
+    "Cube" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sześcian"
+          }
+        }
+      }
+    },
     "Custom" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niestandardowe"
+          }
+        }
+      }
+    },
+    "Cylinder" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Walec"
           }
         }
       }
@@ -2948,6 +2988,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prędkość"
+          }
+        }
+      }
+    },
+    "Sphere" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kula"
           }
         }
       }

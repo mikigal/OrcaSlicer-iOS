@@ -69,6 +69,7 @@ struct PlateTools: View {
                 .accessibilityIdentifier(AccessibilityID.Plate.orient)
             Button(workspace.models.count > 1 ? "Arrange All Models" : "Arrange Model", systemImage: "square.grid.2x2") { run(.arrange) }
                 .accessibilityIdentifier(AccessibilityID.Plate.arrange)
+            ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { workspace.measured = [] }
                 .accessibilityIdentifier(AccessibilityID.Plate.measure)
         } label: {
@@ -84,5 +85,21 @@ struct PlateTools: View {
 
     private func run(_ tool: Workspace.PlateTool, on id: ObjectID? = nil) {
         Task { await workspace.run(tool, on: id) }
+    }
+}
+
+/// Puts a simple shape on the plate.
+struct ShapeMenu: View {
+    let workspace: Workspace
+
+    var body: some View {
+        Menu("Add Shape", systemImage: "cube.transparent") {
+            ForEach(BasicShape.allCases, id: \.self) { shape in
+                Button(shape.title, systemImage: shape.symbol) { Task { await workspace.add(shape) } }
+                    .accessibilityIdentifier(AccessibilityID.Plate.shape("\(shape)"))
+            }
+        }
+        .disabled(workspace.isBusy)
+        .accessibilityIdentifier(AccessibilityID.Plate.shapes)
     }
 }
