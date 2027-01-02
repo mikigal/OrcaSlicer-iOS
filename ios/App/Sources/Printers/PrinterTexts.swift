@@ -67,6 +67,14 @@ extension PrinterState {
         }
     }
 
+    /// The printer has said this, and not the app about its connection.
+    var isConnected: Bool {
+        switch activity {
+        case .connecting, .offline: false
+        default: true
+        }
+    }
+
     /// Without a print. The printer may wait for somebody at its screen.
     var isChangingFilament: Bool { activity == .preparing("Changing filament") && job == nil }
 

@@ -74,6 +74,52 @@ final class PrinterUITests: AppUITestCase {
         capture("printers-found-known")
     }
 
+    /// The reason is at the top, wherever the page is, and it is not about filament.
+    func testARefusedOrderSaysWhyAtTheTop() throws {
+        launch(screen: "printers")
+        element(AccessibilityID.Printers.addFirst).tap()
+        element(AccessibilityID.Printers.link("bambu-lan")).tap()
+        type("locked", into: AccessibilityID.Printers.address)
+        type("12345678", into: AccessibilityID.Printers.secret)
+        type("01P00A\n", into: AccessibilityID.Printers.serial)
+        for _ in 0..<4 where !element(AccessibilityID.Printers.connect).isHittable { app.swipeUp() }
+        element(AccessibilityID.Printers.connect).tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        app.alerts.buttons["Trust This Printer"].tap()
+        element(AccessibilityID.Printers.printer("Bambu Lab")).tap()
+        let fan = element(AccessibilityID.Control.fan("chamber"))
+        XCTAssertTrue(element(AccessibilityID.Printers.status).waitForExistence(timeout: 10))
+        for _ in 0..<5 where !fan.exists || !fan.isHittable { app.swipeUp() }
+        fan.tap()
+        element(AccessibilityID.Control.target).adjust(toNormalizedSliderPosition: 0.5)
+        let set = element(AccessibilityID.Control.set)
+        if set.exists { set.tap() }
+        let problem = element(AccessibilityID.Control.problem)
+        XCTAssertTrue(problem.waitForExistence(timeout: 10))
+        XCTAssertTrue(problem.label.contains("Developer Mode"), problem.label)
+        XCTAssertLessThan(problem.frame.maxY, app.frame.height * 0.4)
+        sleep(1)
+        capture("control-refused")
+        element(AccessibilityID.Control.closeProblem).tap()
+        XCTAssertTrue(problem.waitForNonExistence(timeout: 5))
+    }
+
+    /// What is in the printer comes first in the list of filaments, and the printers of the network in the list of printers.
+    func testWhatIsAtHandComesFirst() throws {
+        launch(screen: "plate", "-open", "cube-20mm.stl", "-printers", "demo")
+        assertModels(["cube-20mm.stl"])
+        openPresets()
+        element(AccessibilityID.Presets.filament(0)).tap()
+        let loaded = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'presets.loaded.'")).firstMatch
+        XCTAssertTrue(loaded.waitForExistence(timeout: 10))
+        capture("presets-loaded")
+        try auditAccessibility()
+        if !isPad { app.navigationBars.buttons["BackButton"].firstMatch.tap() } else { app.tap() }
+        element(AccessibilityID.Presets.printer).tap()
+        XCTAssertTrue(element(AccessibilityID.Presets.connected("Workshop")).waitForExistence(timeout: 10))
+        capture("presets-connected")
+    }
+
     func testAnOfflinePrinterCanBeSaved() {
         launch(screen: "printers")
         element(AccessibilityID.Printers.addFirst).tap()

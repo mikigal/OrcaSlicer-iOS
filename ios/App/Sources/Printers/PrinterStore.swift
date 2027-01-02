@@ -104,6 +104,8 @@ final class PrinterStore {
     /// The same for heating and moving by hand. What nobody has allowed is not offered.
     func canControl(_ printer: Printer) -> Bool { isSimulated || allowsControl && printer.link == .bambuLAN }
     var allowsControl = false { didSet { defaults?.set(allowsControl, forKey: Self.controlKey) } }
+    /// How long the last state stays while the app connects again.
+    var patience = Duration.seconds(6)
     /// The printer that another screen wants to see.
     var wanted: UUID?
 
@@ -260,15 +262,43 @@ final class PrinterStore {
     /// Keeps the states up to date until the task is cancelled: while a screen shows them.
     func watch(_ printer: Printer) async {
         guard printer.abilities.contains(.status) else { return }
-        for await state in await connection(printer).states() {
+        // A connection ends in the background, and the next one needs a moment. Until then the page stays as it was.
+        var late: Task<Void, Never>?
+        defer { late?.cancel() }
+        for await new in await connection(printer).states() {
             guard printers.contains(where: { $0.id == printer.id }) else { return }
-            states[printer.id] = state
+            let state = Self.explained(new, printer)
+            late?.cancel()
+            if state.isConnected || states[printer.id]?.isConnected != true {
+                states[printer.id] = state
+            } else {
+                late = Task {
+                    try? await Task.sleep(for: patience)
+                    if !Task.isCancelled { states[printer.id] = state }
+                }
+            }
         }
     }
 
+    /// What a number means that Bambu Lab gives no text for. Printers use it when they do not take orders from other programs. The
+    /// table for the H2D has other numbers, and its text for this one is about filament.
+    static func explained(_ text: String, _ printer: Printer) -> String {
+        let number = printer.serialNumber?.hasPrefix("094") == true ? "[0502-400B]" : "[0502-4007]"
+        return printer.link == .bambuLAN && text.contains(number) ? "The printer does not take orders from this app. Turn on LAN Only mode and Developer Mode in its settings. \(number)" : text
+    }
+
+    private static func explained(_ state: PrinterState, _ printer: Printer) -> PrinterState {
+        guard case .failed(let reason) = state.activity else { return state }
+        var state = state
+        state.activity = .failed(explained(reason, printer))
+        return state
+    }
+
+    private static func explained(_ error: PrinterError, _ printer: Printer) -> PrinterError { PrinterError(error.kind, explained(error.message, printer)) }
+
     func perform(_ command: PrinterCommand, on printer: Printer) async throws(PrinterError) {
         guard canControl(printer) else { throw PrinterError(.notAllowed, "This printer cannot do that.") }
-        try await connection(printer).perform(command)
+        do { try await connection(printer).perform(command) } catch { throw Self.explained(error, printer) }
     }
     func pause(_ printer: Printer) async throws(PrinterError) { try await connection(printer).pause() }
     func resume(_ printer: Printer) async throws(PrinterError) { try await connection(printer).resume() }
@@ -310,7 +340,7 @@ final class PrinterStore {
                 finished()
             } catch {
                 note("\(error.kind): \(error.message)")
-                sending = error.kind == .canceled ? nil : .failed(error)
+                sending = error.kind == .canceled ? nil : .failed(Self.explained(error, printer))
             }
         }
     }

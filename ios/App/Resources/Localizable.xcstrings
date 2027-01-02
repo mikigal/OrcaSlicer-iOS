@@ -2211,6 +2211,16 @@
         }
       }
     },
+    "Hide Controls" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukryj menu"
+          }
+        }
+      }
+    },
     "Hide Live Picture" : {
       "localizations" : {
         "pl" : {
@@ -2711,6 +2721,16 @@
         }
       }
     },
+    "Loaded in %@" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Załadowane w: %@"
+          }
+        }
+      }
+    },
     "Loading Presets" : {
       "localizations" : {
         "pl" : {
@@ -2870,6 +2890,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Więcej producentów"
+          }
+        }
+      }
+    },
+    "Most printers show their picture to one device at a time. Close it on your other devices, and in Bambu Studio or Bambu Handy." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Większość drukarek pokazuje obraz tylko jednemu urządzeniu naraz. Zamknij go na innych urządzeniach oraz w Bambu Studio lub Bambu Handy."
           }
         }
       }
@@ -4615,6 +4645,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Show Controls" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż menu"
           }
         }
       }

@@ -8,6 +8,10 @@ import SwiftUI
 @Observable
 final class CameraFeed {
     private(set) var hasPicture = false
+    /// The picture is from before a break.
+    private(set) var isOld = false
+    /// Nothing came for a while. A printer that is busy with another viewer does not say so.
+    private(set) var isLate = false
     /// Why there is none, or why the last one is old.
     private(set) var problem: String?
     /// Width by height.
@@ -17,6 +21,13 @@ final class CameraFeed {
     /// Shows pictures until the task is cancelled. The camera hangs up then, when nobody else watches.
     func run(_ camera: any PrinterCamera) async {
         problem = nil
+        isOld = hasPicture
+        isLate = false
+        let patience = Task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { isLate = true }
+        }
+        defer { patience.cancel() }
         for await picture in await camera.pictures() {
             switch picture {
             case .connecting: break // the last picture stays
@@ -25,13 +36,14 @@ final class CameraFeed {
                 view.show(frame)
                 // Each change draws the screen again, so only real ones count.
                 if !hasPicture { hasPicture = true }
+                if isOld { isOld = false }
+                if isLate { isLate = false }
+                patience.cancel()
                 if problem != nil { problem = nil }
                 let new = CGFloat(frame.width) / CGFloat(max(frame.height, 1))
                 if new != shape { shape = new }
             }
         }
-        view.clear()
-        hasPicture = false
     }
 }
 
@@ -82,13 +94,26 @@ struct CameraView: View {
                     .background(.black.opacity(0.75), in: .rect(cornerRadius: 8))
                     .padding()
                     .accessibilityIdentifier(AccessibilityID.Printers.pictureProblem)
-            } else if !feed.hasPicture {
-                ProgressView().tint(.white)
+            } else if !feed.hasPicture || feed.isOld {
+                VStack(spacing: 12) {
+                    ProgressView().tint(.white)
+                    if feed.isLate {
+                        Text("Most printers show their picture to one device at a time. Close it on your other devices, and in Bambu Studio or Bambu Handy.")
+                            .font(.footnote)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier(AccessibilityID.Printers.pictureLate)
+                    }
+                }
+                .padding(12)
+                .background(.black.opacity(0.6), in: .rect(cornerRadius: 12))
+                .padding()
             }
             if let hide { controls(hide) }
         }
         .aspectRatio(feed.shape, contentMode: .fit)
-        .task(id: phase == .active) { if phase == .active { await feed.run(camera) } }
+        // Not when the app is only covered for a moment. The last picture stays until a new one comes.
+        .task(id: phase == .background) { if phase != .background { await feed.run(camera) } }
     }
 
     private func controls(_ hide: @escaping () -> Void) -> some View {

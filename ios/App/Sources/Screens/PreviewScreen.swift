@@ -8,6 +8,8 @@ struct PreviewScreen: View {
     let session: EngineSession
     let navigation: AppNavigation
     @State private var style = ToolpathStyle()
+    /// A person wants to see the model. Only the slider for the layers stays.
+    @State private var hidesControls = false
     /// A narrow window looks like an iPhone, also on an iPad.
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var heightClass
@@ -16,7 +18,7 @@ struct PreviewScreen: View {
         NavigationStack {
             Group {
                 if let workspace = session.workspace, let output = workspace.output {
-                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, place: .init(sizeClass, heightClass), style: $style)
+                    PreviewView(workspace: workspace, output: output, framing: navigation.framings[.preview] ?? 0, place: .init(sizeClass, heightClass), style: $style, hidesControls: $hidesControls)
                         // A new slice starts with all layers.
                         .id(ObjectIdentifier(output.result))
                 } else if case .running(let progress) = session.workspace?.slicing {
@@ -44,6 +46,7 @@ private struct PreviewView: View {
     let place: ControlsPlace
     private var isWide: Bool { place != .below }
     @Binding var style: ToolpathStyle
+    @Binding var hidesControls: Bool
     @State private var topLayer: Double
     /// How many moves of the top layer are shown; nil shows all and no nozzle.
     @State private var step: Double?
@@ -52,8 +55,9 @@ private struct PreviewView: View {
     @Bindable private var navigation = AppNavigation.shared
     private let focus: SceneCanvas.Focus
 
-    init(workspace: Workspace, output: Workspace.Output, framing: Int, place: ControlsPlace, style: Binding<ToolpathStyle>) {
+    init(workspace: Workspace, output: Workspace.Output, framing: Int, place: ControlsPlace, style: Binding<ToolpathStyle>, hidesControls: Binding<Bool>) {
         _style = style
+        _hidesControls = hidesControls
         self.framing = framing
         self.place = place
         self.workspace = workspace
@@ -63,7 +67,7 @@ private struct PreviewView: View {
     }
 
     var body: some View {
-        CanvasAndControls(place: place) {
+        CanvasAndControls(place: place, hiddenWidth: hidesControls && place != .below ? 56 : nil) {
             ZStack {
                 if let graphics = Graphics.shared {
                     SceneCanvas(graphics: graphics, content: content, focus: focus, label: String(localized: "Toolpaths"), value: String(localized: "Layer \(Int(topLayer)) of \(layerCount)"), framing: framing)
@@ -74,24 +78,29 @@ private struct PreviewView: View {
                 }
                 if place == .above {
                     CanvasButtons {
-                        if PrinterStore.shared != nil { printButton }
-                        shareButton
+                        if !hidesControls {
+                            if PrinterStore.shared != nil { printButton }
+                            shareButton
+                        }
+                        hideButton
                     }
                 }
             }
         } controls: {
-            VStack(spacing: 0) {
-                // A card has no room for a panel that stays above the list.
-                if place != .above { panel }
-                if isWide {
-                    List {
-                        if place == .above { Section { panel.labelStyle(.titleAndIcon).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
-                        if !output.summary.warnings.isEmpty { Section { warnings } }
-                        if let scene = output.scene { LegendSections(statistics: scene.statistics, values: values, style: $style) }
+            if hidesControls { onlySlider } else {
+                VStack(spacing: 0) {
+                    // A card has no room for a panel that stays above the list.
+                    if place != .above { panel }
+                    if isWide {
+                        List {
+                            if place == .above { Section { panel.labelStyle(.titleAndIcon).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
+                            if !output.summary.warnings.isEmpty { Section { warnings } }
+                            if let scene = output.scene { LegendSections(statistics: scene.statistics, values: values, style: $style) }
+                        }
+                        .inColumn()
+                        .contentMargins(.top, place == .above ? 4 : nil, for: .scrollContent)
+                        .accessibilityIdentifier(AccessibilityID.Preview.column)
                     }
-                    .inColumn()
-                    .contentMargins(.top, place == .above ? 4 : nil, for: .scrollContent)
-                    .accessibilityIdentifier(AccessibilityID.Preview.column)
                 }
             }
         }
@@ -106,6 +115,7 @@ private struct PreviewView: View {
                 ToolbarItem(placement: .topBarTrailing) { printButton }
             }
             ToolbarItem(placement: .topBarTrailing) { shareButton }
+            ToolbarItem(placement: .topBarTrailing) { hideButton }
         }
         .toolbarVisibility(place == .above ? .hidden : .automatic, for: .navigationBar)
         .sheet(isPresented: $navigation.isPrinting) {
@@ -134,6 +144,46 @@ private struct PreviewView: View {
         Button("Print", systemImage: "printer") { navigation.isPrinting = true }
             .disabled(!output.blockingWarnings.isEmpty || workspace.isOutdated)
             .accessibilityIdentifier(AccessibilityID.Preview.print)
+    }
+
+    private var hideButton: some View {
+        Button(hidesControls ? "Show Controls" : "Hide Controls", systemImage: hidesControls ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+            withAnimation { hidesControls.toggle() }
+        }
+        .accessibilityIdentifier(hidesControls ? AccessibilityID.Preview.showControls : AccessibilityID.Preview.hideControls)
+    }
+
+    private var topLayerBinding: Binding<Double> {
+        Binding(get: { topLayer }, set: {
+            topLayer = $0.rounded()
+            if step != nil { step = Double(layer.move_count) }
+        })
+    }
+
+    /// Without the rest: below the picture, or upright at its side.
+    @ViewBuilder private var onlySlider: some View {
+        let spoken = String(localized: "Layer \(Int(topLayer))")
+        if layerCount < 2 {
+            Color.clear.frame(height: 1)
+        } else if place == .below {
+            HStack(spacing: 12) {
+                // Without a step: the system would draw a mark for each layer.
+                Slider(value: topLayerBinding, in: 1...Double(layerCount)) { Text("Top layer") }
+                    .accessibilityValue(spoken)
+                    .accessibilityIdentifier(AccessibilityID.Preview.layer)
+                Text("\(Int(topLayer))").font(.footnote.monospacedDigit()).foregroundStyle(Color.subdued).accessibilityHidden(true)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+            .background(Color(.systemBackground))
+        } else {
+            VStack(spacing: 4) {
+                Text("\(Int(topLayer))").font(.footnote.monospacedDigit()).foregroundStyle(Color.subdued).lineLimit(1).minimumScaleFactor(0.6).accessibilityHidden(true)
+                UprightSlider(title: "Top layer", value: topLayerBinding, range: 1...Double(layerCount), identifier: AccessibilityID.Preview.layer, spoken: spoken)
+            }
+            .padding(.vertical, 12)
+            .background(Color(.systemBackground))
+        }
     }
 
     private var shareButton: some View {
@@ -226,10 +276,7 @@ private struct PreviewView: View {
                 }
                 .font(.footnote.monospacedDigit())
                 // Without a step: the system would draw a mark for each layer.
-                Slider(value: Binding(get: { topLayer }, set: {
-                    topLayer = $0.rounded()
-                    if step != nil { step = Double(layer.move_count) }
-                }), in: 1...Double(layerCount)) { Text("Top layer") }
+                Slider(value: topLayerBinding, in: 1...Double(layerCount)) { Text("Top layer") }
                     .accessibilityValue("Layer \(Int(topLayer))")
                     .accessibilityIdentifier(AccessibilityID.Preview.layer)
                 steps

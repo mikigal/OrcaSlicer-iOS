@@ -21,6 +21,7 @@ struct PrinterScreen: View {
     @State private var isEditing = false
     @State private var isWaiting = false
     @State private var failure: String?
+    @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,7 +33,7 @@ struct PrinterScreen: View {
                     if store.showsPicture { picture }
                     status(printer, state)
                     if !store.showsPicture { picture }
-                    if state.controls.isEmpty || !store.canControl(printer) { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state) }
+                    if state.controls.isEmpty || !store.canControl(printer) { temperatures(state) } else { ControlPanel(store: store, printer: printer, state: state, problem: $problem) }
                     if !state.trays.isEmpty { spools(state) }
                 } else if !printer.abilities.contains(.status) {
                     Text("This printer can receive files. What it is doing is shown on its own page.")
@@ -43,6 +44,9 @@ struct PrinterScreen: View {
             .navigationTitle(printer.name)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(AccessibilityID.Printers.detail)
+            // After the identifier, which would take the place of those in here.
+            .safeAreaInset(edge: .top, spacing: 0) { if let problem { ProblemBanner(text: problem) { self.problem = nil }.frame(maxWidth: 720) } }
+            .animation(.default, value: problem)
             .task(id: Watched(printer: printer, saves: store.saves)) {
                 camera = store.camera(printer)
                 await store.watch(printer)

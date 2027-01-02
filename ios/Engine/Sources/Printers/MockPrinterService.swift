@@ -4,6 +4,7 @@ import Foundation
 ///
 /// The address decides what happens:
 /// - "offline": nobody answers
+/// - "locked": takes no orders but the one for the light, as a P1S without Developer Mode, and says it with the text the clients have for it
 /// - "blocked": Developer Mode is off
 /// - "full": no space for a file
 /// - "breaks": the connection breaks off halfway through a file
@@ -266,6 +267,9 @@ actor MockPrinterConnection: PrinterConnection {
 
     func perform(_ command: PrinterCommand) async throws(PrinterError) {
         try await check()
+        if printer.address == "locked" {
+            if case .light = command {} else { throw PrinterError(.rejected, "Failed to start a new task: filament loading/unloading not completed. [0502-4007]") }
+        }
         guard await machine().perform(command) else { throw PrinterError(.notAllowed, "The printer cannot do that now.") }
     }
 

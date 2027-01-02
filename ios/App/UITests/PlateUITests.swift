@@ -90,6 +90,18 @@ final class PlateUITests: AppUITestCase {
         capture("sideways-pl-preview")
         assertApart([AccessibilityID.Preview.column, AccessibilityID.Preview.print, AccessibilityID.Preview.share], tabs)
         XCTAssertTrue(element(AccessibilityID.Preview.layer).isHittable && element(AccessibilityID.Preview.printHere).isHittable)
+        element(AccessibilityID.Preview.hideControls).tap()
+        XCTAssertTrue(element(AccessibilityID.Preview.column).waitForNonExistence(timeout: 5))
+        let slider = element(AccessibilityID.Preview.layer)
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(slider.frame.height, slider.frame.width * 2)
+        XCTAssertFalse(slider.frame.intersects(tabs) || element(AccessibilityID.Preview.print).exists)
+        let before = slider.value as? String
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        XCTAssertNotEqual(slider.value as? String, before)
+        capture("sideways-pl-hidden")
+        element(AccessibilityID.Preview.showControls).tap()
+        assertVisible(AccessibilityID.Preview.column)
         element(AccessibilityID.Preview.steps).tap()
         assertVisible(AccessibilityID.Preview.step)
         capture("sideways-pl-moves")
@@ -307,6 +319,18 @@ final class PlateUITests: AppUITestCase {
         element(AccessibilityID.Plate.shareProject).tap()
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15))
         capture("plate-share-project")
+    }
+
+    func testHidingTheControls() throws {
+        openPlate("cube-20mm.stl")
+        slice()
+        element(AccessibilityID.Preview.hideControls).tap()
+        XCTAssertTrue(element(AccessibilityID.Preview.time).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(AccessibilityID.Preview.layer).isHittable)
+        capture("preview-hidden")
+        try auditAccessibility()
+        element(AccessibilityID.Preview.showControls).tap()
+        assertVisible(AccessibilityID.Preview.time)
     }
 
     func testLegend() {

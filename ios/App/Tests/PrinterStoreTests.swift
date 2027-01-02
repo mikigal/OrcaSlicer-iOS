@@ -91,6 +91,53 @@ struct PrinterStoreTests {
         #expect(real.canStartPrints(on: bambu()) && !real.canStartPrints(on: Printer(name: "Test", link: .moonraker, address: "a")))
     }
 
+    /// Seen on a P1S: everything but the light was refused with this number, and the text was the one of another model.
+    @Test func aRefusedOrderIsNotAboutFilament() {
+        let said = "Failed to start a new task: filament loading/unloading not completed. [0502-4007]"
+        let p1s = Printer(name: "P1S", link: .bambuLAN, address: "a", serialNumber: "01P00A1"), h2d = Printer(name: "H2D", link: .bambuLAN, address: "a", serialNumber: "09400A1")
+        let text = PrinterStore.explained(said, p1s)
+        #expect(text.contains("Developer Mode") && text.hasSuffix("[0502-4007]"))
+        #expect(EngineTexts(language: "pl").filled(text).hasSuffix("[0502-4007]") && EngineTexts(language: "pl").filled(text) != text)
+        #expect(PrinterStore.explained(said, h2d) == said)
+        #expect(PrinterStore.explained("x [0502-400D]", p1s) == "x [0502-400D]")
+    }
+
+    @Test func thePageStaysAsItWasWhileTheAppConnectsAgain() async throws {
+        let store = store(), printer = bambu()
+        try store.add(printer, code)
+        defer { store.remove(printer.id) }
+        func watch(until isDone: @escaping () -> Bool) async throws {
+            let task = Task { await store.watch(printer) }
+            for _ in 0..<1000 where !isDone() { try await Task.sleep(for: .milliseconds(2)) }
+            task.cancel()
+            await task.value
+        }
+        try await watch { store.states[printer.id]?.activity == .idle }
+        let trays = try #require(store.states[printer.id]?.trays)
+        #expect(!trays.isEmpty)
+        // Each new connection begins with "connecting".
+        var seen: Set<Bool> = []
+        try await watch { seen.insert(store.states[printer.id]?.trays == trays); return seen.count > 1 || store.states[printer.id]?.isConnected != true || Int.random(in: 0..<50) == 0 }
+        #expect(seen == [true])
+    }
+
+    @Test func whatIsLoadedComesFirst() async throws {
+        let w = try await Workspace(engine: try MockEngine(behavior: .instant), store: nil)
+        let presets = try #require(w.presets[.filament]), basic = try #require(presets.first { $0.name.hasPrefix("Bambu PLA Basic @") && $0.compatible })
+        let trays = [PrinterState.Tray(id: 0, label: "A1", material: "PLA", product: "Bambu PLA Basic", color: "FEC600"), .init(id: 1, label: "A2", material: "PLA", product: "Bambu PLA Basic", color: "FFFFFF"),
+                     .init(id: 2, label: "A3", material: "?", color: nil), .init(id: 3, label: "A4", material: nil, color: nil)]
+        let found = PinnedPresets.filaments(trays, presets)
+        #expect(found.map(\.preset) == [basic.name] && found.first?.places.map(\.color) == ["FEC600", "FFFFFF"])
+        #expect(found.first?.places.first?.name.hasPrefix("A1, ") == true)
+        let store = store(), model = try #require(w.printerModel)
+        try store.add(Printer(name: "Garage", link: .bambuLAN, address: "a", serialNumber: "1", model: model), code)
+        try store.add(Printer(name: "Other", link: .moonraker, address: "b"), code)
+        defer { for printer in store.printers { store.remove(printer.id) } }
+        let connected = PinnedPresets.printers(store, w.presets[.printer] ?? [])
+        #expect(connected.map(\.printer.name) == ["Garage"] && connected.first?.preset.contains("0.4") == true)
+        #expect(PinnedPresets.printer(store, model: model)?.name == "Garage" && PinnedPresets.printer(store, model: nil) == nil)
+    }
+
     @Test func aChangeOfFilamentIsNoPrint() {
         var state = PrinterState(.preparing("Changing filament"))
         #expect(state.isChangingFilament && !state.hasPrint && !state.isFree)

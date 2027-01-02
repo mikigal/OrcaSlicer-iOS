@@ -166,8 +166,15 @@ private struct PresetPicker: View {
     var body: some View {
         let mine = kind == .printer ? workspace.printers.filter { matches($0.id) } : []
         let presets = (workspace.presets[kind] ?? []).filter { preset in preset.compatible && matches(preset.name) && !mine.contains { $0.id == preset.name } }
+        let connected = kind == .printer ? PinnedPresets.printers(.shared, workspace.presets[.printer] ?? []).filter { matches($0.preset) || matches($0.printer.name) } : []
+        let printer = kind == .filament ? PinnedPresets.printer(.shared, model: workspace.printerModel) : nil
+        let loaded = printer.flatMap { PrinterStore.shared?.states[$0.id] }.map { PinnedPresets.filaments($0.trays, workspace.presets[.filament] ?? []) }?.filter { matches($0.preset) } ?? []
         List {
             let own = presets.filter { !$0.system }
+            if let printer, !loaded.isEmpty {
+                Section { loadedFilaments(loaded) } header: { title("Loaded in \(printer.name)") }
+            }
+            if !connected.isEmpty { Section { connectedPrinters(connected) } header: { title("In Your Network") } }
             if !mine.isEmpty { Section { myPrinters(mine) } header: { title("My Printers") } }
             if !own.isEmpty { Section { rows(own) } header: { title("My Presets") } }
             if kind == .printer {
@@ -186,6 +193,8 @@ private struct PresetPicker: View {
                             titleVisibility: .visible, presenting: deleting) { preset in
             Button("Delete Preset", role: .destructive) { Task { await workspace.deletePreset(kind, preset.name) } }
         }
+        // Only while the list is there.
+        .task(id: printer) { if let printer { await PrinterStore.shared?.watch(printer) } }
         .searchable(text: $search)
         .navigationTitle(kind == .printer ? "Printer" : kind == .filament ? "Filament" : "Process")
         .navigationBarTitleDisplayMode(.inline)
@@ -204,6 +213,45 @@ private struct PresetPicker: View {
     private func title(_ text: LocalizedStringKey) -> some View { Text(text).foregroundStyle(Color.subdued) }
 
     private func matches(_ name: String) -> Bool { search.isEmpty || name.localizedStandardContains(search) }
+
+    private func loadedFilaments(_ filaments: [PinnedPresets.Filament]) -> some View {
+        ForEach(filaments) { filament in
+            Button { choose(filament.preset) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(filament.preset).foregroundStyle(Color.primary)
+                        ForEach(filament.places, id: \.name) { place in
+                            HStack(spacing: 8) {
+                                SpoolColor(color: place.color)
+                                Text(place.name).font(.footnote).foregroundStyle(Color.subdued)
+                            }
+                        }
+                    }
+                    Spacer()
+                    if filament.preset == current { Image(systemName: "checkmark").accessibilityHidden(true) }
+                }
+            }
+            .accessibilityAddTraits(filament.preset == current ? .isSelected : [])
+            .accessibilityIdentifier(AccessibilityID.Presets.loaded(filament.preset))
+        }
+    }
+
+    private func connectedPrinters(_ printers: [PinnedPresets.Connected]) -> some View {
+        ForEach(printers) { connected in
+            Button { choose(connected.preset) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(connected.printer.name).foregroundStyle(Color.primary)
+                        Text(connected.preset).font(.footnote).foregroundStyle(Color.subdued)
+                    }
+                    Spacer()
+                    if connected.preset == current { Image(systemName: "checkmark").accessibilityHidden(true) }
+                }
+            }
+            .accessibilityAddTraits(connected.preset == current ? .isSelected : [])
+            .accessibilityIdentifier(AccessibilityID.Presets.connected(connected.printer.name))
+        }
+    }
 
     private func rows(_ presets: [Preset]) -> some View {
         ForEach(presets) { preset in

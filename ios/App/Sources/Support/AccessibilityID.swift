@@ -58,6 +58,8 @@ nonisolated enum AccessibilityID {
         static let printer = "preview.printer"
         static let printHere = "preview.printHere"
         static let legend = "preview.legend"
+        static let hideControls = "preview.hideControls"
+        static let showControls = "preview.showControls"
         static let legendDone = "preview.legend.done"
         static let coloring = "preview.legend.coloring"
         static let scale = "preview.legend.scale"
@@ -111,6 +113,8 @@ nonisolated enum AccessibilityID {
         static let done = "presets.done"
         static func filament(_ slot: Int) -> String { "presets.filament.\(slot)" }
         static func preset(_ name: String) -> String { "presets.preset.\(name)" }
+        static func loaded(_ name: String) -> String { "presets.loaded.\(name)" }
+        static func connected(_ name: String) -> String { "presets.connected.\(name)" }
         static func myPrinter(_ name: String) -> String { "presets.myPrinter.\(name)" }
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
@@ -217,6 +221,7 @@ nonisolated enum AccessibilityID {
         static let enlargePicture = "printers.picture.enlarge"
         static let closePicture = "printers.picture.close"
         static let pictureProblem = "printers.picture.problem"
+        static let pictureLate = "printers.picture.late"
         static let status = "printers.status"
         static let pause = "printers.pause"
         static let resume = "printers.resume"
@@ -248,6 +253,7 @@ nonisolated enum AccessibilityID {
         static let home = "control.home"
         static let homeConfirm = "control.home.confirm"
         static let problem = "control.problem"
+        static let closeProblem = "control.problem.close"
         static let target = "control.target"
         static let set = "control.set"
         static let off = "control.off"

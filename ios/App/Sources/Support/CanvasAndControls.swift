@@ -18,6 +18,8 @@ enum ControlsPlace {
 /// stay when the window changes its size.
 struct CanvasAndControls<Canvas: View, Controls: View>: View {
     let place: ControlsPlace
+    /// The width of what is left when a person has hidden the controls. nil while they are there.
+    var hiddenWidth: Double?
     @ViewBuilder let canvas: Canvas
     @ViewBuilder let controls: Controls
     /// Larger text needs a wider column.
@@ -34,10 +36,11 @@ struct CanvasAndControls<Canvas: View, Controls: View>: View {
 
     /// The most of the window the column may take. Very large text needs half of it, or words break in the middle.
     private var share: Double { textSize.isAccessibilitySize ? 0.5 : 0.45 }
-    private var column: Double { min(place == .above ? cardWidth : columnWidth, room.width * share).rounded() }
+    private var column: Double { hiddenWidth ?? min(place == .above ? cardWidth : columnWidth, room.width * share).rounded() }
 
     var body: some View {
-        let isAbove = place == .above
+        // What is left of a column lies on the picture too.
+        let isAbove = place == .above || place == .beside && hiddenWidth != nil
         let layout = place == .below ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(ColumnLayout(column: column))
         layout {
             canvas.environment(\.coveredWidth, isAbove ? column + room.edge : 0)
@@ -62,6 +65,26 @@ private struct ColumnLayout: Layout {
         guard subviews.count == 2 else { return }
         subviews.first?.place(at: bounds.origin, proposal: .init(width: bounds.width - column, height: bounds.height))
         subviews.last?.place(at: CGPoint(x: bounds.maxX - column, y: bounds.minY), proposal: .init(width: column, height: bounds.height))
+    }
+}
+
+/// A slider from the bottom to the top, as high as its place.
+struct UprightSlider: View {
+    let title: LocalizedStringKey
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let identifier: String
+    let spoken: String
+
+    var body: some View {
+        GeometryReader { room in
+            Slider(value: $value, in: range) { Text(title) }
+                .accessibilityValue(spoken)
+                .accessibilityIdentifier(identifier)
+                .frame(width: room.size.height)
+                .rotationEffect(.degrees(-90))
+                .position(x: room.size.width / 2, y: room.size.height / 2)
+        }
     }
 }
 

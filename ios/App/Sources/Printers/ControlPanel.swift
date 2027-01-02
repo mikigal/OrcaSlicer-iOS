@@ -13,8 +13,9 @@ struct ControlPanel: View {
     let store: PrinterStore
     let printer: Printer
     let state: PrinterState
+    /// Why the printer did not take the last order. The page shows it at the top, where nobody has to scroll to.
+    @Binding var problem: String?
     @State private var editing: Editing?
-    @State private var problem: String?
     @Environment(\.dynamicTypeSize) private var textSize
 
     private var controls: PrinterControls { state.controls }
@@ -29,7 +30,6 @@ struct ControlPanel: View {
             .listRowBackground(Color.clear)
             // Not at the section: a list would attach it to each of its rows.
             .sheet(item: $editing) { sheet($0) }
-            if let problem { ControlProblem(text: problem) }
         } header: {
             Text("Control").foregroundStyle(Color.subdued)
         }
@@ -164,6 +164,32 @@ private struct CardContent: View {
         }
         .card()
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Stays at the top of the page until a person closes it or the next order works.
+struct ProblemBanner: View {
+    let text: String
+    let close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.warningText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 12)
+                .accessibilityIdentifier(AccessibilityID.Control.problem)
+            Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.subdued)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier(AccessibilityID.Control.closeProblem)
+        }
+        .padding(.leading, 16)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.2), radius: 8)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 }
 
@@ -409,10 +435,12 @@ struct SpoolsView: View {
     private func spool(_ tray: PrinterState.Tray) -> some View {
         VStack(spacing: 4) {
             Spool(color: tray.color)
+            // Right below the spool: names have one or two lines, and the bars stay at one height.
+            ZStack { if let remaining = tray.remaining { ProgressView(value: remaining).tint(Color.actionText).accessibilityLabel("Left on the spool") } }
+                .frame(width: 44, height: 6)
             Text(tray.label.fromPrinter).font(.footnote.weight(.semibold))
             Text(tray.product?.replacing("Bambu ", with: "") ?? tray.material ?? String(localized: "Empty")).font(.caption)
             if let material = tray.material, let color = tray.color { Text(FilamentColors.bundled.name(color, of: tray.product ?? material)).font(.caption).foregroundStyle(Color.subdued) }
-            if let remaining = tray.remaining { ProgressView(value: remaining).tint(Color.actionText).frame(width: 44).accessibilityLabel("Left on the spool") }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
@@ -450,12 +478,16 @@ private struct Spool: View {
                 Winding().fill(Color(red: Double(parts[0]) / 255, green: Double(parts[1]) / 255, blue: Double(parts[2]) / 255))
                     .overlay { Winding().stroke(Color.subdued.opacity(0.5), lineWidth: 0.5) }
                     .frame(width: 36, height: 50).offset(x: -5)
+            } else {
+                // Only the core, which holds the two sides together.
+                Winding().fill(Color(.systemGray5)).overlay { Winding().stroke(Color(.systemGray2), lineWidth: 0.5) }
+                    .frame(width: 30, height: 22).offset(x: -2)
             }
             Ellipse().fill(Color(.systemGray2)).frame(width: 26, height: 62).offset(x: 13)
             Ellipse().fill(Color(.systemGray4)).frame(width: 7, height: 17).offset(x: 13)
         }
         .frame(width: 54, height: 64)
-        .opacity(parts == nil ? 0.45 : 1)
+        .opacity(parts == nil ? 0.7 : 1)
         .accessibilityHidden(true)
     }
 }
