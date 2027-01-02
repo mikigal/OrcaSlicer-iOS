@@ -54,7 +54,7 @@ private struct PlateView: View {
             ZStack {
                 canvas.belowBars(isWide)
                 if workspace.models.isEmpty { empty }
-                if workspace.painting == nil {
+                if workspace.painting == nil, workspace.cutting == nil {
                     if workspace.canUndo || workspace.canRedo { undoButtons }
                     if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
                 }
@@ -71,7 +71,9 @@ private struct PlateView: View {
         } controls: {
             VStack(spacing: 0) {
                 if let session = workspace.painting {
-                    paintPanel(session)
+                    toolPanel { PaintPanel(workspace: workspace, session: session) }
+                } else if let session = workspace.cutting {
+                    toolPanel { CutPanel(workspace: workspace, session: session) }
                 } else if heightClass == .compact, selected != nil {
                     // On an iPhone that is held sideways there is no room for more.
                     ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
@@ -82,7 +84,7 @@ private struct PlateView: View {
             }
         }
         .toolbar {
-            if !workspace.models.isEmpty, !isWide, workspace.painting == nil {
+            if !workspace.models.isEmpty, !isWide, workspace.painting == nil, workspace.cutting == nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("\(workspace.models.count)", systemImage: "cube") { showsModels = true }
                         .labelStyle(.titleAndIcon)
@@ -133,13 +135,14 @@ private struct PlateView: View {
     }
 
     private var touches: SceneCanvas.Touches {
+        if let session = workspace.cutting { return .init(tapped: session.touch, began: { _ in false }, moved: { _ in }) }
         guard let session = workspace.painting else { return .init(tapped: workspace.touch, began: beginDrag, moved: moveDrag) }
         // A finger beside the model turns the view.
         return .init(tapped: { session.touch($0, isNew: true) }, began: { session.touch($0, isNew: true) }, moved: { session.touch($0, isNew: false) })
     }
 
-    @ViewBuilder private func paintPanel(_ session: PaintSession) -> some View {
-        let panel = PaintPanel(workspace: workspace, session: session).padding(.horizontal).padding(.vertical, 10)
+    @ViewBuilder private func toolPanel(_ content: () -> some View) -> some View {
+        let panel = content().padding(.horizontal).padding(.vertical, 10)
         if isWide {
             ScrollView { panel }.scrollBounceBehavior(.basedOnSize).background(Color(.systemBackground))
         } else {
@@ -151,7 +154,7 @@ private struct PlateView: View {
         var content = SceneContent()
         content.plate = workspace.plateGeometry
         content.marks = workspace.measuring?.marks ?? []
-        content.outlines = workspace.measuring?.outlines ?? []
+        content.outlines = workspace.cutting?.outlines ?? workspace.measuring?.outlines ?? []
         content.meshes = workspace.models.compactMap { model in
             // The colour of a selected model would hide what is painted.
             model.geometry.map {

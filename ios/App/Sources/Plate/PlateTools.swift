@@ -11,7 +11,7 @@ struct PlateTools: View {
             if workspace.picksSide { question }
             if let session = workspace.measuring { measuring(session) }
             if let tool = workspace.runningTool {
-                ProgressView(tool == .orient ? "Orienting" : tool == .arrange ? "Arranging" : "Simplifying").padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
+                ProgressView(Self.title(tool)).padding().background(.regularMaterial, in: .rect(cornerRadius: 12))
             }
         }
     }
@@ -55,6 +55,16 @@ struct PlateTools: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    private static func title(_ tool: Workspace.PlateTool) -> String {
+        switch tool {
+        case .orient: String(localized: "Orienting")
+        case .arrange: String(localized: "Arranging")
+        case .simplify: String(localized: "Simplifying")
+        case .split: String(localized: "Splitting")
+        case .cut: String(localized: "Cutting")
+        }
+    }
+
     /// For `SimplifyLimit.levels`, with upstream's names.
     private static var levels: [String] {
         [String(localized: "Extra High Detail"), String(localized: "High Detail"), String(localized: "Medium Detail"), String(localized: "Low Detail"), String(localized: "Extra Low Detail")]
@@ -87,6 +97,10 @@ struct PlateTools: View {
                     }
                 }
                 .accessibilityIdentifier(AccessibilityID.Plate.simplify)
+                Button("Cut", systemImage: "scissors") { workspace.startCut(model.id) }
+                    .accessibilityIdentifier(AccessibilityID.Cut.open)
+                Button("Split into Models", systemImage: "square.split.2x1") { Task { await workspace.split(model.id) } }
+                    .accessibilityIdentifier(AccessibilityID.Cut.split)
             }
             ShapeMenu(workspace: workspace)
             Button("Measure", systemImage: "ruler") { Task { await workspace.startMeasuring() } }

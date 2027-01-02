@@ -536,6 +536,43 @@ final class PlateUITests: AppUITestCase {
         XCTAssertTrue(model.label.contains("painted"), model.label)
     }
 
+    /// Cutting a model with connectors, and splitting one in a single piece, with the real core when it is linked.
+    func testCuttingWithTheEngineOfThisBuild() throws {
+        openPlate("cube-20mm.stl", realEngine: true)
+        selectModel("cube-20mm.stl")
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons[AccessibilityID.Cut.split].firstMatch.tap()
+        XCTAssertTrue(app.alerts["Nothing to Split"].waitForExistence(timeout: 20))
+        app.alerts.buttons.firstMatch.tap()
+
+        element(AccessibilityID.Plate.tools).tap()
+        app.buttons[AccessibilityID.Cut.open].firstMatch.tap()
+        assertVisible(AccessibilityID.Cut.start)
+        capture("cut")
+        element(AccessibilityID.Cut.axis).buttons["X"].tap()
+        element(AccessibilityID.Cut.position).adjust(toNormalizedSliderPosition: 0.3)
+        sleep(1)
+        capture("cut-across")
+        element(AccessibilityID.Cut.axis).buttons["Z"].tap()
+        element(AccessibilityID.Cut.joint).tap()
+        app.buttons["Plugs"].firstMatch.tap()
+        let canvas = element(AccessibilityID.Plate.canvas)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(element(AccessibilityID.Cut.clear).waitForExistence(timeout: 10))
+        sleep(1)
+        capture("cut-connectors")
+        // The number in its field, which is not clipped: see the screenshot.
+        try auditAccessibility(unclipped: [""])
+        XCTAssertTrue(element(AccessibilityID.Cut.start).isEnabled)
+        element(AccessibilityID.Cut.start).tap()
+        XCTAssertTrue(element(AccessibilityID.Cut.start).waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(AccessibilityID.Plate.undo).waitForExistence(timeout: 20))
+        sleep(2)
+        capture("cut-halves")
+        slice(timeout: 120)
+        capture("cut-sliced")
+    }
+
     /// Orienting, arranging and duplicating with the real core when it is linked.
     func testPlateToolsWithTheEngineOfThisBuild() {
         openPlate("plate-40x30x4mm.obj,cube-20mm.stl", realEngine: true)

@@ -52,6 +52,16 @@
         }
       }
     },
+    "“%@” is in one piece." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@” jest w jednym kawałku."
+          }
+        }
+      }
+    },
     "“%@” is not in this app. “%@” is selected instead, with the settings that differ." : {
       "localizations" : {
         "en" : {
@@ -264,6 +274,58 @@
         }
       }
     },
+    "%lld connectors" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld connector"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld connectors"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld łącznik"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld łączniki"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld łączników"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld łącznika"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld filaments" : {
       "localizations" : {
         "en" : {
@@ -430,6 +492,26 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "A connector is not inside the model." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łącznik nie mieści się w modelu."
+          }
+        }
+      }
+    },
+    "A connector would come out of the model." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łącznik wystawałby z modelu."
+          }
+        }
+      }
     },
     "A new preset with these settings. “%@” stays as it is." : {
       "localizations" : {
@@ -770,6 +852,16 @@
         }
       }
     },
+    "Both" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obie"
+          }
+        }
+      }
+    },
     "Bottom Surface" : {
       "localizations" : {
         "pl" : {
@@ -980,6 +1072,16 @@
         }
       }
     },
+    "Connectors are too close to each other." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łączniki są zbyt blisko siebie."
+          }
+        }
+      }
+    },
     "Cube" : {
       "localizations" : {
         "pl" : {
@@ -996,6 +1098,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niestandardowe"
+          }
+        }
+      }
+    },
+    "Cut" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przetnij"
+          }
+        }
+      }
+    },
+    "Cutting" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przecinanie"
           }
         }
       }
@@ -1084,6 +1206,16 @@
         }
       }
     },
+    "Diameter" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Średnica"
+          }
+        }
+      }
+    },
     "Diameter: %@ mm" : {
       "localizations" : {
         "pl" : {
@@ -1104,12 +1236,42 @@
         }
       }
     },
+    "Direction" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kierunek"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gotowe"
+          }
+        }
+      }
+    },
+    "Dovetail" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jaskółczy ogon"
+          }
+        }
+      }
+    },
+    "Dowels" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kołki osobne"
           }
         }
       }
@@ -1678,6 +1840,26 @@
         }
       }
     },
+    "Joint" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenie"
+          }
+        }
+      }
+    },
+    "Keep" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zachowaj"
+          }
+        }
+      }
+    },
     "Keep proportions" : {
       "localizations" : {
         "pl" : {
@@ -1850,6 +2032,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mało szczegółów"
+          }
+        }
+      }
+    },
+    "Lower" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dolna"
           }
         }
       }
@@ -2139,6 +2331,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie ma czego upraszczać"
+          }
+        }
+      }
+    },
+    "Nothing to Split" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie ma czego dzielić"
           }
         }
       }
@@ -2463,12 +2665,32 @@
         }
       }
     },
+    "Plugs" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kołki"
+          }
+        }
+      }
+    },
     "Point" : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Punkt"
+          }
+        }
+      }
+    },
+    "Position" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Położenie"
           }
         }
       }
@@ -3604,6 +3826,26 @@
         }
       }
     },
+    "Snaps" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatrzaski"
+          }
+        }
+      }
+    },
+    "So the cut has holes too, and can print badly. Check the preview." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przecięcie też ma więc dziury i może się źle wydrukować. Sprawdź podgląd."
+          }
+        }
+      }
+    },
     "SoftFever and the OrcaSlicer contributors" : {
       "localizations" : {
         "pl" : {
@@ -3650,6 +3892,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kula"
+          }
+        }
+      }
+    },
+    "Split into Models" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podziel na modele"
+          }
+        }
+      }
+    },
+    "Splitting" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dzielenie"
           }
         }
       }
@@ -3814,6 +4076,16 @@
         }
       }
     },
+    "Tap the cut to place connectors." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotknij przekroju, aby dodać łączniki."
+          }
+        }
+      }
+    },
     "Tap the side to lay on the plate" : {
       "localizations" : {
         "pl" : {
@@ -3930,6 +4202,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Silnik pochodzi bez zmian z programu OrcaSlicer. Sama aplikacja jest nowa. Nie jest tworzona ani promowana przez żaden z tych projektów, żadną z tych firm ani przez producentów drukarek."
+          }
+        }
+      }
+    },
+    "The groove does not fit here. Move the plane." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rowek się tu nie mieści. Przesuń płaszczyznę."
+          }
+        }
+      }
+    },
+    "The Model Has Holes" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model ma dziury"
+          }
+        }
+      }
+    },
+    "The paint on this model gets lost." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Malowanie tego modelu zniknie."
+          }
+        }
+      }
+    },
+    "The plane does not meet the model." : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płaszczyzna nie przecina modelu."
           }
         }
       }
@@ -4176,6 +4488,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij"
+          }
+        }
+      }
+    },
+    "Upper" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Górna"
           }
         }
       }

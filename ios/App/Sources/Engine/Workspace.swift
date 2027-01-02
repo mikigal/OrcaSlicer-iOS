@@ -52,6 +52,8 @@ final class Workspace {
         let geometry: MeshGeometry?
         /// Where the object stood when its mesh was read.
         let meshMatrix: simd_double4x4
+        /// Of its source, when the mesh was read.
+        fileprivate let version: Int?
         /// What is painted with each filament, and where the object stood then. nil when it has to be read again.
         fileprivate(set) var paint: (surfaces: [(slot: Int, geometry: MeshGeometry)], matrix: simd_double4x4)?
         var id: ObjectID { object.id }
@@ -90,6 +92,19 @@ final class Workspace {
         /// Changes when the model itself does, for example when it is painted.
         let source: Source
         var placement: ObjectPlacement
+        /// The engine's, as long as its snapshot exists.
+        let id: ObjectID
+    }
+
+    /// The plate at one moment, for undo. Equal when it looks the same.
+    fileprivate struct State: Equatable {
+        /// Everything about the models. Their places are in `items`, which is newer while one is moved.
+        let snapshot: (any ProjectSnapshot)?
+        var items: [Item]
+        let filaments: Int
+        let stripped: Set<Int>
+
+        static func == (a: State, b: State) -> Bool { a.items == b.items }
     }
 
     /// Something a person should know although it worked.
@@ -99,7 +114,7 @@ final class Workspace {
     }
 
     /// A tool of the engine that changes how models stand.
-    enum PlateTool { case orient, arrange, simplify }
+    enum PlateTool { case orient, arrange, simplify, split, cut }
 
     /// A 3MF project that was opened has presets and settings of its own.
     struct ProjectSettings: Identifiable {
@@ -186,11 +201,13 @@ final class Workspace {
     private var changes = 0
     var isOpening: Bool { openings > 0 }
     /// The plate is changing. Placing models and slicing have to wait.
-    var isBusy: Bool { changes > 0 || painting != nil }
+    var isBusy: Bool { changes > 0 || painting != nil || cutting != nil }
     /// Somebody paints on a model. Everything else waits.
     private(set) var painting: PaintSession?
     /// The plate without the painting, when it was saved before it was finished.
-    private var beforePainting: [Item]?
+    private var beforePainting: State?
+    /// Somebody chooses where to cut a model. Everything else waits.
+    private(set) var cutting: CutSession?
     /// Somebody changes the settings of one model.
     private(set) var objectSettings: ObjectSettingsSession?
     /// Nobody has chosen a printer yet.
@@ -206,7 +223,9 @@ final class Workspace {
     /// The latest wish for each object, while the engine is busy with an earlier one.
     private var wanted: [ObjectID: ObjectPlacement] = [:]
     private var placing: Task<Void, Never>?
-    private var history = PlateHistory<[Item]>()
+    private var history = PlateHistory<State>()
+    /// The engine's models after the last change.
+    private var latest: (any ProjectSnapshot)?
     private var keys: [ObjectID: Int] = [:]
     private var sources: [Int: Source] = [:]
     /// Our copies and the files of changed models.
@@ -460,7 +479,7 @@ final class Workspace {
         await changeSelection { [self] in
             try await engine.removeFilament(slot: slot)
             // The numbers of the filaments in our files, and in earlier steps, mean other ones now.
-            if history.states.joined().contains(where: { !$0.source.content.isEmpty }) { history.clear() }
+            if history.states.flatMap(\.items).contains(where: { !$0.source.content.isEmpty }) { history.clear() }
             if let changed = models.first(where: { sources[$0.key]?.content.isEmpty == false && !stripped.contains($0.key) }) {
                 try await keep(changed.id)
                 history.clear()
@@ -567,6 +586,7 @@ final class Workspace {
 
     // MARK: Models
 
+    private var modelsFolder: URL { plateStore?.modelsFolder ?? Self.temporaryModels }
     private nonisolated static var temporaryModels: URL { .temporaryDirectory.appending(path: "Models") }
     private nonisolated static var exportFolder: URL { .temporaryDirectory.appending(path: "Export") }
     private nonisolated static var projectFolder: URL { .temporaryDirectory.appending(path: "Project") }
@@ -586,11 +606,11 @@ final class Workspace {
         openings += 1
         defer { openings -= 1 }
         await perform { [self] in
-            let before = items
+            let before = now
             for url in urls {
                 do { try await add(url) } catch { report(error) }
             }
-            if items != before { history.record(before) }
+            if now != before { history.record(before) }
         }
     }
 
@@ -609,7 +629,7 @@ final class Workspace {
         let isScoped = url.startAccessingSecurityScopedResource()
         defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
         // Undo may need the file later, when the other app's permission is gone.
-        let folder = (plateStore?.modelsFolder ?? Self.temporaryModels).appending(path: UUID().uuidString), file = folder.appending(path: url.lastPathComponent)
+        let folder = modelsFolder.appending(path: UUID().uuidString), file = folder.appending(path: url.lastPathComponent)
         try await Task.detached {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             do { try FileManager.default.copyItem(at: url, to: file) } catch {
@@ -633,7 +653,7 @@ final class Workspace {
         openings += 1
         defer { openings -= 1 }
         await perform { [self] in
-            let before = items
+            let before = now
             try await add(project.file, plate: plate)
             history.record(before)
         }
@@ -713,7 +733,6 @@ final class Workspace {
             sources[key]?.content = content
             sources[key]?.version = nextVersion
             nextVersion += 1
-            if let i = models.firstIndex(where: { $0.id == object.id }) { models[i].paint = nil }
             revision += 1
         }
         if !warnings.isEmpty { tell(Notice(title: Self.projectTitle, text: Array(NSOrderedSet(array: warnings)).compactMap { $0 as? String }.joined(separator: "\n\n"))) }
@@ -738,7 +757,7 @@ final class Workspace {
     func remove(_ id: ObjectID) async {
         await perform { [self] in
             guard models.contains(where: { $0.id == id }) else { return }
-            let before = items
+            let before = now
             try await engine.removeObject(id, from: project)
             revision += 1
             history.record(before)
@@ -750,7 +769,7 @@ final class Workspace {
     func duplicate(_ id: ObjectID) async {
         await perform { [self] in
             guard let model = models.first(where: { $0.id == id }), let source = sources[model.key] else { return }
-            let before = items, key = nextKey
+            let before = now, key = nextKey
             nextKey += 1
             sources[key] = source
             do {
@@ -778,19 +797,23 @@ final class Workspace {
         var list: [Model] = []
         for object in try await engine.objects(in: project) {
             guard let key = keys[object.id] else { continue }
-            if var model = known[object.id] {
+            let version = sources[key]?.version
+            if var model = known[object.id], model.version == version {
                 model.object = object
                 list.append(model)
             } else {
                 let mesh = try await engine.mesh(of: object.id, in: project)
-                list.append(Model(object: object, key: key, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }, meshMatrix: object.matrix))
+                list.append(Model(object: object, key: key, geometry: Graphics.shared.flatMap { MeshGeometry(mesh: mesh, device: $0.device) }, meshMatrix: object.matrix, version: version))
             }
         }
         for i in list.indices where list[i].paint == nil { list[i].paint = await readPaint(list[i].object) }
         // Models that undo brought back are last in the engine. Here they get their old place.
         models = list.sorted { $0.key < $1.key }
+        latest = try await engine.snapshot(of: project)
         forgetUnused()
         if !list.contains(where: { $0.id == selected }) { selected = nil }
+        // The plane is where the model was, for example before another printer moved it.
+        if let model = cutting?.model, models.first(where: { $0.id == model.id })?.object.matrix != model.object.matrix { cutting = nil }
         updateFocus()
         await updatePicture()
     }
@@ -814,7 +837,7 @@ final class Workspace {
             await session.finish()
             await perform { [self] in
                 guard painting === session else { return }
-                if beforePainting == nil { beforePainting = items }
+                if beforePainting == nil { beforePainting = now }
                 if try await engine.applyPainting(session.id) {
                     revision += 1
                     try await keep(session.model.id)
@@ -952,6 +975,64 @@ final class Workspace {
         }
     }
 
+    // MARK: Splitting and cutting
+
+    /// Makes a model of each piece that does not hang together with the others.
+    func split(_ id: ObjectID) async {
+        guard !isBusy, let old = models.first(where: { $0.id == id }) else { return }
+        runningTool = .split
+        defer { runningTool = nil }
+        await perform { [self] in
+            let before = now, result = try await engine.splitIntoObjects(id, in: project)
+            guard !result.objects.isEmpty else {
+                return tell(Notice(title: String(localized: "Nothing to Split"), text: String(localized: "“\(old.object.name)” is in one piece.")))
+            }
+            try await settle(result.objects, moving: result.dropped, before)
+        }
+    }
+
+    func startCut(_ id: ObjectID) {
+        guard !isBusy, let model = models.first(where: { $0.id == id }) else { return }
+        stopMeasuring()
+        let session = CutSession(model, engine: engine, project: project)
+        session.failed = { [weak self] in self?.report($0) }
+        cutting = session
+        session.look()
+    }
+
+    func cancelCut() { cutting = nil }
+
+    func finishCut() async {
+        guard let session = cutting, session.isPossible else { return }
+        cutting = nil
+        runningTool = .cut
+        defer { runningTool = nil }
+        await perform { [self] in
+            let before = now
+            guard let result = try await engine.cut(session.model.id, with: session.cut, in: project) else { return }
+            let halves = [result.upper, result.lower].compactMap(\.self) + result.dowels
+            try await settle(halves, moving: halves.count > 1 ? halves : [], before)
+            if !result.open.isEmpty {
+                tell(Notice(title: String(localized: "The Model Has Holes"), text: String(localized: "So the cut has holes too, and can print badly. Check the preview.")))
+            }
+        }
+    }
+
+    /// For models that came from another one, which is gone.
+    private func settle(_ new: [ObjectID], moving: [ObjectID], _ before: State) async throws {
+        revision += 1
+        for id in new {
+            keys[id] = nextKey
+            nextKey += 1
+        }
+        let outside = moving.isEmpty ? [] : try await engine.arrange(moving, in: project)
+        try await keep(new)
+        history.record(before)
+        try await reloadModels()
+        selected = new.count == 1 ? new[0] : nil
+        tellOutside(outside)
+    }
+
     // MARK: Simplifying
 
     /// Fewer triangles for a model that looks nearly the same. What is painted on it gets lost.
@@ -960,18 +1041,14 @@ final class Workspace {
         runningTool = .simplify
         defer { runningTool = nil }
         await perform { [self] in
-            let before = items, triangles = try await engine.simplify(id, in: project, to: limit)
+            let before = now, triangles = try await engine.simplify(id, in: project, to: limit)
             guard triangles < old.object.triangles else {
                 return tell(Notice(title: String(localized: "Nothing to Simplify"), text: String(localized: "“\(old.object.name)” has \(old.object.triangles) triangles and needs them for this level.")))
             }
             revision += 1
-            // Its mesh is another one.
-            let wasSelected = selected == id
-            models.removeAll { $0.id == id }
-            try await reloadModels()
-            if wasSelected { selected = id }
             try await keep(id)
             history.record(before)
+            try await reloadModels()
             tell(Notice(title: String(localized: "Simplified"), text: String(localized: "“\(old.object.name)” has \(triangles) triangles now, before \(old.object.triangles).")))
         }
     }
@@ -982,10 +1059,10 @@ final class Workspace {
     final class ObjectSettingsSession: Identifiable {
         let id: ObjectID
         let settings: SettingsModel
-        fileprivate let before: [Item]
+        fileprivate let before: State
         fileprivate var hasChanged = false
 
-        fileprivate init(id: ObjectID, settings: SettingsModel, before: [Item]) {
+        fileprivate init(id: ObjectID, settings: SettingsModel, before: State) {
             self.id = id
             self.settings = settings
             self.before = before
@@ -994,7 +1071,7 @@ final class Workspace {
 
     func openSettings(of id: ObjectID) async {
         guard !isBusy, objectSettings == nil, models.contains(where: { $0.id == id }) else { return }
-        let session = ObjectSettingsSession(id: id, settings: SettingsModel(engine: engine, object: id, in: project), before: items)
+        let session = ObjectSettingsSession(id: id, settings: SettingsModel(engine: engine, object: id, in: project), before: now)
         do { try await session.settings.load() } catch { return report(error) }
         session.settings.changed = { [weak self, weak session] _ in
             self?.revision += 1
@@ -1019,10 +1096,10 @@ final class Workspace {
         await session.settings.finishChanges()
         guard session.hasChanged else { return }
         await perform { [self] in
-            try await reloadModels()
             guard models.contains(where: { $0.id == session.id }) else { return }
             try await keep(session.id)
             history.record(session.before)
+            try await reloadModels()
         }
     }
 
@@ -1050,7 +1127,7 @@ final class Workspace {
         await session.finish()
         painting = nil
         await perform { [self] in
-            let before = beforePainting ?? items, wasSaved = beforePainting != nil
+            let before = beforePainting ?? now, wasSaved = beforePainting != nil
             beforePainting = nil
             var failed: (any Error)?
             if keeps {
@@ -1059,7 +1136,6 @@ final class Workspace {
                         revision += 1
                         try await keep(session.model.id)
                         history.record(before)
-                        if let i = models.firstIndex(where: { $0.id == session.model.id }) { models[i].paint = nil }
                         try await reloadModels()
                     }
                 } catch { failed = error }
@@ -1090,52 +1166,52 @@ final class Workspace {
 
     // MARK: Undo
 
-    private var items: [Item] { models.compactMap { model in sources[model.key].map { Item(key: model.key, source: $0, placement: model.object.placement) } } }
+    private var now: State {
+        let items = models.compactMap { model in sources[model.key].map { Item(key: model.key, source: $0, placement: model.object.placement, id: model.id) } }
+        return State(snapshot: latest, items: items, filaments: selection.filaments.count, stripped: stripped)
+    }
 
     /// A painting or the settings of a model are one step, and that is not finished.
-    private var canStep: Bool { restorings == 0 && !isOpening && painting == nil && objectSettings == nil }
+    private var canStep: Bool { restorings == 0 && !isOpening && painting == nil && cutting == nil && objectSettings == nil }
     var canUndo: Bool { history.canUndo && canStep }
     var canRedo: Bool { history.canRedo && canStep }
 
     func undo() async { await restore { $0.undo(from: $1) } }
     func redo() async { await restore { $0.redo(from: $1) } }
 
-    private func restore(_ step: @escaping (inout PlateHistory<[Item]>, [Item]) -> [Item]?) async {
-        guard painting == nil, objectSettings == nil else { return }
+    private func restore(_ step: @escaping (inout PlateHistory<State>, State) -> State?) async {
+        guard painting == nil, cutting == nil, objectSettings == nil else { return }
         restorings += 1
         defer { restorings -= 1 }
         await perform { [self] in
-            guard let target = step(&history, items) else { return }
+            guard let target = step(&history, now) else { return }
             try await go(to: target)
         }
     }
 
-    private func go(to target: [Item]) async throws {
+    private func go(to target: State) async throws {
         do {
-            let staying = models.filter { model in target.contains { $0.key == model.key && $0.source == sources[model.key] } }
-            for model in models where !staying.contains(where: { $0.key == model.key }) { try await engine.removeObject(model.id, from: project) }
-            try await bringBack(target.filter { item in !staying.contains { $0.key == item.key } })
+            guard let snapshot = target.snapshot else { return }
+            try await engine.restore(snapshot, in: project)
+            for item in target.items {
+                keys[item.id] = item.key
+                sources[item.key] = item.source
+            }
+            stripped = target.stripped
+            // With fewer filaments than then, the engine has taken some away.
+            if selection.filaments.count < target.filaments { stripped.formUnion(target.items.filter { !$0.source.content.isEmpty }.map(\.key)) }
             for object in try await engine.objects(in: project) {
-                if let item = target.first(where: { $0.key == keys[object.id] }), item.placement != object.placement {
+                if let item = target.items.first(where: { $0.id == object.id }), item.placement != object.placement {
                     try await engine.placeObject(object.id, at: item.placement, in: project)
                 }
             }
             revision += 1
             try await reloadModels()
+            if selection.filaments.count > target.filaments { try await completeStripped() }
         } catch {
             revision += 1
             try? await reloadModels()
             throw error
-        }
-    }
-
-    /// Loads removed models again from our copies. A file brings all its objects, so the ones not wanted go again.
-    private func bringBack(_ missing: [Item]) async throws {
-        for items in Dictionary(grouping: missing, by: { [$0.source.file.path, "\($0.source.plate ?? 0)"] }).values {
-            let file = items[0].source.file
-            // No step brings back two copies of the same object.
-            for item in items { sources[item.key] = item.source }
-            try await load(file, Dictionary(uniqueKeysWithValues: items.map { ($0.key, $0.source) }))
         }
     }
 
@@ -1158,27 +1234,35 @@ final class Workspace {
 
     /// Deletes the files of models that no step needs any more.
     private func forgetUnused() {
-        let items = history.states.joined(), used = Set(models.map(\.key)).union(items.map(\.key))
+        // A painting, or the settings of a model, can still go back to where they began.
+        let items = (history.states + [beforePainting, objectSettings?.before].compactMap(\.self)).flatMap(\.items), used = Set(models.map(\.key)).union(items.map(\.key))
         sources = sources.filter { used.contains($0.key) }
         keys = keys.filter { used.contains($0.value) }
-        // A painting, or the settings of a model, can still go back to where they began.
-        let open = (beforePainting ?? []) + (objectSettings?.before ?? [])
-        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(open.map(\.source.file)).union(offeredPlates.map(\.file))
-        for file in files.subtracting(needed) { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let needed = Set(sources.values.map(\.file)).union(items.map(\.source.file)).union(offeredPlates.map(\.file))
+        // Each is alone in a folder of ours. Nothing else may ever be deleted here.
+        for folder in files.subtracting(needed).map({ $0.deletingLastPathComponent() }) where folder.deletingLastPathComponent().standardizedFileURL.path == modelsFolder.standardizedFileURL.path {
+            try? FileManager.default.removeItem(at: folder)
+        }
         files = needed
     }
 
-    /// Keeps a model as it is now in a file of ours, after it was painted or changed in another way than placing it. Undo and the
-    /// next launch bring it back from there.
-    private func keep(_ id: ObjectID) async throws {
-        guard let key = keys[id], let index = try await engine.objects(in: project).firstIndex(where: { $0.id == id }) else { return }
-        let folder = (plateStore?.modelsFolder ?? Self.temporaryModels).appending(path: UUID().uuidString), file = folder.appending(path: "changed.3mf")
+    /// Keeps models as they are now in a file of ours, after they were painted or changed in another way than placing them. The
+    /// next launch, and a copy of them, come from there.
+    private func keep(_ ids: ObjectID...) async throws { try await keep(ids) }
+
+    private func keep(_ ids: [ObjectID]) async throws {
+        let objects = try await engine.objects(in: project).map(\.id)
+        let kept = ids.compactMap { id in keys[id].flatMap { key in objects.firstIndex(of: id).map { (key: key, index: $0) } } }
+        guard !kept.isEmpty else { return }
+        let folder = modelsFolder.appending(path: UUID().uuidString), file = folder.appending(path: "changed.3mf")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try await engine.exportProject(project, to: file)
         files.insert(file)
-        sources[key] = Source(version: nextVersion, file: file, index: index, content: [.settings, .painting, .places])
-        nextVersion += 1
-        stripped.remove(key)
+        for (key, index) in kept {
+            sources[key] = Source(version: nextVersion, file: file, index: index, content: [.settings, .painting, .places])
+            nextVersion += 1
+            stripped.remove(key)
+        }
         try await gather(in: file)
     }
 
@@ -1256,15 +1340,15 @@ final class Workspace {
         runningTool = tool
         defer { runningTool = nil }
         await perform { [self] in
-            let before = items, ids = id.map { [$0] }
+            let before = now, ids = id.map { [$0] }
             var outside: [ObjectID] = []
             switch tool {
             case .orient: try await engine.orient(ids, in: project)
             case .arrange: outside = try await engine.arrange(ids, in: project)
-            case .simplify: break // has its own way, see `simplify`
+            case .simplify, .split, .cut: break // have their own ways
             }
             try await reloadModels()
-            if items != before {
+            if now != before {
                 revision += 1
                 history.record(before)
             }
@@ -1288,7 +1372,11 @@ final class Workspace {
             try await engine.placeObject(object.id, at: placement, in: project)
         }
         revision += 1
-        history.update { $0.map { item in var item = item; item.placement.position += SIMD3(shift, 0); return item } }
+        history.update { state in
+            var state = state
+            for i in state.items.indices { state.items[i].placement.position += SIMD3(shift, 0) }
+            return state
+        }
     }
 
     func center(_ model: Model) {
@@ -1321,7 +1409,7 @@ final class Workspace {
     /// - Parameter continuing: part of the same gesture as the call before, which undo takes back as a whole.
     func place(_ id: ObjectID, at placement: ObjectPlacement, continuing: Bool = false) {
         guard !isBusy, let model = models.first(where: { $0.id == id }), continuing || model.object.placement != placement else { return }
-        if !continuing { history.record(items) }
+        if !continuing { history.record(now) }
         wanted[id] = placement
         guard placing == nil else { return }
         placing = enqueue { [self] in
@@ -1337,6 +1425,7 @@ final class Workspace {
                 }
             }
             placing = nil
+            latest = try? await engine.snapshot(of: project)
             await updatePicture()
         }
     }

@@ -109,6 +109,19 @@ nonisolated enum AccessibilityID {
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 
+    enum Cut {
+        static let open = "cut.open"
+        static let cancel = "cut.cancel"
+        static let start = "cut.start"
+        static let axis = "cut.axis"
+        static let position = "cut.position"
+        static let kept = "cut.kept"
+        static let joint = "cut.joint"
+        static let clear = "cut.clear"
+        static let problem = "cut.problem"
+        static let split = "cut.split"
+    }
+
     enum ObjectSettings {
         static let open = "objectSettings.open"
         static let filament = "objectSettings.filament"

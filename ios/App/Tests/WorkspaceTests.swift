@@ -121,6 +121,82 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Splitting and cutting
+
+    @Test func aModelCanBeCutInTwo() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl")])
+        w.startCut(w.models[0].id)
+        var session = try #require(w.cutting)
+        await session.finish()
+        #expect(session.isPossible && session.problem == nil && session.position == 10 && session.outlines.count == 2)
+        #expect(w.isBusy && !w.canUndo)
+        w.cancelCut()
+        #expect(w.models.count == 1 && !w.isBusy)
+
+        w.startCut(w.models[0].id)
+        session = try #require(w.cutting)
+        session.joint = .connectors(.plug)
+        session.touch(fromAbove)
+        await session.finish()
+        #expect(session.connectors == [[128, 128, 10]] && session.isPossible)
+        session.touch(Ray(origin: [5, 5, 100], direction: [0, 0, -1]))
+        await session.finish()
+        #expect(!session.isPossible && session.problem != nil)
+        session.joint = .none
+        session.position = 5
+        await session.finish()
+        await w.finishCut()
+        #expect(w.failure == nil && w.cutting == nil && w.models.count == 2)
+        #expect(w.models.map { $0.object.size[2].rounded() }.sorted() == [5, 15])
+        let boxes = try w.models.map { try #require($0.footprint) }
+        #expect(!boxes[0].overlaps(boxes[1]))
+        let halves = state(w)
+
+        await w.undo()
+        #expect(w.models.count == 1 && w.models[0].object.size == [20, 20, 20])
+        await w.redo()
+        #expect(state(w) == halves)
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.models.count == 2 && next.models.map { $0.object.size[2].rounded() }.sorted() == [5, 15] && next.failure == nil)
+
+        // Only one half.
+        w.startCut(w.models[0].id)
+        session = try #require(w.cutting)
+        session.axis = .x
+        session.kept = .lower
+        await session.finish()
+        await w.finishCut()
+        #expect(w.models.count == 2 && w.failure == nil)
+    }
+
+    @Test func aModelInPiecesCanBeSplit() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl")])
+        await w.split(w.models[0].id)
+        #expect(w.models.count == 1 && w.notice != nil && !w.canRedo)
+        w.closeNotice()
+        // Two boxes in one file.
+        var text = ""
+        for (n, x) in [0, 30].enumerated() {
+            for c in 0..<8 { text += "v \(x + (c & 1) * 10) \((c >> 1 & 1) * 10) \((c >> 2 & 1) * 10)\n" }
+            for f in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] { text += "f " + f.map { "\($0 + 1 + 8 * n)" }.joined(separator: " ") + "\n" }
+        }
+        let file = URL.temporaryDirectory.appending(path: "two-\(UUID().uuidString).obj")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        await w.open([file])
+        await w.split(w.models[1].id)
+        #expect(w.models.count == 3 && w.failure == nil && w.notice == nil)
+        await w.undo()
+        #expect(w.models.count == 2)
+        await w.redo()
+        #expect(w.models.count == 3)
+    }
+
     // MARK: Filaments of models
 
     private func giveFilament(_ slot: Int, _ w: Workspace) async throws {
