@@ -87,23 +87,31 @@ add_subdirectory(${REPO_DIR}/src/libslic3r ${CMAKE_BINARY_DIR}/libslic3r)
 target_sources(libslic3r PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/compat/OpenVDBUtils.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/nanosvg.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/compat/reserve_moves.cpp
     ${REPO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp # used by FlushVolCalc.cpp
 )
 
-# Compiles a copy of one of the engine's sources in which "right" stands for "wrong". Stops when upstream has changed that.
-function(correct_engine_source source wrong right)
+# Compiles a copy of one of the engine's sources in which "right" stands for "wrong", for each such pair. Stops when
+# upstream has changed one of them.
+function(correct_engine_source source)
     set(_original ${REPO_DIR}/src/libslic3r/${source})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_original})
-    file(READ ${_original} _text)
-    string(REPLACE "${wrong}" "${right}" _corrected "${_text}")
+    file(READ ${_original} _corrected)
     get_target_property(_sources libslic3r SOURCES)
-    if (_corrected STREQUAL _text OR NOT source IN_LIST _sources)
-        message(FATAL_ERROR "${source} has changed. Look whether it still needs the correction in ios/CMakeLists.txt.")
-    endif ()
+    math(EXPR _last "${ARGC} - 2")
+    foreach (_wrong RANGE 1 ${_last} 2)
+        math(EXPR _right "${_wrong} + 1")
+        set(_text "${_corrected}")
+        string(REPLACE "${ARGV${_wrong}}" "${ARGV${_right}}" _corrected "${_text}")
+        if (_corrected STREQUAL _text OR NOT source IN_LIST _sources)
+            message(FATAL_ERROR "${source} has changed. Look whether it still needs the correction in ios/CMakeLists.txt.")
+        endif ()
+    endforeach ()
     get_filename_component(_name ${source} NAME)
     get_filename_component(_folder ${_original} DIRECTORY)
     set(_copy ${CMAKE_BINARY_DIR}/fixed/${_name})
-    file(CONFIGURE OUTPUT ${_copy} CONTENT "${_corrected}" @ONLY)
+    file(WRITE ${_copy}.new "${_corrected}")
+    configure_file(${_copy}.new ${_copy} COPYONLY) # only when it is different, or it would be built again each time
     list(REMOVE_ITEM _sources ${source})
     set_property(TARGET libslic3r PROPERTY SOURCES ${_sources} ${_copy})
     set_source_files_properties(${_copy} TARGET_DIRECTORY libslic3r PROPERTIES INCLUDE_DIRECTORIES ${_folder})
@@ -121,6 +129,18 @@ correct_engine_source(GCode/RetractWhenCrossingPerimeters.cpp
 correct_engine_source(GCode.cpp
     "layers_to_print.reserve(object.layers().size() + object.support_layers().size())"
     "layers_to_print.reserve(object.layers().size() + object.support_layers().size() + object.belt_brim_prologue().size())")
+
+# See compat/reserve_moves.cpp. This is the last thing the engine prepares before it writes the first G-code.
+correct_engine_source(GCode/GCodeProcessor.cpp
+    "void GCodeProcessor::configure_exclusion_volume_path_check(const PrintConfig &config)
+{
+"
+    "void reserve_moves(std::vector<GCodeProcessorResult::MoveVertex> &moves, const Print *print);
+
+void GCodeProcessor::configure_exclusion_volume_path_check(const PrintConfig &config)
+{
+    reserve_moves(m_result.moves, m_print);
+")
 
 # --- Our core --------------------------------------------------------------------------------------------------------
 
