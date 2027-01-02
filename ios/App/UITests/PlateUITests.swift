@@ -143,7 +143,12 @@ final class PlateUITests: AppUITestCase {
     private func scrollMenu(to item: XCUIElement) {
         let first = app.buttons[AccessibilityID.Plate.orient].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5))
-        for _ in 0..<3 where !item.exists || !item.isHittable { app.buttons["Simplify"].firstMatch.swipeUp(velocity: .slow) }
+        // The first one goes away with the first move.
+        let frame = first.frame, zero = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<3 where !item.exists || !item.isHittable {
+            let start = zero.withOffset(CGVector(dx: frame.midX, dy: app.frame.height * 0.7))
+            start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -180)), withVelocity: .fast, thenHoldForDuration: 0)
+        }
         item.tap()
     }
 
