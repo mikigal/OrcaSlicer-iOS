@@ -34,9 +34,8 @@
 # prime tower it keeps room for one on 36 plates, which gives other places on the first one, so there is no case for that.
 # The "calibration" cases save a test print as a project, and both programs slice that file: what stays of a calibration in a file
 # has to mean the same in both. The command line cannot make calibrations. So the G-code of the calibration itself is compared
-# with the same file, without the lines that only a calibration has; see compare_calibration.py. Two things cannot be compared:
-# the lines of a PA pattern, which the core reads from the file only with its plate (test_calibration.cpp does that), and the lines
-# of a PA line test, which are in no file.
+# with the same file, without the lines that only a calibration has; see compare_calibration.py. Only the lines of a PA line test
+# cannot be compared, because they are in no file.
 # Labels and the settings block are left out of the comparison: object ids and colours differ by design.
 # The cases without changed settings, "objects" and "plates" also compare the sliced 3MF, which printers of Bambu Lab take; see
 # compare_sliced.py.
@@ -220,13 +219,9 @@ compare_calibration() { # kind, options
     {
         "${core[@]}" --data "$work/core-data" "${presets[@]}" --calibration "$kind" "$@" --export-3mf "$work/saved.3mf" --output "$work/calibration.gcode" &&
         "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" "$work/saved.3mf" < /dev/null &&
-        "${core[@]}" --data "$work/opened-data" --settings-from "$work/saved.3mf" --take-over --output "$work/core.gcode" "$work/saved.3mf"
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/saved.3mf" --file-plate 1 --take-over --output "$work/core.gcode" "$work/saved.3mf"
     } > "$work/log.txt" 2>&1 || { echo "calibration-$kind: FAILED, see $work/log.txt" >&2; return 1; }
-    if [ "$kind" = pressureAdvancePattern ]; then
-        toolpaths "$work/plate_1.gcode" > "$work/desktop.txt"
-    else
-        compare_toolpaths "calibration-$kind" || return 1
-    fi
+    compare_toolpaths "calibration-$kind" || return 1
     [ "$kind" != pressureAdvanceLine ] || return 0
     toolpaths "$work/calibration.gcode" > "$work/calibration.txt"
     python3 "$scripts/compare_calibration.py" "$kind" "$work/desktop.txt" "$work/calibration.txt"
