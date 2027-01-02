@@ -122,11 +122,13 @@ actor BambuChannel {
         if let failure { throw failure }
         let events = events()
         let number = try await send("print", command, values, isOrder: true)
-        let answer = try await within(limits.answer, orThrow: PrinterError(.interrupted, "The printer did not confirm. Look at its screen to see what it does.")) { () async throws(PrinterError) in
+        let noAnswer = PrinterError(.interrupted, "The printer did not confirm. Look at its screen to see what it does.")
+        let answer = try await within(limits.answer, orThrow: noAnswer) { () async throws(PrinterError) in
             for await event in events {
                 if case .answer(let answer) = event, answer["sequence_id"]?.text == number, answer["command"]?.text == command { return answer }
             }
-            throw await self.failure ?? .canceled
+            // The order is on its way or was even carried out.
+            throw noAnswer
         }
         let result = answer["result"]?.text ?? "", reason = answer["reason"]?.text ?? "", code = answer["err_code"]?.int ?? 0
         // Some firmware answers without a result.

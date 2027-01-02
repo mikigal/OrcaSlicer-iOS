@@ -25,7 +25,7 @@ struct BambuLimits: Sendable {
     /// Until the printer has written a complete file. The H2D takes more than 30 seconds (community notes, unofficial).
     var confirmation: Duration = .seconds(120)
     /// For deleting what is left of a broken transfer.
-    var cleanUp: Duration = .seconds(8)
+    var cleanUp: Duration = .seconds(10)
     /// Until an accepted print shows up in the state.
     var start: Duration = .seconds(10)
     var keepAlive: Duration = .seconds(20)
@@ -59,10 +59,11 @@ struct BambuTarget: Sendable {
         }
         host = NWEndpoint.Host(name)
         self.ports = ports
-        let serial = printer.serialNumber?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        // Both end up in commands, so nothing else may get there. Printers use letters and digits only.
+        let serial = printer.serialNumber?.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? ""
         serialNumber = serial.isEmpty ? nil : serial
         certificate = printer.certificate
-        self.secret = secret
+        self.secret = PrinterSecret(secret.value.filter { !$0.isWhitespace && !$0.isNewline })
         self.limits = limits
     }
 

@@ -34,24 +34,23 @@ struct BambuUpload {
         }
         defer { try? handle.close() }
         let client = try await FTPSClient.open(target)
-        var temporary = name + ".part"
+        var temporary = name + ".part", left: [String] = []
         do throws(PrinterError) {
             if try await !client.canRename(temporary) { temporary = name }
+            left = [temporary]
             try await client.upload(handle, size: size, as: temporary, progress: progress)
             // Servers take a connection that broke off for the end of the file.
             if let stored = try await client.size(of: temporary), stored != size { throw .brokenOff }
             if temporary != name {
                 // Not every file system replaces a file when another one gets its name.
                 _ = try await client.delete(name)
+                // If the answer gets lost, it may have either name.
+                left.append(name)
                 try await client.rename(temporary, to: name)
-            }
-            if Task.isCancelled {
-                temporary = name
-                throw .canceled
             }
         } catch {
             client.cancel()
-            await delete(temporary)
+            await delete(left)
             throw error
         }
         progress(1)
@@ -59,25 +58,29 @@ struct BambuUpload {
     }
 
     /// Uses a connection of its own, because the one of the transfer may be broken. Also works in a cancelled task.
-    func delete(_ name: String) async {
+    func delete(_ names: [String]) async {
+        if names.isEmpty { return }
         try? await toTheEnd { [target] () async throws(PrinterError) in
             try await within(target.limits.cleanUp, orThrow: .silent) { () async throws(PrinterError) in
                 while !Task.isCancelled {
-                    if await Self.tryToDelete(name, target) { return }
+                    if await Self.tryToDelete(names, target) { return }
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
         }
     }
 
-    /// True when the file is gone.
-    private static func tryToDelete(_ name: String, _ target: BambuTarget) async -> Bool {
+    /// True when they are gone.
+    private static func tryToDelete(_ names: [String], _ target: BambuTarget) async -> Bool {
         do throws(PrinterError) {
             let client = try await FTPSClient.open(target)
             defer { client.cancel() }
-            if try await client.delete(name) { return true }
-            // A printer may refuse because it is still busy with the broken transfer.
-            return try await client.size(of: name) == nil
+            var areGone = true
+            for name in names where try await !client.delete(name) {
+                // A printer may refuse because it is still busy with the broken transfer.
+                if try await client.size(of: name) != nil { areGone = false }
+            }
+            return areGone
         } catch { return false }
     }
 }

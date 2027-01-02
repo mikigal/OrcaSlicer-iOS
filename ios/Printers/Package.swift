@@ -10,7 +10,7 @@ let package = Package(
         // Called like the app's framework, so that the sources import the same module in both places. Here it has only the
         // protocols for printers: the file in Interface is a link to the one of the app lane.
         .target(name: "SlicerEngine", path: "Interface"),
-        .target(name: "BambuPrinters", dependencies: ["SlicerEngine"], path: "Bambu"),
+        .target(name: "BambuPrinters", dependencies: ["SlicerEngine"], path: "Bambu", exclude: ["README.md"]),
         .testTarget(name: "BambuPrintersTests", dependencies: ["BambuPrinters", "SlicerEngine"], path: "Tests/Bambu"),
     ]
 )

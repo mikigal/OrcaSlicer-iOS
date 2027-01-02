@@ -103,8 +103,12 @@ actor FTPSClient {
         return reply.code == 213 ? Int(reply.text.trimmingCharacters(in: .whitespaces)) : nil
     }
 
-    /// Asks for the first half of a renaming. A server that knows the command says at most that the file is missing.
-    func canRename(_ name: String) async throws(PrinterError) -> Bool { try await command("RNFR \(name)").code / 10 != 50 }
+    /// Asks for the first half of a renaming, for a file that does not exist. A server that can do it says that it is missing.
+    /// vsftpd has the same number for commands that its settings forbid.
+    func canRename(_ name: String) async throws(PrinterError) -> Bool {
+        let reply = try await command("RNFR \(name)")
+        return reply.code / 10 != 50 && !reply.text.localizedCaseInsensitiveContains("denied")
+    }
 
     func rename(_ name: String, to new: String) async throws(PrinterError) {
         let first = try await command("RNFR \(name)")
@@ -176,7 +180,8 @@ actor FTPSClient {
             if now > arrived {
                 arrived = now
                 lastMove = .now
-                progress(min(Double(arrived) / Double(size), 1))
+                // The rest is for the time until the printer has written and confirmed everything.
+                progress(min(Double(arrived) / Double(size), 1) * 0.99)
             }
             if lastMove.duration(to: .now) > (arrived < size ? limits.stall : limits.confirmation) { return }
         }

@@ -88,6 +88,8 @@ actor MQTTClient {
     /// nobody wants a print to start a second time.
     func publish(_ payload: Data, to topic: String, isOrder: Bool) async throws(PrinterError) {
         if let failure { throw failure }
+        // Writing in a cancelled task would end the connection, which others may be using.
+        if Task.isCancelled { throw .canceled }
         if isOrder { number = number == .max ? 1 : number + 1 }
         try await stream.write(MQTTPacket.publish(payload, to: topic, number: isOrder ? number : nil))
     }
