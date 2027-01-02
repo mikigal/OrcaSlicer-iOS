@@ -141,6 +141,29 @@ struct BonjourTests {
         await wait(results) { $0.printers.map(\.name) == ["b \(mark)", "c \(mark)"] }
     }
 
+    @Test func whereAServiceIs() async throws {
+        let services = PretendedServices(), name = "Moonraker @ \(services.mark)", queue = DispatchQueue(label: "test")
+        try services.announce(.moonraker, name, port: 7125)
+        func answers(_ type: String) -> (BonjourQuestion, AsyncStream<BonjourQuestion.Answer?>) {
+            let (stream, output) = AsyncStream.makeStream(of: BonjourQuestion.Answer?.self)
+            let question = BonjourQuestion(name, type, "local.", isOnlyThisDevice: true, on: queue) { _, answer in output.yield(answer) }
+            return (question, stream)
+        }
+        let (question, stream) = answers(BonjourType.moonraker.rawValue), (wrong, refusal) = answers("not a type")
+        queue.sync {
+            question.start()
+            wrong.start()
+        }
+        let answer = await stream.first { _ in true }
+        #expect(answer??.host == services.host + "." && answer??.port == 7125)
+        let refused = await refusal.first { _ in true }
+        #expect(refused != nil && refused! == nil)
+        queue.sync {
+            question.cancel()
+            wrong.cancel()
+        }
+    }
+
     // MARK: Problems
 
     /// The system of a Mac does not refuse, so this pretends its answers.
@@ -169,11 +192,9 @@ struct BonjourTests {
         #expect(await reports.next() == SearchReport(problem: .bonjourFailed))
         try services.announce(.moonraker, "Moonraker @ \(services.mark)", port: 7125)
         // Whoever finds something is allowed to. Where the printer is comes a little later.
-        var last = await reports.next()
-        #expect(last == SearchReport())
-        while last?.announcements.isEmpty == true { last = await reports.next() }
-        #expect(last?.announcements.count == 1)
-        #expect(last?.problem == nil)
+        #expect(await reports.next() == SearchReport())
+        let last = await reports.next()
+        #expect(last?.announcements.count == 1 && last?.problem == nil)
         await browser.stop()
     }
 

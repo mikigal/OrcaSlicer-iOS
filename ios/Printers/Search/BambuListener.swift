@@ -69,7 +69,7 @@ actor BambuListener {
     }
 
     private func report() {
-        let new = SearchReport(announcements: notices.announcements, problem: ears.count < options.bambuPorts.count ? .bambuFailed : nil)
+        let new = SearchReport(announcements: notices.announcements.sorted { $0.printer.id < $1.printer.id }, problem: ears.count < options.bambuPorts.count ? .bambuFailed : nil)
         guard new != last, !isStopped else { return }
         last = new
         output.yield(new)

@@ -37,7 +37,7 @@ struct BonjourService: Sendable, Equatable {
         case .prusalink:
             return BonjourPrinter(.prusalink, name: Self.device(name), path: record["path"], rank: 0)
         case .octoprint:
-            // Only this one means the printer. In the name of an OctoPrint a person can write what they like.
+            // OctoPrint puts the words of a person behind its own, so a name that begins like this is not from there.
             if name.hasPrefix("PrusaLink") { return BonjourPrinter(.prusalink, name: Self.device(name), path: record["path"], rank: 1) }
             // The desktop app leaves out this printer, which works with resin.
             if record["model"] == "SL1" { return nil }

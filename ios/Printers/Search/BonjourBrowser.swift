@@ -32,6 +32,7 @@ actor BonjourBrowser {
     private var isStopped = false
     private var entries: [Name: Entry] = [:]
     private var problem: PrinterSearchProblem?
+    private var last: SearchReport?
 
     static func reports(of type: BonjourType, _ options: SearchOptions) -> AsyncStream<SearchReport> {
         let (stream, output) = AsyncStream.makeStream(of: SearchReport.self, bufferingPolicy: .bufferingNewest(1))
@@ -76,8 +77,10 @@ actor BonjourBrowser {
     }
 
     private func report() {
-        guard !isStopped else { return }
-        output.yield(SearchReport(announcements: entries.values.compactMap(\.announcement), problem: problem))
+        let new = SearchReport(announcements: entries.values.compactMap(\.announcement).sorted { $0.printer.id < $1.printer.id }, problem: problem)
+        guard new != last, !isStopped else { return }
+        last = new
+        output.yield(new)
     }
 
     // MARK: State
@@ -130,9 +133,9 @@ actor BonjourBrowser {
             default: nil
             }
         })
+        let services = results.compactMap { result in name(of: result).map { ($0, result) } }
         var found: [Name: BonjourPrinter] = [:]
-        for result in results {
-            guard let name = name(of: result) else { continue }
+        for (name, result) in services {
             found[name] = BonjourService(type: type, name: name.service, record: Self.record(of: result)).printer
         }
         // Always the same ones.
@@ -147,7 +150,8 @@ actor BonjourBrowser {
             entries[name] = Entry(printer: printer, announcement: entries[name]?.announcement)
             ask(for: name)
         }
-        if !results.isEmpty { problem = nil }
+        // Also when it is no printer: the search works.
+        if !services.isEmpty { problem = nil }
         report()
     }
 
