@@ -4,27 +4,60 @@ import SwiftUI
 struct PrintersScreen: View {
     let store: PrinterStore
     @State private var isAdding = false
+    @State private var shown: UUID?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var isWide: Bool { sizeClass == .regular }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if store.printers.isEmpty { empty } else { list }
-            }
-            .navigationTitle("Printers")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Add Printer", systemImage: "plus") { isAdding = true }.accessibilityIdentifier(AccessibilityID.Printers.add)
+        Group {
+            if store.printers.isEmpty {
+                NavigationStack { empty.modifier(title) }
+            } else {
+                // One split view for every width, see SettingsScreen.
+                NavigationSplitView(columnVisibility: .constant(.all)) {
+                    list.modifier(title).toolbar(removing: .sidebarToggle)
+                } detail: {
+                    // A new screen for each printer: a question about the old one must not act on the new one.
+                    NavigationStack { if let shown { PrinterScreen(store: store, id: shown).readableRows(isWide) } }.id(shown)
                 }
+                .navigationSplitViewStyle(.balanced)
+                .background(Color(.systemGroupedBackground))
             }
-            .sheet(isPresented: $isAdding) { AddPrinterSheet(store: store) }
-            .navigationDestination(for: UUID.self) { PrinterScreen(store: store, id: $0) }
         }
+        .sheet(isPresented: $isAdding) { AddPrinterSheet(store: store) }
         .accessibilityIdentifier(AccessibilityID.Printers.screen)
+        .onChange(of: Selection(isWide: isWide, printers: store.printers.map(\.id)), initial: true) {
+            if let id = shown, !store.printers.contains(where: { $0.id == id }) { shown = nil }
+            // Two columns with an empty one look broken.
+            if isWide, shown == nil { shown = store.printers.first?.id }
+        }
         // Only while the list is there: every connection costs the printer and the battery.
         .task(id: store.printers) {
             await withTaskGroup(of: Void.self) { group in
                 for printer in store.printers { group.addTask { await store.watch(printer) } }
             }
+        }
+    }
+
+    /// What decides which printer is shown.
+    private struct Selection: Equatable {
+        let isWide: Bool
+        let printers: [UUID]
+    }
+
+    private var title: Title { Title { isAdding = true } }
+
+    private struct Title: ViewModifier {
+        let add: () -> Void
+
+        func body(content: Content) -> some View {
+            content
+                .navigationTitle("Printers")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Add Printer", systemImage: "plus", action: add).accessibilityIdentifier(AccessibilityID.Printers.add)
+                    }
+                }
         }
     }
 
@@ -43,13 +76,14 @@ struct PrintersScreen: View {
     }
 
     private var list: some View {
-        List {
+        List(selection: Binding(get: { shown }, set: { if $0 != nil || !isWide { shown = $0 } })) {
             if store.isSimulated { SimulatedNote() }
             ForEach(store.printers) { printer in
-                NavigationLink(value: printer.id) { PrinterRow(printer: printer, state: store.states[printer.id]) }
+                NavigationLink(value: printer.id) { PrinterRow(printer: printer, state: store.states[printer.id], isSelected: isWide && printer.id == shown) }
                     .accessibilityIdentifier(AccessibilityID.Printers.printer(printer.name))
             }
         }
+        .tint(isWide ? .action : nil)
     }
 }
 
@@ -77,6 +111,10 @@ struct Note: View {
 struct PrinterRow: View {
     let printer: Printer
     let state: PrinterState?
+    /// In the list beside the printer. Its background is blue, and its text white.
+    var isSelected = false
+
+    private var secondary: AnyShapeStyle { isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.subdued) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -84,10 +122,10 @@ struct PrinterRow: View {
             if let state {
                 Label(state.progressText.map { "\(state.title), \($0)" } ?? state.title, systemImage: state.symbol)
                     .font(.subheadline)
-                    .foregroundStyle(Color.subdued)
+                    .foregroundStyle(secondary)
                 if state.hasPrint, let progress = state.progress { ProgressView(value: progress).accessibilityHidden(true) }
             } else {
-                Text(printer.link.title).font(.subheadline).foregroundStyle(Color.subdued)
+                Text(printer.link.title).font(.subheadline).foregroundStyle(secondary)
             }
         }
         .padding(.vertical, 4)

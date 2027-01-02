@@ -2,14 +2,19 @@ import SlicerEngine
 import SwiftUI
 
 struct SettingsScreen: View {
-    /// A page of one kind of preset.
-    private struct Destination: Hashable {
-        let page: String
-        let kind: PresetKind
+    private enum Destination: Hashable {
+        /// A page of one kind of preset.
+        case page(String, PresetKind)
+        case about
+        /// What the search found. Only in a wide window; a narrow one shows it in place of the list.
+        case results
     }
 
     let session: EngineSession
-    @State private var path: [Destination] = []
+    @State private var shown: Destination?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var isWide: Bool { sizeClass == .regular }
+    private var detail: Destination? { isWide && !query.isEmpty ? .results : shown }
     @State private var resetting: SettingsSection?
     @State private var query = ""
     /// Made once, when the engine is ready.
@@ -18,12 +23,12 @@ struct SettingsScreen: View {
     @AppStorage("settingsMode") private var mode: SettingDefinition.Mode = .simple
 
     var body: some View {
-        NavigationStack(path: $path) {
+        Group {
             switch (session.state, SettingsLayout.bundled) {
             case (.ready(let workspace), .success(let layout)): pages(layout, workspace.settings, workspace.engineVersion)
-            case (.failed(let message), _): failure(message)
-            case (_, .failure(let error)): failure(error.localizedDescription)
-            case (.starting, _): ProgressView("Loading Presets").navigationTitle("Settings")
+            case (.failed(let message), _): NavigationStack { failure(message) }
+            case (_, .failure(let error)): NavigationStack { failure(error.localizedDescription) }
+            case (.starting, _): NavigationStack { ProgressView("Loading Presets").navigationTitle("Settings") }
             }
         }
         .accessibilityIdentifier(AccessibilityID.Settings.screen)
@@ -36,23 +41,53 @@ struct SettingsScreen: View {
     }
 
     private func pages(_ layout: SettingsLayout, _ model: SettingsModel, _ engineVersion: String) -> some View {
-        Group {
-            if query.isEmpty {
-                list(layout, model, engineVersion)
-            } else {
-                SettingsSearchResults(groups: search?.groups(for: query) ?? [], query: query, model: model, mode: mode)
+        // One split view for every width: it keeps the open page when the window changes. In a narrow window, and on an
+        // iPhone, it shows one column at a time.
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            Group {
+                if query.isEmpty || isWide {
+                    list(layout, model, engineVersion)
+                } else {
+                    results(model)
+                }
             }
-        }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "All Settings")
-        .navigationTitle("Settings")
-        .toolbar {
-            ModeMenu(mode: $mode)
-            KeyboardDone()
-        }
-        .navigationDestination(for: Destination.self) { destination in
-            if let page = layout.page(id: destination.page) {
-                SettingsPageScreen(page: page, kind: destination.kind, model: model, mode: $mode)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "All Settings")
+            .navigationTitle("Settings")
+            .toolbar(removing: .sidebarToggle)
+            .toolbar {
+                if !isWide {
+                    ModeMenu(mode: $mode)
+                    KeyboardDone()
+                }
             }
+        } detail: {
+            NavigationStack {
+                switch detail {
+                case .results:
+                    results(model)
+                        .readableRows(isWide)
+                        .navigationTitle("Settings")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ModeMenu(mode: $mode)
+                            KeyboardDone()
+                        }
+                case .page(let id, let kind):
+                    if let page = layout.page(id: id) { SettingsPageScreen(page: page, kind: kind, model: model, mode: $mode).readableRows(isWide) }
+                case .about: AboutScreen(engineVersion: engineVersion).readableRows(isWide)
+                case nil: EmptyView()
+                }
+            }
+            // A new stack for each page: an editor above the old one closes and hands over its text.
+            .id(detail)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .background(Color(.systemGroupedBackground))
+        .onChange(of: isWide, initial: true) {
+            // Two columns with an empty one look broken.
+            if isWide, shown == nil, let section = layout.presets.first, let page = section.pages.first { shown = .page(page.id, section.preset) }
+            // The results are in the first column now, and the page would cover them.
+            if !isWide, !query.isEmpty { shown = nil }
         }
         .onAppear {
             // Only the first time: this also runs when a page closes.
@@ -62,13 +97,22 @@ struct SettingsScreen: View {
             if let mode = options.settingsMode { self.mode = mode }
             if let id = options.settingsPage,
                let section = layout.presets.first(where: { $0.pages.contains { $0.id == id } }) {
-                path = [Destination(page: id, kind: section.preset)]
+                shown = .page(id, section.preset)
             }
         }
     }
 
+    private func results(_ model: SettingsModel) -> some View {
+        SettingsSearchResults(groups: search?.groups(for: query) ?? [], query: query, model: model, mode: mode)
+            .listStyle(.insetGrouped)
+    }
+
     private func list(_ layout: SettingsLayout, _ model: SettingsModel, _ engineVersion: String) -> some View {
-        List {
+        // While a search goes on no page is selected, and choosing one ends the search.
+        List(selection: Binding(get: { query.isEmpty ? shown : nil }, set: { page in
+            if page != nil { query = "" }
+            if page != nil || !isWide { shown = page }
+        })) {
             Section {
                 Text("Changes are used for slicing. They are lost when you choose another preset.")
                     .font(.footnote)
@@ -89,7 +133,7 @@ struct SettingsScreen: View {
                         .accessibilityIdentifier(AccessibilityID.Settings.filamentSlot)
                     }
                     ForEach(section.pages) { page in
-                        NavigationLink(page.title.translated, value: Destination(page: page.id, kind: section.preset))
+                        NavigationLink(page.title.translated, value: Destination.page(page.id, section.preset))
                             .accessibilityIdentifier(AccessibilityID.Settings.link(page.id))
                     }
                 } header: {
@@ -101,9 +145,10 @@ struct SettingsScreen: View {
                 }
             }
             Section {
-                NavigationLink("About") { AboutScreen(engineVersion: engineVersion) }.accessibilityIdentifier(AccessibilityID.About.open)
+                NavigationLink("About", value: Destination.about).accessibilityIdentifier(AccessibilityID.About.open)
             }
         }
+        .tint(isWide ? .action : nil)
         .accessibilityIdentifier(AccessibilityID.Settings.list)
         .confirmationDialog("Go back to the values of the preset?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
                             titleVisibility: .visible, presenting: resetting) { section in
