@@ -92,14 +92,14 @@ ios/scripts/core/record_fixture.py                # record the settings of MockE
 ios/build/macosx/core/Core/slicer-cli --resources resources --data /tmp/slicer-data --vendor BBL --printer "Bambu Lab X1 Carbon 0.4 nozzle" --output /tmp/cube.gcode tests/data/20mm_cube.obj
 ```
 
-App (needs Xcode 26 or newer with an iOS simulator runtime, and `brew install xcodegen`). Each script takes `--small` to use the small iPhone simulator:
+App (needs Xcode 26 or newer with an iOS simulator runtime, and `brew install xcodegen`). `build.sh`, `run.sh` and `test.sh` take `--small` for the small iPhone simulator and `--ipad` for the iPad:
 
 ```bash
 ios/scripts/app/build.sh                          # generate the Xcode project from ios/project.yml and build
 ios/scripts/app/run.sh --screenshot out.png       # build, install, launch, save a screenshot; --dark for dark mode
 ios/scripts/app/test.sh --quick                   # unit tests; run before every push
 ios/scripts/app/test.sh                           # unit and UI tests
-ios/scripts/app/screenshots.sh                    # UI tests on both simulators, screenshots in ios/build/Screenshots; about 8 minutes
+ios/scripts/app/screenshots.sh                    # UI tests on all three simulators, screenshots in ios/build/Screenshots; about 90 minutes
 ios/scripts/app/sim.sh open                       # show the project simulator in Simulator.app
 ios/scripts/app/benchmark-device.sh               # preview speed and memory on a real iPhone; needs its owner's approval, see the script
 ios/scripts/app/extract_settings.py --check       # which settings are on which page, and which are missing; run after an upgrade
