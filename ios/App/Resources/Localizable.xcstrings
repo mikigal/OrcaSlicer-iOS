@@ -515,6 +515,22 @@
         }
       }
     },
+    "%lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld z %2$lld"
+          }
+        }
+      }
+    },
     "%lld triangles" : {
       "localizations" : {
         "en" : {
@@ -711,6 +727,16 @@
         }
       }
     },
+    "Add Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj płytę"
+          }
+        }
+      }
+    },
     "Add Printer" : {
       "localizations" : {
         "pl" : {
@@ -826,6 +852,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Całość"
+          }
+        }
+      }
+    },
+    "All Plates" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystkie płyty"
           }
         }
       }
@@ -2453,6 +2489,16 @@
         }
       }
     },
+    "Move Selected Model" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przenieś zaznaczony model"
+          }
+        }
+      }
+    },
     "Move, Turn and Scale" : {
       "localizations" : {
         "pl" : {
@@ -2509,6 +2555,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nazwa w plikach profili"
+          }
+        }
+      }
+    },
+    "New Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowa płyta"
           }
         }
       }
@@ -2993,6 +3049,26 @@
         }
       }
     },
+    "Plate: %@" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płyta: %@"
+          }
+        }
+      }
+    },
+    "Plates" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Płyty"
+          }
+        }
+      }
+    },
     "Plugs" : {
       "localizations" : {
         "pl" : {
@@ -3238,6 +3314,16 @@
         }
       }
     },
+    "Remove Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń płytę"
+          }
+        }
+      }
+    },
     "Remove Printer" : {
       "localizations" : {
         "pl" : {
@@ -3258,12 +3344,84 @@
         }
       }
     },
+    "Remove this plate with its %lld models? Undo brings it back." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove this plate with its %lld model? Undo brings it back."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove this plate with its %lld models? Undo brings it back."
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usunąć tę płytę razem z %lld modelem? Cofnięcie ją przywraca."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usunąć tę płytę razem z %lld modelami? Cofnięcie ją przywraca."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usunąć tę płytę razem z %lld modelami? Cofnięcie ją przywraca."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Usunąć tę płytę razem z %lld modelu? Cofnięcie ją przywraca."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Remove this printer? Its access data is deleted from this device." : {
       "localizations" : {
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usunąć tę drukarkę? Jej dane dostępu zostaną usunięte z tego urządzenia."
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień nazwę"
+          }
+        }
+      }
+    },
+    "Rename Plate" : {
+      "localizations" : {
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień nazwę płyty"
           }
         }
       }

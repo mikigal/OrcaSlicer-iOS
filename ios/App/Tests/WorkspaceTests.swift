@@ -121,6 +121,147 @@ struct WorkspaceTests {
         #expect(error.kind == .validationError)
     }
 
+    // MARK: Plates
+
+    @Test func platesHaveTheirOwnModelsAndSlices() async throws {
+        let store = plateStore()
+        defer { store.clear() }
+        let w = try await launch(store)
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        w.slice()
+        await w.finishSlicing()
+        #expect(w.output != nil && !w.isOutdated && w.beds.count == 1 && w.title(w.beds[0]) == "Plate 1")
+        let first = state(w), file = w.output?.file
+
+        await w.addBed()
+        #expect(w.beds.count == 2 && w.shown == 1 && w.models.isEmpty && w.output == nil && w.failure == nil)
+        await w.open([try model("tower-20x20x200mm.stl")])
+        w.slice()
+        await w.finishSlicing()
+        w.slice()
+        await w.finishSlicing()
+        w.slice()
+        await w.finishSlicing()
+        let second = state(w)
+        await w.show(w.beds[0].id)
+        #expect(state(w) == first && w.output?.file == file && !w.isOutdated, "the slice is still there")
+        #expect(FileManager.default.fileExists(atPath: try #require(file).path(percentEncoded: false)))
+        #expect(w.modelCount(w.beds[0]) == 2 && w.modelCount(w.beds[1]) == 1)
+        // A setting is for all plates.
+        await w.settings.change(.init(kind: .process, key: "wall_loops", index: 0), to: "7")
+        await w.show(w.beds[1].id)
+        #expect(state(w) == second && w.isOutdated)
+        await w.renameBed(w.beds[1].id, to: " Lids ")
+        #expect(w.title(w.beds[1]) == "Lids")
+
+        // The next launch.
+        w.savePlate()
+        let next = try await launch(store)
+        #expect(next.failure == nil && next.notice == nil && next.beds.map(next.title) == ["Plate 1", "Lids"] && next.shown == 1 && state(next) == second)
+        await next.show(next.beds[0].id)
+        #expect(state(next) == first)
+    }
+
+    @Test func plateStepsCanBeUndone() async throws {
+        let w = try await workspace()
+        await w.open([try model("cube-20mm.stl"), try model("plate-40x30x4mm.obj")])
+        let before = state(w), cube = w.models[0].id
+        await w.move(cube, toBed: nil)
+        #expect(w.beds.count == 2 && w.shown == 1 && w.models.map(\.object.name) == ["cube-20mm.stl"] && w.failure == nil)
+        #expect(w.selected == w.models[0].id && w.modelCount(w.beds[0]) == 1)
+        let moved = state(w)
+        await w.undo()
+        #expect(w.beds.count == 1 && state(w) == before && w.failure == nil)
+        await w.redo()
+        #expect(w.beds.count == 2 && w.shown == 1 && state(w) == moved && w.failure == nil)
+        await w.show(w.beds[0].id)
+        #expect(w.models.map(\.object.name) == ["plate-40x30x4mm.obj"])
+        // Back to the first one.
+        await w.show(w.beds[1].id)
+        await w.move(w.models[0].id, toBed: w.beds[0].id)
+        #expect(w.shown == 0 && w.models.count == 2 && w.modelCount(w.beds[1]) == 0)
+        let boxes = try w.models.map { try #require($0.footprint) }
+        #expect(!boxes[0].overlaps(boxes[1]))
+
+        // Undo shows the plate it changes.
+        await w.show(w.beds[1].id)
+        await w.undo()
+        #expect(w.shown == 1 && w.models.count == 1)
+        await w.show(w.beds[0].id)
+        await w.removeBed(w.beds[1].id)
+        #expect(w.beds.count == 1 && w.shown == 0 && w.models.count == 1)
+        await w.undo()
+        #expect(w.beds.count == 2 && w.failure == nil)
+        await w.show(w.beds[1].id)
+        #expect(w.models.map(\.object.name) == ["cube-20mm.stl"])
+        await w.removeBed(w.beds[1].id)
+        #expect(w.shown == 0 && w.models.map(\.object.name) == ["plate-40x30x4mm.obj"])
+        await w.removeBed(w.beds[0].id)
+        #expect(w.beds.count == 1, "one has to stay")
+    }
+
+    /// Another printer, and filaments that come and go, while a plate is not on the screen.
+    @Test func hiddenPlatesFollowThePrinterAndTheFilaments() async throws {
+        let w = try await workspace(), x1c = "Bambu Lab X1 Carbon 0.4 nozzle", mini = "Bambu Lab A1 mini 0.4 nozzle"
+        await w.select(.printer, mini)
+        await w.select(.printer, x1c)
+        for _ in 0..<2 { await w.addFilament() }
+        await w.open([try model("cube-20mm.stl")])
+        try await giveFilament(2, w)
+        try await paint(w, .filaments, at: fromAbove)
+        w.selected = nil
+        await w.addBed()
+        await w.open([try model("plate-40x30x4mm.obj")])
+        try await giveFilament(1, w)
+
+        await w.select(.printer, mini)
+        w.closeNotice()
+        await w.show(w.beds[0].id)
+        #expect(w.models[0].object.filament == 0 && w.models[0].object.placement.position.x == w.plate.bounds.max.x / 2, "in the middle of the smaller plate")
+        while w.notice != nil { w.closeNotice() }
+        await w.show(w.beds[1].id)
+        while w.notice != nil { w.closeNotice() }
+        await w.select(.printer, x1c)
+        #expect(w.models[0].object.filament == 1)
+        await w.show(w.beds[0].id)
+        #expect(w.models[0].object.filament == 2 && w.models[0].object.painted == [.filaments] && w.models[0].object.placement.position.x == 128 && w.failure == nil)
+
+        // The first filament goes, and the numbers on both plates follow, also in the files.
+        await w.removeFilament(slot: 0)
+        #expect(w.models[0].object.filament == 1 && !w.canUndo)
+        await w.show(w.beds[1].id)
+        #expect(w.models[0].object.filament == 0 && w.failure == nil && w.notice == nil)
+        await w.select(.printer, mini)
+        await w.select(.printer, x1c)
+        while w.notice != nil { w.closeNotice() }
+        await w.show(w.beds[0].id)
+        #expect(w.models[0].object.filament == 1 && w.models[0].object.painted == [.filaments])
+    }
+
+    @Test func aProjectWithPlatesIsOpenedAndSaved() async throws {
+        let w = try await workspace()
+        await w.open([try model("mock-parts.3mf")])
+        await w.openAll(try #require(w.offeredPlates.first))
+        #expect(w.beds.map(w.title) == ["Box and lid", "Second lid"] && w.shown == 0 && w.models.count == 2 && w.failure == nil && w.offeredPlates.isEmpty)
+        #expect(w.offeredSettings.count == 1)
+        await w.useSettings(of: try #require(w.offeredSettings.first))
+        #expect(w.selection.filaments.count == 3 && !w.models[0].object.painted.isEmpty && w.failure == nil && w.shown == 0)
+        await w.show(w.beds[1].id)
+        #expect(w.models.count == 1)
+        let all = [w.models.map(\.object.name)]
+        let saved = try await w.exportProject()
+        let next = try await workspace()
+        await next.open([saved])
+        let choice = try #require(next.offeredPlates.first)
+        #expect(choice.plates.map(\.name) == ["Box and lid", "Second lid"])
+        await next.openAll(choice)
+        await next.show(next.beds[1].id)
+        #expect([next.models.map(\.object.name)] == all)
+        // All of it is one step.
+        await next.undo()
+        #expect(next.beds.count == 1 && next.models.isEmpty)
+    }
+
     // MARK: Splitting and cutting
 
     @Test func aModelCanBeCutInTwo() async throws {

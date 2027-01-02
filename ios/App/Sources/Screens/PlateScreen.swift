@@ -62,6 +62,10 @@ private struct PlateView: View {
                 if !workspace.hasTool {
                     if workspace.canUndo || workspace.canRedo { undoButtons }
                     if !workspace.models.isEmpty { PlateTools(workspace: workspace) }
+                    // One empty plate needs no menu.
+                    if (!workspace.models.isEmpty || workspace.beds.count > 1), workspace.measuring == nil, !workspace.picksSide {
+                        BedMenu(workspace: workspace).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 }
                 if workspace.isOpening { ProgressView("Opening").padding().background(.regularMaterial, in: .rect(cornerRadius: 12)) }
                 if isDropTarget { Rectangle().strokeBorder(Color.action, lineWidth: 4).allowsHitTesting(false) }

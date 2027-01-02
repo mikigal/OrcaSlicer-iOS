@@ -27,6 +27,10 @@ private struct WorkspaceNotices: ViewModifier {
         content
             .alert("Which Plate?", isPresented: .constant(choice != nil), presenting: choice) { choice in
                 ForEach(choice.plates) { plate in Button(plate.name.isEmpty ? String(localized: "Plate \(plate.number)") : "\(plate.number): \(plate.name)") { open(choice, .some(plate.number)) } }
+                Button("All Plates") {
+                    close()
+                    Task { await workspace.openAll(choice) }
+                }
                 Button("All Plates on One") { open(choice, .some(nil)) }
                 Button("Cancel", role: .cancel) { open(choice, nil) }
             } message: { choice in

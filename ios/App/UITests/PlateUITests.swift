@@ -552,6 +552,57 @@ final class PlateUITests: AppUITestCase {
         capture("modifiers-parts")
     }
 
+    /// Two plates, each with its slice, with the real core when it is linked.
+    func testSeveralPlates() throws {
+        openPlate("cube-20mm.stl,plate-40x30x4mm.obj", realEngine: true)
+        selectModel("cube-20mm.stl")
+        let menu = element(AccessibilityID.Beds.menu)
+        XCTAssertEqual(menu.value as? String, "1 of 1")
+        menu.tap()
+        sleep(1)
+        capture("beds-menu")
+        app.buttons["Move Selected Model"].firstMatch.tap()
+        app.buttons["New Plate"].firstMatch.tap()
+        XCTAssertTrue(menu.wait(for: \.label, toEqual: "Plate: Plate 2", timeout: 20))
+        assertModels(["cube-20mm.stl"])
+        if element(AccessibilityID.Placement.done).exists { element(AccessibilityID.Placement.done).tap() }
+        menu.tap()
+        app.buttons["Rename Plate"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Cubes")
+        app.alerts.buttons["Rename"].tap()
+        XCTAssertTrue(menu.wait(for: \.label, toEqual: "Plate: Cubes", timeout: 10))
+        capture("beds-second")
+        try auditAccessibility()
+        slice(timeout: 120)
+        XCTAssertTrue((element(AccessibilityID.Preview.canvas).value as? String ?? "").contains("of 100"))
+        // The other plate has no slice yet.
+        menu.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plate 1'")).firstMatch.tap()
+        assertVisible(AccessibilityID.Preview.emptyState, timeout: 20)
+        capture("beds-preview-empty")
+        tab("Plate").tap()
+        slice(timeout: 120)
+        XCTAssertTrue((element(AccessibilityID.Preview.canvas).value as? String ?? "").contains("of 20"))
+        menu.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cubes'")).firstMatch.tap()
+        XCTAssertTrue(element(AccessibilityID.Preview.canvas).waitForExistence(timeout: 20))
+        sleep(1)
+        XCTAssertTrue((element(AccessibilityID.Preview.canvas).value as? String ?? "").contains("of 100"), "its slice is still there")
+        XCTAssertFalse(element(AccessibilityID.Preview.outdated).exists)
+        capture("beds-preview")
+        tab("Plate").tap()
+        menu.tap()
+        app.buttons["Remove Plate"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Remove Plate"].firstMatch.waitForExistence(timeout: 5))
+        capture("beds-remove")
+        app.buttons["Remove Plate"].firstMatch.tap()
+        XCTAssertTrue(menu.wait(for: \.label, toEqual: "Plate: Plate 1", timeout: 20))
+        element(AccessibilityID.Plate.undo).tap()
+        XCTAssertTrue(menu.wait(for: \.label, toEqual: "Plate: Cubes", timeout: 20))
+    }
+
     /// A modifier and a height range for a cube, with the real core when it is linked.
     func testModifiersAndHeightRanges() throws {
         openPlate("cube-20mm.stl", realEngine: true)

@@ -136,7 +136,9 @@ private struct PrinterForm: View {
     }
 
     private func field(_ title: LocalizedStringKey, text: Binding<String>, prompt: String, _ identifier: String) -> some View {
-        LabeledContent(title) {
+        // Not LabeledContent: its field would fill the whole row for XCUITest and VoiceOver, and a tap in the middle would miss it.
+        HStack {
+            Text(title)
             TextField(title, text: text, prompt: Text(prompt))
                 .multilineTextAlignment(.trailing)
                 .autocorrectionDisabled()
@@ -148,7 +150,8 @@ private struct PrinterForm: View {
 
     @ViewBuilder private func secretField(_ title: LocalizedStringKey) -> some View {
         let isSaved = editing != nil && !removesSecret && !store.savedSecret(id).value.isEmpty
-        LabeledContent(title) {
+        HStack {
+            Text(title)
             SecureField(title, text: $secret, prompt: Text(isSaved ? "Unchanged" : link.optionalFields.contains(.apiKey) ? "If it needs one" : "Required"))
                 .multilineTextAlignment(.trailing)
                 // Otherwise iOS offers saved passwords of web sites.

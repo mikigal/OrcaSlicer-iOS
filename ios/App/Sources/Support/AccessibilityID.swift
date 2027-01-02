@@ -109,6 +109,11 @@ nonisolated enum AccessibilityID {
         static func install(_ vendor: String) -> String { "presets.install.\(vendor)" }
     }
 
+    enum Beds {
+        static let menu = "beds.menu"
+        static let add = "beds.add"
+    }
+
     enum Cut {
         static let open = "cut.open"
         static let cancel = "cut.cancel"

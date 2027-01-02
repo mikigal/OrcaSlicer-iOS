@@ -8,6 +8,10 @@ struct PlateStore {
     struct Plate: Codable, Equatable {
         var models: [Model] = []
         var settings: [Settings] = []
+        /// The names of the plates. nil for a single one without a name.
+        var beds: [String]?
+        /// Which of them was on the screen.
+        var shown: Int?
     }
 
     struct Model: Codable, Equatable {
@@ -22,9 +26,12 @@ struct PlateStore {
         var content: UInt32?
         /// Of a project with several plates.
         var plate: Int?
+        /// On which of our plates it stands, the first when nil.
+        var bed: Int?
 
-        init(file: String, index: Int, placement: ObjectPlacement, content: FileContent = [], plate: Int? = nil) {
+        init(file: String, index: Int, placement: ObjectPlacement, content: FileContent = [], plate: Int? = nil, bed: Int = 0) {
             self.plate = plate
+            self.bed = bed == 0 ? nil : bed
             self.content = content.rawValue
             self.file = file
             self.index = index

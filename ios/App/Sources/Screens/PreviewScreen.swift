@@ -27,6 +27,9 @@ struct PreviewScreen: View {
                         .accessibilityIdentifier(AccessibilityID.Preview.emptyState)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if let workspace = session.workspace, workspace.beds.count > 1 { BedMenu(workspace: workspace, onlyChooses: true).padding(12) }
+            }
             .navigationTitle("Preview")
             .navigationBarTitleDisplayMode(.inline)
         }
