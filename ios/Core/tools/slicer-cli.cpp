@@ -41,12 +41,23 @@ static const char *USAGE = R"(Usage: slicer-cli --resources DIR --data DIR --ven
                     add a range of layers to the first object
   --move X,Y,Z      the middle of the part that was added last
   --own KEY=VALUE   change a setting of the part or range that was added last; filament=1 is the second one.
-                    These four happen in their order, after the position of the model
+                    These four, and the three below, happen in their order, after the position of the model
+  --add-text TYPE=WORDS
+                    put a text on the first object. TYPE is part, negative or modifier, or object for an
+                    object of its own. \n begins a new line
+  --add-svg TYPE=FILE
+                    the same with a drawing
+  --emboss KEY=VALUE
+                    how the next texts and drawings look and where they go: at=X,Y,Z,NX,NY,NZ (a point on
+                    the surface and where it points to), angle, distance, depth, follow=1, for a text
+                    font=FILE, number, size, boldness, slant, letter-gap, line-gap, align, anchor and
+                    per-letter=1, and for a drawing width and height
   --orient          turn the models to the side on which they print best, after the options above
   --arrange         spread the models over the plate, after --orient; with --spacing MM and --allow-rotate
   --list WHAT       print JSON and stop: the printer, filament or process presets, the settings of the
-                    selected presets, the definitions of all settings, the calibrations, the plate, the objects as
-                    they are placed, or object-settings: those the first object and its first part can have
+                    selected presets, the definitions of all settings, the calibrations, the plate, the objects
+                    as they are placed, object-settings: those the first object and its first part can have, or
+                    emboss: what the texts and drawings in the objects were made of
   --file-plate N    only the models of this plate of the 3MF projects; --list file-plates shows them
   --take-over       use what the 3MF projects say about their objects: settings, painting and places.
                     With --file-plate also the name and the settings of the plate.
@@ -211,7 +222,79 @@ static std::vector<double> numbers(const std::string &list)
     std::exit(2);
 }
 
-// --add-part, --add-range, --move and --own in their order.
+// What --emboss says, and the font it names.
+struct Look
+{
+    sc_emboss        emboss = {};
+    sc_text          text   = {nullptr, 10, 0, 0, 0, 0, SC_TEXT_CENTER, SC_TEXT_MIDDLE, false};
+    sc_surface_place place  = {};
+    std::string      font;
+    int32_t          number = 0;
+
+    void set(const std::string &key, const std::string &value)
+    {
+        const double number_value = std::strtod(value.c_str(), nullptr);
+        if (key == "at") {
+            const std::vector<double> at = numbers(value);
+            if (at.size() != 6)
+                misused();
+            std::copy(at.begin(), at.begin() + 3, place.point);
+            std::copy(at.begin() + 3, at.end(), place.normal);
+        } else if (key == "font") font = value;
+        else if (key == "number") number = int32_t(number_value);
+        else if (key == "angle") place.angle = number_value;
+        else if (key == "distance") place.distance = number_value;
+        else if (key == "depth") emboss.depth = number_value;
+        else if (key == "follow") emboss.follow_surface = number_value != 0;
+        else if (key == "width") emboss.width = number_value;
+        else if (key == "height") emboss.height = number_value;
+        else if (key == "size") text.size = number_value;
+        else if (key == "boldness") text.boldness = number_value;
+        else if (key == "slant") text.slant = number_value;
+        else if (key == "letter-gap") text.letter_gap = int32_t(number_value);
+        else if (key == "line-gap") text.line_gap = int32_t(number_value);
+        else if (key == "align") text.align = sc_text_align(int(number_value));
+        else if (key == "anchor") text.anchor = sc_text_anchor(int(number_value));
+        else if (key == "per-letter") text.per_letter = number_value != 0;
+        else misused();
+    }
+
+    // Returns the ID of the part.
+    uint64_t add(sc_project *project, sc_emboss_target target, bool is_text, std::string what, sc_error &error) const
+    {
+        sc_emboss wanted = emboss;
+        sc_text   words  = text;
+        if (is_text) {
+            for (size_t at = what.find("\\n"); at != std::string::npos; at = what.find("\\n", at))
+                what.replace(at, 2, "\n");
+            words.text  = what.c_str();
+            wanted.text = &words;
+            check(sc_font_open(font.c_str(), number, &wanted.font, &error), error, "Opening the font");
+            if (wanted.depth == 0)
+                wanted.depth = 1;
+        } else {
+            check(sc_drawing_open(what.c_str(), &wanted.drawing, &error), error, "Opening the drawing");
+            char *json = nullptr;
+            check(sc_drawing_json(wanted.drawing, &json, &error), error, "Reading the drawing");
+            const std::string drawing = take(json);
+            std::fprintf(stderr, "Drawing: %s\n", drawing.c_str());
+            if (wanted.width == 0 || wanted.height == 0) {
+                wanted.width  = ::number(drawing, "width");
+                wanted.height = ::number(drawing, "height");
+            }
+            if (wanted.depth == 0)
+                wanted.depth = 10;
+        }
+        target.place  = &place;
+        uint64_t part = 0;
+        check(sc_project_emboss(project, &wanted, &target, nullptr, nullptr, &part, &error), error, is_text ? "Adding a text" : "Adding a drawing");
+        sc_font_destroy(wanted.font);
+        sc_drawing_destroy(wanted.drawing);
+        return part;
+    }
+};
+
+// --add-part, --add-range, --move, --own and so on in their order.
 static void edit(sc_project *project, const std::vector<std::pair<std::string, std::string>> &edits, sc_error &error)
 {
     static const std::vector<std::string> TYPES  = {"part", "negative", "modifier", "supportBlocker", "supportEnforcer"};
@@ -223,6 +306,7 @@ static void edit(sc_project *project, const std::vector<std::pair<std::string, s
         return -1;
     };
     uint64_t object = 0, added = 0;
+    Look     look;
     for (const auto &[option, value] : edits) {
         if (object == 0)
             object = ids(objects(project, error)).front();
@@ -242,6 +326,14 @@ static void edit(sc_project *project, const std::vector<std::pair<std::string, s
             const bool          own  = !size.empty();
             size.resize(3);
             check(sc_project_part_add_shape(project, object, sc_part_type(type), sc_shape(shape), own ? size.data() : nullptr, &added, &error), error, "Adding a shape");
+        } else if (option == "--emboss" && equals != std::string::npos) {
+            look.set(value.substr(0, equals), value.substr(equals + 1));
+        } else if (option == "--add-text" || option == "--add-svg") {
+            const std::string type = value.substr(0, equals);
+            if (equals == std::string::npos || (type != "object" && index(TYPES, type) < 0))
+                misused();
+            const sc_emboss_target target = {type == "object" ? 0 : object, 0, type == "object" ? SC_PART_PRINTED : sc_part_type(index(TYPES, type)), nullptr};
+            added = look.add(project, target, option == "--add-text", value.substr(equals + 1), error);
         } else if (option == "--add-range") {
             const std::vector<double> limits = numbers(value);
             if (limits.size() != 2)
@@ -328,6 +420,20 @@ static sc_project *make_calibration(sc_engine *engine, const std::string &kind, 
     return project;
 }
 
+// A line for each text and drawing, in the order of the objects. In their JSON the keys are sorted.
+static void print_embossed(sc_project *project, const std::string &json, sc_error &error)
+{
+    for (const uint64_t object : ids(json)) {
+        const size_t parts = json.find("\"parts\":", json.find("\"id\":" + std::to_string(object) + ",\"instances\""));
+        const size_t end   = json.find("\"instances\"", parts); // in the next object
+        for (size_t at = json.find("\"emboss\":\"", parts); at < end; at = json.find("\"emboss\":\"", at + 1)) {
+            char *text = nullptr;
+            check(sc_project_part_emboss_json(project, object, uint64_t(number(json.substr(at), "id")), &text, &error), error, "Reading a text");
+            std::puts(take(text).c_str());
+        }
+    }
+}
+
 static double megabytes(uint64_t bytes)
 {
     return double(bytes) / 1e6;
@@ -404,7 +510,9 @@ int main(int argc, char **argv)
         else if (option == "--position") position = value;
         else if (option == "--rotation") rotation = value;
         else if (option == "--scale") scale = value;
-        else if (option == "--add-part" || option == "--add-range" || option == "--move" || option == "--own") edits.emplace_back(option, value);
+        else if (option == "--add-part" || option == "--add-range" || option == "--move" || option == "--own" || option == "--add-text" || option == "--add-svg" ||
+                 option == "--emboss")
+            edits.emplace_back(option, value);
         else if (option == "--file-plate") file_plate = std::atoi(value.c_str());
         else if (option == "--spacing") arranging.spacing = std::strtod(value.c_str(), nullptr);
         else {
@@ -413,7 +521,7 @@ int main(int argc, char **argv)
         }
     }
     const std::vector<std::string> &models = plates.front().models;
-    const bool of_models = list == "objects" || list == "object-settings" || list == "file-plates";
+    const bool of_models = list == "objects" || list == "object-settings" || list == "emboss" || list == "file-plates";
     if (resources.empty() || data.empty() || (settings_from.empty() && (vendor.empty() || printer.empty())) || (models.empty() && calibration.empty() && (list.empty() || of_models))) {
         std::fputs(USAGE, stderr);
         return 2;
@@ -520,6 +628,8 @@ int main(int argc, char **argv)
         const std::string placed = objects(project, error);
         if (list == "objects") {
             std::puts(placed.c_str());
+        } else if (list == "emboss") {
+            print_embossed(project, placed, error);
         } else {
             const uint64_t object = ids(placed).front(), part = uint64_t(number(placed.substr(placed.find("\"parts\":")), "id"));
             check(sc_project_settings_json(project, object, 0, &json, &error), error, "Reading the settings of the object");

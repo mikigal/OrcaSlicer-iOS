@@ -23,6 +23,10 @@
 # rounded in another way. Two more things are measured from the corner of the first plate there, also on the others, where our
 # G-code differs, and this case avoids them: the point where pictures of a timelapse are taken (that setting is off), and the
 # start of the first wall of a spiral vase (there is a skirt, and the wall starts near its end).
+#
+# "texts" saves texts and drawings: raised, cut in, as a modifier and as an object, flat, following a cylinder and one letter at a
+# time. Both programs slice that file. Then the core reads what the texts and drawings were made of, in its own file and in the one
+# that the desktop app writes, which must be the same. The shapes themselves are compared in test_emboss_desktop.cpp.
 # The "arrange" cases save a project with many models, arrange it with both programs, and compare the places. The desktop
 # command line does not know of the strip where the printer measures itself, so that is off; the desktop's window does. With a
 # prime tower it keeps room for one on 36 plates, which gives other places on the first one, so there is no case for that.
@@ -191,6 +195,47 @@ compare_calibration() { # kind, options
     python3 "$scripts/compare_calibration.py" "$kind" "$work/desktop.txt" "$work/calibration.txt"
 }
 
+compare_texts() {
+    local work="$out/texts" fonts="$repo_dir/resources/fonts"
+    rm -rf "$work"
+    mkdir -p "$work"
+    cat > "$work/logo & co.svg" <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30">
+  <path d="M2 28 C2 2 20 2 20 15 S38 28 38 2" fill="none" stroke="#c00" stroke-width="3"/>
+  <circle cx="20" cy="22" r="6"/>
+  <path d="M5 2h10v6h-10z M7 4v2h6v-2z"/>
+</svg>
+SVG
+    {
+        "${core[@]}" --data "$work/core-data" "${presets[@]}" --filament "$filament" --scale 3,3,2 --add-part part=cylinder:50,60 --move 128,128,50 \
+            --emboss "font=$fonts/NanumGothic-Bold.ttf" --emboss at=107,101,40,0,0,1 --emboss size=7 --emboss slant=0.2 --emboss letter-gap=50 \
+            --add-text 'part=Raised\nB & "<W>"' --own filament=1 \
+            --emboss "font=$fonts/Sarabun-Medium.ttf" --emboss slant=0 --emboss size=12 --emboss per-letter=1 \
+            --emboss follow=1 --emboss at=128,103,62,0,-1,0 --emboss angle=10 --emboss depth=1.5 --add-text part=Around \
+            --emboss follow=0 --emboss at=153,128,60,1,0,0 --emboss angle=0 --emboss distance=0.5 --add-text part=Letters \
+            --emboss at=128,98,20,0,-1,0 --emboss distance=0 --emboss depth=2 --add-svg "negative=$work/logo & co.svg" \
+            --emboss follow=1 --emboss width=20 --emboss height=25 --emboss at=103,128,62,-1,0,0 --emboss angle=45 \
+            --add-svg "modifier=$work/logo & co.svg" --own sparse_infill_density=70% --own wall_loops=4 \
+            --emboss follow=0 --emboss per-letter=0 --add-text object=Alone --arrange \
+            --export-3mf "$work/project.3mf" "$repo_dir/tests/data/20mm_cube.obj" &&
+        "$app" --datadir "$work/desktop-data" --debug 1 --slice 0 --outputdir "$work" --export-3mf desktop.3mf "$work/project.3mf" < /dev/null &&
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/project.3mf" --take-over --output "$work/core.gcode" "$work/project.3mf" &&
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/project.3mf" --take-over --list emboss "$work/project.3mf" > "$work/ours.json" &&
+        "${core[@]}" --data "$work/opened-data" --settings-from "$work/desktop.3mf" --take-over --list emboss "$work/desktop.3mf" > "$work/desktop.json"
+    } > "$work/log.txt" 2>&1 || { echo "texts: FAILED, see $work/log.txt" >&2; return 1; }
+    compare_toolpaths texts || return 1
+    python3 - "$work/ours.json" "$work/desktop.json" <<'PYTHON' || { echo "texts: DIFFERENT, compare $work/ours.json with $work/desktop.json" >&2; return 1; }
+import json, sys
+def same(a, b):
+    if isinstance(a, dict): return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    if isinstance(a, list): return len(a) == len(b) and all(map(same, a, b))
+    return abs(a - b) < 2e-6 if isinstance(a, float) else a == b
+ours, desktop = ([json.loads(line) for line in open(path)] for path in sys.argv[1:])
+if len(ours) != 6 or not same(ours, desktop): sys.exit(1)
+print("texts: the desktop app keeps what the", len(ours), "texts and drawings were made of")
+PYTHON
+}
+
 compare_arranging() { # case, options for the project, "--", models
     local work="$out/$1" options=("${presets[@]}" --set printer.scan_first_layer=0) models=() turn_desktop=() turn_core=()
     shift
@@ -248,6 +293,8 @@ pids+=($!)
 compare_objects objects-layers --set process.enable_prime_tower=0 &
 pids+=($!)
 compare_plates &
+pids+=($!)
+compare_texts &
 pids+=($!)
 (
     status=0
