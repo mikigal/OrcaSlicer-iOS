@@ -67,7 +67,12 @@ public struct LayerAction: Sendable, Equatable, Codable {
 extension SettingValue {
     /// The value of `PlateSetting.otherLayersOrder`.
     public init(_ orders: [FilamentOrder]) {
-        self = .list(orders.flatMap { [$0.layers.lowerBound, $0.layers.upperBound] + $0.slots.map { $0 + 1 } }.map(String.init))
+        var numbers: [Int] = []
+        for order in orders {
+            numbers += [order.layers.lowerBound, order.layers.upperBound]
+            numbers += order.slots.map { $0 + 1 }
+        }
+        self = .list(numbers.map { String($0) })
     }
 
     /// The ranges in this value. `filaments` is the number of slots. Nil when the value is not one of `PlateSetting.otherLayersOrder`.

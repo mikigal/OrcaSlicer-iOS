@@ -255,7 +255,11 @@ struct MockCut {
             } % 2 == 1
         }
         func isInBox(_ point: SIMD3<Double>) -> Bool {
-            (0..<3).allSatisfy { point[$0] >= object.box.min[$0] - 1e-6 && point[$0] <= object.box.max[$0] + 1e-6 }
+            let box = object.box
+            return (0..<3).allSatisfy { (axis: Int) -> Bool in
+                let low: Double = box.min[axis] - 1e-6, high: Double = box.max[axis] + 1e-6
+                return point[axis] >= low && point[axis] <= high
+            }
         }
         return connectors.enumerated().map { number, connector in
             let outline = outline(of: connector, corners: 60), up = connector.depth * plane.normal, down = connector.kind == .dowel ? -up : .zero

@@ -1563,7 +1563,8 @@ private struct MockProjectFile: Codable {
     }
 
     private static func mesh(_ positions: [Float], _ indices: [UInt32]) -> MeshFileReader.Mesh {
-        .init(positions: stride(from: 0, to: positions.count - 2, by: 3).map { SIMD3(positions[$0], positions[$0 + 1], positions[$0 + 2]) }, indices: indices)
+        let points = stride(from: 0, to: positions.count - 2, by: 3).map { (i: Int) -> SIMD3<Float> in SIMD3(positions[i], positions[i + 1], positions[i + 2]) }
+        return .init(positions: points, indices: indices)
     }
 
     /// By kind and preset.
