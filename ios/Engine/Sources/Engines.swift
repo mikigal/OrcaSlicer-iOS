@@ -17,4 +17,13 @@ public enum Engines {
         try MockEngine()
         #endif
     }
+
+    /// Reaches print hosts: every `PrinterLink` but `.bambuLAN`. Nil in a build without the core, which has their code too.
+    public static func printHosts() -> (any PrinterService)? {
+        #if SLICER_CORE
+        HostPrinterService()
+        #else
+        nil
+        #endif
+    }
 }

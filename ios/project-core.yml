@@ -4,11 +4,14 @@ settings:
   base:
     # The core is built for Apple's processors only. Release builds ask for all of them.
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    # Where SlicerEngine, and everything that imports it, finds the functions of the print hosts.
+    OTHER_SWIFT_FLAGS: $(inherited) -I$(SRCROOT)/Printers/Hosts/CPrinterHosts
 
 targets:
   SlicerEngine:
     sources:
       - path: Engine/Live
+      - path: Printers/Hosts/Swift
       # The parts of upstream's resources folder that the engine reads.
       - path: ../resources/profiles
         type: folder
@@ -33,6 +36,7 @@ targets:
       - framework: build/SlicerCore.xcframework
         embed: false
       - sdk: ModelIO.framework
+      - sdk: Security.framework
       - sdk: libc++.tbd
       - sdk: libiconv.tbd
       - sdk: libz.tbd

@@ -6,7 +6,6 @@ Developer: Mikołaj Gałązka
 
 ## In progress
 
-- `ios/Printers/Hosts`: the other print hosts, built from upstream's sources and tested on mock servers only
 - Contract version 19: height ranges and modifiers
 
 ## Next
@@ -16,6 +15,7 @@ Developer: Mikołaj Gałązka
 
 ## Done
 
+- **Print hosts (M3)**: OctoPrint, AstroBox, PrusaLink, Moonraker, Duet, Creality, Elegoo, Flashforge, UltiMaker, Repetier, MKS, ESP3D and FlashAir take files through upstream's own classes, behind `ios/Printers/Hosts/include/printer_hosts.h`. Moonraker also has state, pause, resume and stop. HTTP goes through iOS's own network code instead of curl, with certificates a person confirms. 41 test cases in C++ and 7 in Swift against our own mock servers (`ios/scripts/core/test-hosts.sh`). **No real printer and no iPhone yet.** In the app's build, but no screen uses them yet. Left out: PrusaConnect, SimplyPrint, 3DPrinterOS, Obico, connections by cable, and finding printers in the network.
 - Choosing a system printer after a restart with an own printer that stands alone selects its usual process and filament. Before, it kept "Default Setting".
 - **Contract version 18**: splitting an object into objects or parts, cutting it with a plane (plugs, dowels, snaps, tongue and groove), and snapshots of a project for undo, with the engine's own code and the steps of the desktop app. Objects and parts keep their settings and filaments. 40 new core test cases; `MockEngine` and the real core pass the same rules (`SplitRules.swift` and `CutRules.swift` in `ios/Engine/Tests`). A million triangles take up to 3 s to split and about 1 s to cut on the Mac, 8 to 11 s when the plane lies in a flat side with half a million corners, with 150 MB more at the peak. Not measured on a phone, and not compared with the desktop app's window. Left out: cutting only some of the pieces, closing open halves, and keeping what was painted.
 - **Contract version 17**: import and export of a person's own presets, in the files of the desktop app (`.orca_printer`, `.orca_filament`, `.orca_bundle`, `.zip`, `.json`). The app can first ask what is in a file and what would happen. Files are checked before anything changes, a failed import is undone, and passwords, addresses, scripts and paths are neither written nor read. 26 new core test cases; upstream's own import function reads our files. `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/PresetFileRules.swift`) on the Mac. Not checked: the simulator, the desktop app's window, files of a real desktop release, a real iPhone.
@@ -58,6 +58,7 @@ Developer: Mikołaj Gałązka
 
 ## Known problems
 
+- Print hosts: UltiMaker prints every file at once, and cannot be paired from the app yet. FlashAir and the second Centauri Carbon cannot start a print. MKS, ESP3D and FlashAir can keep a part of a file whose sending broke off. Duet, MKS, FlashAir and the first Centauri Carbon do not say that their storage is full, only that they refuse the file.
 - If the app is killed in the middle of an import of presets, a preset that is being replaced can be lost.
 - A new model lands in the middle of the plate, on top of what is there. `arrange` with its ID gives it a free place.
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
@@ -70,6 +71,14 @@ Developer: Mikołaj Gałązka
 - Settings of a plate, and G-code or changes of the filament at a layer, are not taken over from a 3MF.
 
 ## Messages for the app lane
+
+**The print hosts are ready to connect** (`ios/Printers/Hosts`), in `LiveEngine`'s build. Run `package.sh` once more: without it the app does not link.
+
+- `Engines.printHosts()` is the `PrinterService` for every `PrinterLink` but `.bambuLAN`, and nil in a build without the core. In `PrinterStore.shared`, give the store both services and pick one by `printer.link`.
+- **iOS needs a key in `Info.plist`** for plain HTTP, which most of these printers speak: `NSAppTransportSecurity` with `NSAllowsLocalNetworking` = true. It covers IP addresses and names that end in ".local" or have no dot. iOS refuses others, such as "printer.lan", and the error says so. Mikołaj decides whether we allow more.
+- As with Bambu Lab's printers, `identify()` checks address, certificate and key. Leave starting prints off for real printers until each kind has been tried with its owner.
+- Wishes for `Printer.swift`, when you have time: a field for the printer of a Repetier-Server with several (`unit`; without it such a server is refused), a result of `send` with the name the printer gave the file and whether the print started or waits in a queue, `.preparation` for `.elegoolink` and `.flashforge` (levelling, timelapse; the switch is on by default and they obey it now without showing it), and abilities that depend on the model, because the second Centauri Carbon cannot start a print.
+- `ios/Printers/mock/hosts/mock.py` runs a mock of each host to try the screens; `--help` lists them.
 
 **Contract version 18: splitting, cutting and undo**, in `LiveEngine` and `MockEngine`. Your source builds unchanged.
 

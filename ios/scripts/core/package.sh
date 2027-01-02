@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Packs the core and every library it needs into ios/build/SlicerCore.xcframework, for the Xcode project:
+# Packs the core, the print hosts and every library they need into ios/build/SlicerCore.xcframework, for the Xcode project:
 #
 #   ios/scripts/core/package.sh                    simulator and device
 #   ios/scripts/core/package.sh iphonesimulator    one platform only
 #
-# Builds the core first. Only the functions of slicer_core.h stay visible, so nothing in the engine can clash with the
-# app or keep unused code alive. The app's scripts use the real core as soon as this file exists.
+# Builds the core first. Only the functions of slicer_core.h and printer_hosts.h stay visible, so nothing in the engine can
+# clash with the app or keep unused code alive. The app's scripts use the real core as soon as this file exists.
 set -euo pipefail
 
 ios_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,10 +24,12 @@ pack() {
     esac
     rm -rf "$out"
     mkdir -p "$out"
-    grep -oE '\bsc_[a-z0-9_]+\(' "$ios_dir/Core/include/slicer_core.h" | tr -d '(' | sort -u | sed 's/^/_/' > "$out/exports.txt"
+    grep -ohE '\b(sc|ph)_[a-z0-9_]+\(' "$ios_dir/Core/include/slicer_core.h" "$ios_dir/Printers/Hosts/include/printer_hosts.h" \
+        | tr -d '(' | sort -u | sed 's/^/_/' > "$out/exports.txt"
 
-    # The libraries are the ones slicer-cli is linked with. GMP is written in assembly, which the linker can only take as a
-    # whole. One such file in SlicerCore.o, and nothing in there could be dropped from the app any more.
+    # The libraries are the ones slicer-cli is linked with, and the print hosts need no others. GMP is written in assembly,
+    # which the linker can only take as a whole. One such file in SlicerCore.o, and nothing in there could be dropped from
+    # the app any more.
     local archives=() whole=() archive
     while IFS= read -r archive; do
         [[ "$archive" == /* ]] || archive="$core/$archive"
@@ -39,7 +41,8 @@ pack() {
     done < <(ninja -C "$core" -t commands slicer-cli | tail -1 | tr ' ' '\n' | grep '\.a$' | awk '!seen[$0]++')
 
     xcrun --sdk "$1" clang++ -target "$target" -r -nostdlib -Wl,-exported_symbols_list,"$out/exports.txt" \
-        -Wl,-force_load,"$core/Core/libslicer_core.a" "${archives[@]}" -o "$out/SlicerCore.o"
+        -Wl,-force_load,"$core/Core/libslicer_core.a" -Wl,-force_load,"$core/Printers/Hosts/libprinter_hosts.a" "${archives[@]}" \
+        -o "$out/SlicerCore.o"
     if ! otool -hv "$out/SlicerCore.o" | grep -q SUBSECTIONS_VIA_SYMBOLS; then
         echo "$1: a library with assembly is in SlicerCore.o, so the app would keep code that nobody uses" >&2
         return 1
@@ -51,7 +54,7 @@ pack() {
     local used
     xcrun --sdk "$1" clang++ -target "$target" -dynamiclib -Wl,-dead_strip -Wl,-exported_symbols_list,"$out/exports.txt" \
         -Wl,-force_load,"$out/libSlicerCore.a" -liconv -lz -framework CoreFoundation -framework Foundation -framework ModelIO \
-        -o "$out/check.dylib"
+        -framework Security -o "$out/check.dylib"
     used="$(nm -u "$out/check.dylib")"
     rm "$out/check.dylib"
     # Private system calls, for which App Store review can reject the app. ios/deps/boost_user.hpp keeps them out of Boost.
