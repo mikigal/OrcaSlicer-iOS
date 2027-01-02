@@ -422,6 +422,7 @@ sc_status sc_engine_create(const sc_engine_options *options, sc_engine **engine,
             created->system_dir    = fs::path(options->data_dir) / PRESET_SYSTEM_DIR;
             created->temp_dir      = options->temp_dir;
             created->presets.setup_directories();
+            core::undo_file_changes();
             load_presets(*created);
             *engine = created.release();
         } catch (...) {

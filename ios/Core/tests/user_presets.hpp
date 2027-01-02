@@ -81,6 +81,9 @@ static const std::vector<std::string> NONE;
 
 inline bool left_something(const Engine &engine)
 {
+    for (const fs::directory_entry &entry : fs::directory_iterator(engine.folder.path / "data"))
+        if (entry.path().filename().string().rfind("unfinished-", 0) == 0)
+            return true;
     for (const fs::directory_entry &entry : fs::directory_iterator(engine.folder.path / "temp"))
         if (entry.path().filename().string().rfind("preset-", 0) == 0)
             return true;

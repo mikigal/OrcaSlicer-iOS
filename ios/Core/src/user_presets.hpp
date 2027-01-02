@@ -3,6 +3,7 @@
 
 #include "engine.hpp"
 
+#include <boost/filesystem/fstream.hpp>
 #include <nlohmann/json.hpp>
 
 #include <string>
@@ -36,20 +37,28 @@ struct StagingFolder
     boost::filesystem::path path;
 };
 
-// Takes files away and puts new ones in place. All of it is undone unless finish() is called.
+// Takes files in the data folder away and puts new ones in place. All of it is undone unless finish() is called, also when the app is
+// killed in the middle: a folder beside the presets has the old files and a list of the steps until then.
 class FileChanges
 {
 public:
-    explicit FileChanges(const sc_engine &engine) : m_staging(engine) {}
+    FileChanges();
     ~FileChanges();
+    FileChanges(const FileChanges &)            = delete;
+    FileChanges &operator=(const FileChanges &) = delete;
     void take(const boost::filesystem::path &file);
     void put(const boost::filesystem::path &file, const boost::filesystem::path &target);
     void finish();
 
 private:
-    StagingFolder                                                            m_staging;
-    std::vector<std::pair<boost::filesystem::path, boost::filesystem::path>> m_taken; // and where they are now
-    std::vector<boost::filesystem::path>                                     m_added;
+    void write_down(const char *step, const boost::filesystem::path &file);
+
+    boost::filesystem::path     m_folder;
+    boost::filesystem::ofstream m_steps;
+    size_t                      m_taken = 0;
 };
+
+// Undoes what the app could not finish before it was killed. Before the presets are loaded.
+void undo_file_changes();
 
 } // namespace core

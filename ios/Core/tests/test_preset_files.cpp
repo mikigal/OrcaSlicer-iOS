@@ -1,4 +1,5 @@
 #include "user_presets.hpp"
+#include "../src/user_presets.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -1253,4 +1254,72 @@ TEST_CASE("A failed import changes nothing", "[preset files]")
     CHECK_FALSE(left_something(engine));
     import(engine, path, all);
     CHECK_FALSE(find(engine, PROCESS, "New").is_null());
+}
+
+TEST_CASE("An import that the end of the app interrupts is undone at the next start", "[preset files]")
+{
+    Engine engine;
+    REQUIRE(save(engine, PROCESS, "Mine") == SC_OK);
+    REQUIRE(save(engine, FILAMENT, "Mine") == SC_OK);
+    const auto start = [&] {
+        engine.restart();
+        REQUIRE(engine.select(PRINTER, X1C) == SC_OK);
+        REQUIRE(engine.select(PROCESS, "Mine") == SC_OK);
+        REQUIRE(engine.select(FILAMENT, "Mine") == SC_OK);
+    };
+    start();
+    const json     before = everything(engine);
+    const fs::path mine = file_of(engine, PROCESS, "Mine"), other = file_of(engine, FILAMENT, "Mine"), added = file_of(engine, PROCESS, "New");
+    const fs::path staged = engine.folder.path / "temp" / "staged.json";
+    const auto     stage = [&] {
+        write_text(staged, "{}");
+        return staged;
+    };
+    auto *changes = new core::FileChanges; // never destroyed, as when the app is killed
+    SECTION("before anything happened") {}
+    SECTION("when the old file is away")
+    {
+        changes->take(mine);
+        CHECK_FALSE(fs::exists(mine));
+    }
+    SECTION("with new files")
+    {
+        changes->put(stage(), mine);
+        changes->put(stage(), added);
+        changes->take(other);
+        CHECK(read_file(mine) == "{}");
+        CHECK((fs::exists(added) && !fs::exists(other)));
+        SECTION("and once more while it is undone")
+        {
+            // The first old file is back, and the list is still there.
+            fs::path folder;
+            for (const fs::directory_entry &entry : fs::directory_iterator(engine.folder.path / "data"))
+                if (entry.path().filename().string().rfind("unfinished-", 0) == 0)
+                    folder = entry.path();
+            fs::rename(folder / "0", mine);
+        }
+    }
+    SECTION("with a file that is replaced twice, and a new one that is replaced")
+    {
+        for (const fs::path &file : {mine, mine, added, added})
+            changes->put(stage(), file);
+    }
+    fs::remove_all(engine.folder.path / "temp"); // iOS may do that while the app is not running
+    start();
+    CHECK(differences(before, everything(engine)) == NONE);
+    CHECK_FALSE(left_something(engine));
+}
+
+TEST_CASE("A change of files that was finished stays", "[preset files]")
+{
+    Engine engine;
+    REQUIRE(save(engine, PROCESS, "Mine") == SC_OK);
+    REQUIRE(engine.select(PROCESS, STANDARD) == SC_OK);
+    auto *changes = new core::FileChanges;
+    changes->take(file_of(engine, PROCESS, "Mine"));
+    changes->finish(); // killed before the rest is cleaned up
+    CHECK(left_something(engine));
+    engine.restart();
+    CHECK(find(engine, PROCESS, "Mine").is_null());
+    CHECK_FALSE(left_something(engine));
 }

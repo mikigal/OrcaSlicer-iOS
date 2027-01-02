@@ -771,7 +771,7 @@ static void put_in_place(sc_engine &engine, PresetFile &file)
     }
 
     const auto info_of = [](const fs::path &path) { return fs::path(path).replace_extension(".info"); };
-    core::FileChanges changes(engine);
+    core::FileChanges changes;
     for (const FoundPreset &preset : file.presets) {
         if (!preset.usable())
             continue;

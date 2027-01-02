@@ -583,6 +583,8 @@ TEST_CASE("A failed write changes nothing", "[user presets]")
     Engine engine;
     REQUIRE(engine.select(FILAMENT, X1C_PETG, 1) == SC_OK);
     REQUIRE(engine.set(PROCESS, "wall_loops", "5") == SC_OK);
+    const std::string LONG = "A name that does not fit into the space that is left";
+    REQUIRE(save(engine, PROCESS, LONG) == SC_OK);
     REQUIRE(save(engine, PROCESS, "Strong") == SC_OK);
     REQUIRE(save(engine, PROCESS, "Other") == SC_OK);
     REQUIRE(engine.set(PROCESS, "wall_loops", "6") == SC_OK);
@@ -595,6 +597,8 @@ TEST_CASE("A failed write changes nothing", "[user presets]")
             const FullDisk full;
             CHECK(save(engine, PROCESS, name, 0, true) == SC_FILE_ERROR);
         }
+        const FullDisk full;
+        CHECK(remove(engine, PROCESS, LONG) == SC_FILE_ERROR); // nowhere to write down what is taken away
     }
     SECTION("the folder is read-only")
     {
@@ -611,9 +615,14 @@ TEST_CASE("A failed write changes nothing", "[user presets]")
         fs::remove_all(engine.folder.path / "temp");
         std::ofstream((engine.folder.path / "temp").string()) << "a file";
         CHECK(save(engine, PROCESS, "Other") == SC_FILE_ERROR);
-        CHECK(remove(engine, PROCESS, "Other") == SC_FILE_ERROR);
         fs::remove(engine.folder.path / "temp");
         fs::create_directories(engine.folder.path / "temp");
+    }
+    SECTION("there is no place to write down what is deleted")
+    {
+        fs::permissions(engine.folder.path / "data", fs::owner_read | fs::owner_exe);
+        CHECK(remove(engine, PROCESS, "Strong") == SC_FILE_ERROR);
+        fs::permissions(engine.folder.path / "data", fs::owner_all);
     }
     CHECK(differences(before, everything(engine)) == NONE);
     CHECK(find(engine, PROCESS, "New").is_null());

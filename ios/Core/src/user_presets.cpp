@@ -3,6 +3,8 @@
 #include "user_presets.hpp"
 #include "settings.hpp"
 
+#include <libslic3r/Utils.hpp>
+
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/trim.hpp>
@@ -33,43 +35,110 @@ core::StagingFolder::~StagingFolder()
     fs::remove_all(path, ignored);
 }
 
+static constexpr const char *UNFINISHED = "unfinished-", *STEPS = "steps";
+
+static fs::path data_folder() { return fs::absolute(data_dir()); }
+
+// Can be called again when it was interrupted itself. What cannot be moved now stays for the next time.
+static void undo(const fs::path &folder)
+{
+    std::vector<std::pair<fs::path, fs::path>> taken; // and where they are now
+    std::set<fs::path>                         known, added; // added are those that were not there at first
+    fs::ifstream                               steps(folder / STEPS);
+    for (std::string line; std::getline(steps, line);) {
+        const json step = json::parse(line, nullptr, false);
+        if (!step.is_array() || step.size() != 2 || !step[0].is_string() || !step[1].is_string())
+            continue;
+        const fs::path file = data_folder() / step[1].get<std::string>();
+        if (known.insert(file).second && step[0] == "put")
+            added.insert(file);
+        if (step[0] == "take")
+            taken.emplace_back(file, folder / std::to_string(taken.size()));
+    }
+    steps.close();
+
+    boost::system::error_code failed;
+    bool                      is_done = true;
+    for (auto old = taken.rbegin(); old != taken.rend(); ++old)
+        if (fs::exists(old->second, failed)) { // or it is back already, or was never taken
+            fs::rename(old->second, old->first, failed);
+            is_done = is_done && !failed;
+        }
+    for (const fs::path &file : added) {
+        fs::remove(file, failed);
+        is_done = is_done && !failed;
+    }
+    if (is_done)
+        fs::remove(folder / STEPS, failed);
+    if (is_done && !failed)
+        fs::remove_all(folder, failed);
+}
+
+void core::undo_file_changes()
+{
+    boost::system::error_code failed;
+    std::vector<fs::path>     folders;
+    for (fs::directory_iterator entry(data_folder(), failed), end; !failed && entry != end; entry.increment(failed))
+        if (boost::algorithm::starts_with(entry->path().filename().string(), UNFINISHED))
+            folders.push_back(entry->path());
+    for (const fs::path &folder : folders)
+        undo(folder);
+}
+
+core::FileChanges::FileChanges() : m_folder(data_folder() / fs::unique_path(std::string(UNFINISHED) + "%%%%%%%%"))
+{
+    boost::system::error_code failed;
+    fs::create_directories(m_folder, failed);
+    m_steps.open(m_folder / STEPS);
+}
+
 core::FileChanges::~FileChanges()
 {
-    boost::system::error_code ignored;
-    for (const fs::path &file : m_added)
-        fs::remove(file, ignored);
-    for (const auto &[file, moved] : m_taken)
-        fs::rename(moved, file, ignored);
+    m_steps.close();
+    undo(m_folder);
+}
+
+// Before it is done, so that nothing can happen that is not in the list. The system keeps what is written when the app is killed.
+// The paths start in the data folder, which can be somewhere else next time.
+void core::FileChanges::write_down(const char *step, const fs::path &file)
+{
+    const json line = json::array({step, fs::absolute(file).lexically_relative(data_folder()).string()});
+    m_steps << line.dump(-1, ' ', false, json::error_handler_t::replace) << '\n' << std::flush;
+    if (!m_steps)
+        throw Error(SC_FILE_ERROR, "The presets could not be changed. There may not be enough space.");
 }
 
 void core::FileChanges::take(const fs::path &file)
 {
     if (!fs::exists(file))
         return;
-    const fs::path            moved = m_staging.path / std::to_string(m_taken.size());
+    write_down("take", file);
     boost::system::error_code failed;
-    fs::rename(file, moved, failed);
+    fs::rename(file, m_folder / std::to_string(m_taken++), failed);
     if (failed)
         throw Error(SC_FILE_ERROR, "The preset could not be deleted: " + failed.message());
-    m_taken.emplace_back(file, moved);
 }
 
 void core::FileChanges::put(const fs::path &file, const fs::path &target)
 {
     take(target);
+    write_down("put", target);
     boost::system::error_code failed;
     fs::create_directories(target.parent_path(), failed);
     if (!failed)
         fs::rename(file, target, failed);
     if (failed)
         throw Error(SC_FILE_ERROR, "The preset could not be saved: " + failed.message());
-    m_added.push_back(target);
 }
 
+// Without the list there is nothing to undo.
 void core::FileChanges::finish()
 {
-    m_taken.clear();
-    m_added.clear();
+    m_steps.close();
+    boost::system::error_code failed;
+    fs::remove(m_folder / STEPS, failed);
+    if (failed)
+        throw Error(SC_FILE_ERROR, "The presets could not be changed: " + failed.message());
 }
 
 // An interrupted or failed write leaves the old file alone. Preset::save() alone does not: without space for a second file it
@@ -347,7 +416,7 @@ static void delete_preset(sc_engine &engine, sc_preset_kind kind, const std::str
     for (auto &attached : attached_presets(engine, kind, *preset))
         doomed.push_back(std::move(attached));
 
-    core::FileChanges removed(engine);
+    core::FileChanges removed;
     for (const auto &[kind, name] : doomed)
         removed.take(core::stored_preset(engine, kind, name).file);
     for (const auto &[kind, name] : doomed)
