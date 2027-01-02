@@ -251,15 +251,18 @@ static void select_printer(sc_engine &engine, const std::string &name)
             if (Preset *filament = presets.filaments.find_preset(material, false, true))
                 install_filament(engine, *filament);
 
-    const bool first_printer = presets.printers.get_edited_preset().is_default;
+    // Before that, what is selected comes from the engine, which takes the first printer it finds.
+    const bool first_printer = !engine.printer_chosen || presets.printers.get_edited_preset().is_default;
+    engine.printer_chosen    = true;
     presets.printers.select_preset_by_name(name, true);
     presets.reset_default_nozzle_volume_type(); // as in TabPrinter; it decides which speeds and temperatures are used
 
     const Preset &selected = presets.printers.get_edited_preset();
 
-    // Start with the presets the printer's vendor recommends. Later the engine looks for the closest match itself.
+    // Start with the presets the printer's vendor recommends. Later the engine looks for the closest match itself, but it keeps
+    // "Default Setting", which it takes for a printer without a process of its own.
     const std::string process = selected.config.opt_string("default_print_profile");
-    if (first_printer && presets.prints.find_preset(process, false, true) != nullptr)
+    if ((first_printer || presets.prints.get_selected_preset().is_default) && presets.prints.find_preset(process, false, true) != nullptr)
         presets.prints.select_preset_by_name(process, true);
     const std::vector<std::string> filaments = selected.config.option<ConfigOptionStrings>("default_filament_profile")->values;
     if (first_printer && !filaments.empty() && presets.filaments.find_preset(filaments.front(), false, true) != nullptr) {

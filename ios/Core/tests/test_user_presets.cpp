@@ -410,6 +410,29 @@ TEST_CASE("A printer that stands alone takes its own presets along", "[user pres
     }
 }
 
+TEST_CASE("A system printer gets its usual presets after a restart with a printer that stands alone", "[user presets]")
+{
+    Engine engine;
+    write_own_printer(engine, "Workshop");
+    engine.restart();
+    INFO(engine.selection().dump());
+    REQUIRE(engine.select(PRINTER, X1C) == SC_OK);
+    CHECK(engine.selection() == json({{"printer", X1C}, {"process", STANDARD}, {"filaments", {X1C_PLA}}}));
+
+    // Chosen again, it does not take away what a person has chosen.
+    REQUIRE(engine.select(FILAMENT, X1C_PETG) == SC_OK);
+    REQUIRE(engine.select(PROCESS, "0.12mm Fine @BBL X1C") == SC_OK);
+    const json chosen = engine.selection();
+    REQUIRE(engine.select(PRINTER, X1C) == SC_OK);
+    CHECK(engine.selection() == chosen);
+
+    // Nor does it keep the process of a printer that has none.
+    REQUIRE(engine.select(PRINTER, "Workshop") == SC_OK);
+    REQUIRE(engine.selection()["process"] == "Default Setting");
+    REQUIRE(engine.select(PRINTER, X1C) == SC_OK);
+    CHECK(engine.selection()["process"] == STANDARD);
+}
+
 TEST_CASE("No filament slot keeps a preset that was deleted with its printer", "[user presets]")
 {
     Engine engine;

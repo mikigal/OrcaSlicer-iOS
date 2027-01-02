@@ -34,6 +34,7 @@ struct sc_engine
     // only hold the changes of one filament.
     std::array<std::map<std::string, Slic3r::DynamicPrintConfig>, 3> changes;
     std::map<std::string, Slic3r::BedType> plate_types; // chosen by a person, by printer name
+    bool                    printer_chosen = false; // since the start, by the app
     std::atomic<bool>       slicing{false};
     std::set<sc_project *>  projects; // their objects name the filaments by slot
     std::vector<RemovedFilament> removed_filaments; // all since the start, for paintings and snapshots from before
