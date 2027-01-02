@@ -40,6 +40,7 @@ Developer: Mikołaj Gałązka
 - Boost has no private system calls (`__ulock_wait2`, `__ulock_wake`) any more, for which App Store review can reject an app. A setting of Boost does it, in `ios/deps/boost_user.hpp`, and `package.sh` refuses a core that has them. No other private call was found in the packed library for a device. G-code of two models is the same as before.
 - **Contract version 9**: saving and deleting a person's own presets, by the rules of the desktop app. The files are written first, so a failed write changes nothing, and passwords, keys and addresses of printers are never written. 16 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/UserPresetRules.swift`). Not checked: opening such a preset in the desktop app, and a real iPhone, whose disk tells upper and lower case apart.
 - A 3MF project that changes a filament in only one of several slots with it gives a warning now. Before, all slots got these changes silently.
+- **Contract version 10**: the sliced plate as a `.gcode.3mf`, which printers of Bambu Lab take, with the pictures they show. `slicer-cli --export-sliced-3mf FILE` writes one too. 10 new core test cases; `MockEngine` and the real core pass the same rules (`ios/Engine/Tests/SlicedExportRules.swift`). Compared with two such files that the desktop release wrote for an earlier `compare-desktop.sh`: one has the same 740 values, the other differs in the last digits of the first layer, because the desktop sliced an OBJ there and we a 3MF. A cube on 512 printers gives 497 complete files, 6 are refused (see Known problems), and 9 do not slice. Not checked: a real printer, a file exported in the desktop app's window, and the new step of `compare-desktop.sh`, because the desktop app is not on this Mac.
 
 ## Known problems
 
@@ -47,14 +48,27 @@ Developer: Mikołaj Gałązka
 - With four filaments the prime tower still does not fit on six of 831 printers: five with a 0.15 or 0.2 mm nozzle (four Voron, The Positron), where the engine makes it larger than its own estimate, and a FELIX whose tower is larger than the plate.
 - Slicing with two filaments never ends on the FELIX Food Double with a 3 mm nozzle, and cannot be canceled. The loop is in the engine, in `WipeTower2::finish_layer()`. The cause is not examined.
 - The engine leaves out a person's preset whose file is damaged or whose parent is missing. Only the log says so, and the file stays. A preset of a vendor that is installed later hides a person's preset with the same name, as in the desktop app.
+- With their usual filament, some printers of DeltaMaker and FELIX have a bed temperature of 0 for the selected plate. The G-code is written without a warning, and only the file for a printer is refused. The desktop app refuses both.
+- `nozzle_volume_type` is not set when a printer is chosen. Printers that have a high flow nozzle by default, like the Vivedino Xplorer, say `Standard` in their G-code.
 - Arranging does not know belt printers and printers with several independent toolheads, which the desktop app treats specially.
 - The engine's resources add 98 MB to the app, mostly the presets of all vendors.
 
 ## Messages for the app lane
 
-**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract version 9. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
+**Please run `build-deps.sh` and then `package.sh` again**, for the libraries and for contract versions 9 and 10. Boost is built without private system calls now; about 5 minutes for the libraries, then the whole core is compiled again. `package.sh` tells you if you forget the first one.
 
 **For the first upload:** the core calls `stat`, `fstat`, `lstat`, `statfs` and `mach_absolute_time`. As far as we know Apple wants a reason for these in a `PrivacyInfo.xcprivacy`, and the app has none yet. We did not check Apple's current list.
+
+**Contract version 10: the file for a printer**, in `LiveEngine` and `MockEngine`.
+
+- `result.export3MF(to:)` writes the `.gcode.3mf` that printers of Bambu Lab take, and others when their setting `use_3mf` is on. Name it `summary.filename` + ".3mf". It works any time after the slice, also when the project is gone. It compresses the G-code, so call it off the main actor: 0.6 s for 5.5 MB on a busy Mac, without progress and cancel.
+- It throws `.validationError` with a text for the person when the printer cannot print the plate. It does not fail for toolpaths that run into each other, although that warning is blocking: ask first.
+- **The project needs `bambu_filament_ids.json`** now. It is in `ios/project-core.yml`, which I changed for it, so nothing is left to do.
+- **Pictures.** Nothing has to change: with today's `PictureSource` the file has the front picture only. To add the others, pass a `PlatePictureSource`. After the sizes for the G-code, each slice asks for four pictures of 512 x 512. Draw only `picture.objects`, each with its `matrix` and `color`: no bed, no prime tower, transparent background. Return nil for a view you do not draw.
+  - `.front`: as today, with light.
+  - `.frontFlat`: the same camera. Every pixel of an object is exactly the four bytes of `color`, also the alpha. No light, no smooth edges, no blending, no colour conversion.
+  - `.top`: with light, straight from above, without perspective, y up. `picture.area` fills the picture from edge to edge.
+  - `.topFlat`: the same camera, flat. The colour is the number of the object, with which a person chooses an object to skip, so one blended pixel is a wrong object.
 
 **Contract version 9: a person's own presets**, in `LiveEngine` and `MockEngine`.
 
@@ -108,7 +122,7 @@ private var pictureSource: PictureSource? {
 - Then `engine.slice(project, pictures: pictureSource) { … }` and `engine.exportProject(project, to: file, pictures: pictureSource)`. Without `pictures` both work as before, so nothing breaks until you do it.
 - The core asks when the slice starts, not when it writes the G-code. So the app is still in the foreground and has the GPU.
 - The view from the front is the only one needed now. Projects get 512 x 512, and the core makes the small one. G-code gets the sizes in the printer's setting "thumbnails".
-- **G-code for Bambu Lab's printers has no picture**, as in the desktop app. They read it from a sliced 3MF (`.gcode.3mf`), which comes with printing. That file will also need the whole plate from above, and the same view with each object in its own flat colour. Nothing to do yet.
+- G-code for Bambu Lab's printers has no picture, as in the desktop app. They read it from the `.gcode.3mf`, see contract version 10.
 - The memory for a picture starts transparent, as the contract says. Until 1 January the core gave you white pixels.
 - A wrong value for "thumbnails" is refused with `.validationError` when it is set.
 - `compare-app.sh` ignores the pictures, so it still works for printers that have them.
